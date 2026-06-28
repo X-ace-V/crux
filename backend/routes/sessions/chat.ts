@@ -235,6 +235,49 @@ export const cancelRoute = async (req: FastifyRequest<{ Body: CancelBody }>, rep
   }
 };
 
+interface CompactBody {
+  sessionId: string;
+  providerID?: string;
+  modelID?: string;
+}
+
+// Manually trigger an opencode conversation summary (compaction). opencode runs
+// it as an assistant turn that emits a `compaction` part, so the inline
+// "Compaction" step (agent_compaction SSE) surfaces automatically — same path
+// as auto-compaction. Mirrors cancelRoute's session lookup.
+export const compactRoute = async (req: FastifyRequest<{ Body: CompactBody }>, reply: FastifyReply) => {
+  const { sessionId, providerID, modelID } = req.body;
+
+  if (!sessionId) {
+    return reply.code(400).send({ error: 'Session ID is required' });
+  }
+
+  const sessionState = smGetSession(sessionId);
+  if (!sessionState || !sessionState.client || !sessionState.opencodeSession?.id) {
+    log.debug(`Compact 404 - sessionId=${sessionId}, found=${!!sessionState}, client=${!!sessionState?.client}, opcId=${sessionState?.opencodeSession?.id || 'null'}`);
+    return reply.code(404).send({ error: 'No active session found' });
+  }
+
+  const provider = providerID || sessionState.currentProvider;
+  const model = modelID || sessionState.currentModel;
+  if (!provider || !model) {
+    return reply.code(400).send({ error: 'No model selected for this session' });
+  }
+
+  try {
+    await sessionState.client.session.summarize({
+      path: { id: sessionState.opencodeSession.id },
+      body: { providerID: provider, modelID: model },
+    });
+    log.info(`Compaction requested for session: ${sessionId} (${provider}/${model})`);
+    return { success: true };
+  } catch (error: unknown) {
+    const msg = errMsg(error);
+    log.error(`Compact error: ${msg}`);
+    return reply.code(500).send({ error: msg });
+  }
+};
+
 export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: FastifyReply) => {
   const {
     message,

@@ -17,7 +17,7 @@
 import type { FastifyInstance } from 'fastify';
 import { eventsRoute } from './events.js';
 import { initRoute } from './sessions/init.js';
-import { chatRoute, cancelRoute } from './sessions/chat.js';
+import { chatRoute, cancelRoute, compactRoute } from './sessions/chat.js';
 import {
   listSessionsRoute,
   createSessionRoute,
@@ -145,6 +145,7 @@ export const registerLocalRoutes = (fastify: FastifyInstance): void => {
   // ── Chat ──
   fastify.post('/api/chat', { config: { rateLimit: rl('chat') } }, chatRoute);
   fastify.post('/api/chat/cancel', { config: { rateLimit: rl('chat') } }, cancelRoute);
+  fastify.post('/api/chat/compact', { config: { rateLimit: rl('chat') } }, compactRoute);
 
   // ── Sessions ──
   fastify.get('/api/sessions', { config: { rateLimit: rl('read') } }, listSessionsRoute);
