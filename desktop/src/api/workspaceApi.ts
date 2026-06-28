@@ -183,6 +183,17 @@ export const cancelGeneration = async (sessionId: string): Promise<{ success: bo
   return data;
 };
 
+// Manually trigger a conversation compaction (summary) for the session. The
+// backend emits agent_compaction SSE so the inline "Compaction" step renders.
+export const compactSessionApi = async (
+  sessionId: string,
+  providerID?: string,
+  modelID?: string,
+): Promise<{ success: boolean }> => {
+  const { data } = await api.post('/chat/compact', { sessionId, providerID, modelID });
+  return data;
+};
+
 // Connectors
 
 export const fetchConnectors = async (): Promise<ConnectorStatus[]> => {
