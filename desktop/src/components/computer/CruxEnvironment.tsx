@@ -80,6 +80,10 @@ const determineFileType = (filename: string): FileSystemNode['fileType'] => {
  * Markdown, HTML) with preview toggle. Adapts between mobile (single-panel
  * swap) and desktop (side-by-side split) layouts.
  */
+// Explorer UI (expanded folders + selected row) persisted per session so
+// switching chats and returning keeps the tree exactly as you left it.
+const treeUiBySession = new Map<string, { expanded: string[]; selected: string | null }>();
+
 const CruxEnvironment = () => {
   const { theme } = useTheme();
   const { sessionId, folderPath, folderName, runtime } = useWorkspace();
@@ -105,8 +109,13 @@ const CruxEnvironment = () => {
   const [isSaving, setIsSaving] = useState(false);
   const [isZipping, setIsZipping] = useState(false);
   // Explorer tree: lifted expansion + selection, and inline create state.
-  const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
-  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  // Seeded from the per-session store so a remount restores the tree.
+  const [expandedIds, setExpandedIds] = useState<Set<string>>(
+    () => new Set(treeUiBySession.get(sessionId ?? '')?.expanded ?? []),
+  );
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(
+    () => treeUiBySession.get(sessionId ?? '')?.selected ?? null,
+  );
   const [creating, setCreating] = useState<CreatingState | null>(null);
   const [createError, setCreateError] = useState<string | null>(null);
   const [renamingNodeId, setRenamingNodeId] = useState<string | null>(null);
@@ -116,6 +125,9 @@ const CruxEnvironment = () => {
   const [isDeleting, setIsDeleting] = useState(false);
   // A just-created file we want to open straight into the editor (focused).
   const autoEditPathRef = useRef<string | null>(null);
+  // Marks which session the current expandedIds/selectedNodeId belong to, so the
+  // save effect never writes one session's tree state under another's id.
+  const uiSessionRef = useRef<string | null>(sessionId ?? null);
   const isMobile = useIsMobile();
 
   const isDark = theme === 'dark';
@@ -142,11 +154,14 @@ const CruxEnvironment = () => {
     }
   }, [activeFile?.id]);
 
-  // Reset tree UI state (expansion/selection/in-progress create) on session switch
-  // — folder ids and selection from another session don't apply here.
+  // On session switch, restore this session's saved tree UI (expansion +
+  // selection) so it persists across tab switches; clear only the transient
+  // in-progress bits (create/rename/menus) which don't carry over.
   useEffect(() => {
-    setExpandedIds(new Set());
-    setSelectedNodeId(null);
+    const saved = sessionId ? treeUiBySession.get(sessionId) : undefined;
+    setExpandedIds(new Set(saved?.expanded ?? []));
+    setSelectedNodeId(saved?.selected ?? null);
+    uiSessionRef.current = sessionId ?? null;
     setCreating(null);
     setCreateError(null);
     setRenamingNodeId(null);
@@ -154,6 +169,17 @@ const CruxEnvironment = () => {
     setRowMenu(null);
     setDeleteTarget(null);
   }, [sessionId]);
+
+  // Persist expansion + selection for the session they belong to. Guarded by
+  // uiSessionRef so the stale state present on the switch render isn't written
+  // under the new session's id.
+  useEffect(() => {
+    if (!uiSessionRef.current) return;
+    treeUiBySession.set(uiSessionRef.current, {
+      expanded: [...expandedIds],
+      selected: selectedNodeId,
+    });
+  }, [expandedIds, selectedNodeId]);
 
   // Convert flat FileEntry[] to nested FileSystemNode tree
   const fileTree = useMemo(() => {

@@ -62,8 +62,8 @@ const CodeViewer = ({ content, language = 'text', isEditing = false, onChange }:
   );
 
   const extensions = useMemo(() => {
-    // No line wrapping — horizontal scroll for long lines, like VS Code.
-    const exts = [baseTheme];
+    // Wrap long lines so code stays readable without horizontal scrolling.
+    const exts = [baseTheme, EditorView.lineWrapping];
     if (content.length <= HIGHLIGHT_MAX) {
       const lang = LANG_ALIAS[language];
       const support = lang ? loadLanguage(lang) : null;

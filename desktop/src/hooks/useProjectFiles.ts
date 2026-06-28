@@ -27,6 +27,9 @@ const determineFileType = (filename: string): FileType => {
 const treeCache = new Map<string, { files: FileEntry[]; truncated: boolean }>();
 const contentCache = new Map<string, FileSystemNode>();
 const contentKey = (sessionId: string, path: string) => `${sessionId}::${path}`;
+// Remember which file was open per session so switching chats and coming back
+// restores it instead of resetting to "no file selected".
+const openFileBySession = new Map<string, string>();
 
 export const useProjectFiles = () => {
   const { sessionId, fileDiffs, isAgentWorking, runtime } = useWorkspace();
@@ -102,6 +105,7 @@ export const useProjectFiles = () => {
       if (d.operation === 'deleted') {
         const filtered = next.filter((f) => f.path !== d.path);
         if (filtered.length !== next.length) { next = filtered; changed = true; }
+        if (openFileBySession.get(sessionId) === d.path) openFileBySession.delete(sessionId);
       } else if (!next.some((f) => f.path === d.path)) {
         next = [...next, { path: d.path, size: 0, isDirectory: false }];
         changed = true;
@@ -194,14 +198,40 @@ export const useProjectFiles = () => {
     }
   }, [sessionId, isCloud]);
 
+  // Ref so the session-switch effect can restore a file without depending on
+  // loadFileContent's identity.
+  const loadFileContentRef = useRef(loadFileContent);
+  loadFileContentRef.current = loadFileContent;
+
+  // Marks which session the current activeFile belongs to. Updated only after a
+  // switch restores (in the switch effect below), so the open-file save never
+  // stamps the outgoing session's file under the incoming session's id.
+  const fileSessionRef = useRef<string | null>(sessionId ?? null);
+
+  // Remember the open file for the session it actually belongs to (covers
+  // clicks, create, and edit — every path that sets activeFile). Keyed on
+  // activeFile only: on the switch frame activeFile is unchanged, so this
+  // doesn't run with the stale file; it runs once the restore updates it.
+  useEffect(() => {
+    if (!fileSessionRef.current) return;
+    if (activeFile && activeFile.id.startsWith('file-')) {
+      openFileBySession.set(fileSessionRef.current, activeFile.id.slice(5));
+    }
+  }, [activeFile]);
+
   // Initial load + session switch: seed the cached tree instantly (no flicker),
   // then revalidate once in the background.
   useEffect(() => {
     if (sessionId && sessionId !== prevSessionIdRef.current) {
       prevSessionIdRef.current = sessionId;
+      fileSessionRef.current = sessionId; // activeFile now belongs to this session
       sessionGoneRef.current = false;
       revokeMedia(); // drop the previous session's image/PDF object URLs
-      setActiveFile(null);
+      // Restore the file that was open in this session (instant from cache for
+      // text); fall back to the empty state if none.
+      const remembered = openFileBySession.get(sessionId);
+      if (remembered) loadFileContentRef.current(remembered);
+      else setActiveFile(null);
       const cached = treeCache.get(sessionId);
       setFiles(cached?.files ?? []);
       setTruncated(cached?.truncated ?? false);
