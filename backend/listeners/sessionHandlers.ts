@@ -77,7 +77,7 @@ export const handleSessionStatus = (properties: SessionStatusProperties, session
  */
 export const handleSessionIdle = async (sessionState: SessionState): Promise<void> => {
   const sessionId = sessionState.sessionId;
-  log.info(`[idle-debug] handleSessionIdle entry: sessionState.sessionId=${sessionId}, opencodeSessionId=${sessionState.opencodeSession?.id}`);
+  log.debug(`Session idle (${sessionId})`);
 
   // Guard against concurrent calls (session.idle can fire twice rapidly)
   if ((sessionState as any)._idleSaving) {
