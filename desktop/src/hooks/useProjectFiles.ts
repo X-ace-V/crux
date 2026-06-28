@@ -1,8 +1,8 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useWorkspace } from '../context/WorkspaceContext';
 import { fetchProjectFiles, fetchFileContent } from '../api/workspaceApi';
-import type { FileEntry } from '../types/chat';
-import type { FileSystemNode, FileType } from '../types/chat';
+import type { FileEntry, FileSystemNode, FileType } from '../types/chat';
+import type { FileDiff } from '../types/workspace';
 
 const determineFileType = (filename: string): FileType => {
   const ext = filename.split('.').pop()?.toLowerCase() || '';
@@ -14,29 +14,47 @@ const determineFileType = (filename: string): FileType => {
   return 'text';
 };
 
+// Module-scope caches (above the React tree) so the panel is instant when you
+// switch chats or close/reopen it, instead of re-walking the workspace every
+// time. The tree is kept per session; file contents are keyed by session+path.
+const treeCache = new Map<string, { files: FileEntry[]; truncated: boolean }>();
+const contentCache = new Map<string, FileSystemNode>();
+const contentKey = (sessionId: string, path: string) => `${sessionId}::${path}`;
+
 export const useProjectFiles = () => {
   const { sessionId, fileDiffs, isAgentWorking } = useWorkspace();
 
-  const [files, setFiles] = useState<FileEntry[]>([]);
+  const [files, setFiles] = useState<FileEntry[]>(() => (sessionId ? treeCache.get(sessionId)?.files ?? [] : []));
   const [activeFile, setActiveFile] = useState<FileSystemNode | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [isLoadingFile, setIsLoadingFile] = useState(false);
-  const [truncated, setTruncated] = useState(false);
+  const [truncated, setTruncated] = useState(() => (sessionId ? treeCache.get(sessionId)?.truncated ?? false : false));
 
   const prevSessionIdRef = useRef<string | null>(null);
   const prevAgentWorkingRef = useRef(false);
-  const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const prevDiffsLengthRef = useRef(0);
+  const prevDiffsLengthRef = useRef(fileDiffs.length);
+  // The session the diff baseline above belongs to — guards against replaying
+  // one session's diffs as patches onto another after a switch.
+  const patchSessionRef = useRef<string | null>(sessionId ?? null);
   // Stop polling when backend returns 404 (session was cleaned up / doesn't exist)
   const sessionGoneRef = useRef(false);
+  // Live mirrors so callbacks can read current values without re-subscribing.
+  const filesRef = useRef(files);
+  filesRef.current = files;
+  const fileDiffsRef = useRef(fileDiffs);
+  fileDiffsRef.current = fileDiffs;
 
+  // Full re-walk of the workspace. The spinner only shows on a true cold load
+  // (nothing cached yet) — revalidations are silent so the cached tree stays
+  // on screen without a flash.
   const refreshFiles = useCallback(async (): Promise<number> => {
     if (!sessionId || sessionGoneRef.current) return 0;
-    setIsLoading(true);
+    if (!treeCache.has(sessionId)) setIsLoading(true);
     try {
       const result = await fetchProjectFiles(sessionId);
       setFiles(result.files);
       setTruncated(result.truncated);
+      treeCache.set(sessionId, { files: result.files, truncated: result.truncated });
       return result.files.length;
     } catch (err: any) {
       // If 404, the backend session is gone — stop all further polling
@@ -44,12 +62,37 @@ export const useProjectFiles = () => {
         console.warn('[useProjectFiles] Session gone (404), stopping file polling for:', sessionId);
         sessionGoneRef.current = true;
         setFiles([]);
+        treeCache.delete(sessionId);
       } else {
         console.error('[useProjectFiles] Failed to fetch files:', err);
       }
       return 0;
     } finally {
       setIsLoading(false);
+    }
+  }, [sessionId]);
+
+  // Apply just-arrived diffs to the cached tree instead of re-walking: add new
+  // paths, drop deleted ones (the tree builder derives folders from paths, so a
+  // single entry is enough). Also drop any stale cached content for the file.
+  const applyDiffPatches = useCallback((diffs: FileDiff[]) => {
+    if (!sessionId) return;
+    let next = filesRef.current;
+    let changed = false;
+    for (const d of diffs) {
+      if (!d?.path) continue;
+      if (d.operation === 'deleted') {
+        const filtered = next.filter((f) => f.path !== d.path);
+        if (filtered.length !== next.length) { next = filtered; changed = true; }
+      } else if (!next.some((f) => f.path === d.path)) {
+        next = [...next, { path: d.path, size: 0, isDirectory: false }];
+        changed = true;
+      }
+      contentCache.delete(contentKey(sessionId, d.path));
+    }
+    if (changed) {
+      setFiles(next);
+      treeCache.set(sessionId, { files: next, truncated: treeCache.get(sessionId)?.truncated ?? false });
     }
   }, [sessionId]);
 
@@ -68,6 +111,14 @@ export const useProjectFiles = () => {
         fileType: 'office',
         content: '',
       });
+      return;
+    }
+
+    // Serve from the content cache for an instant re-open. The cache entry is
+    // dropped whenever a diff touches this path, so we never show stale text.
+    const cached = contentCache.get(contentKey(sessionId, filePath));
+    if (cached) {
+      setActiveFile(cached);
       return;
     }
 
@@ -90,6 +141,7 @@ export const useProjectFiles = () => {
         content,
       };
       setActiveFile(fileNode);
+      contentCache.set(contentKey(sessionId, filePath), fileNode);
     } catch (err) {
       console.error('[useProjectFiles] Failed to load file:', err);
       setActiveFile({
@@ -104,14 +156,16 @@ export const useProjectFiles = () => {
     }
   }, [sessionId]);
 
-  // Initial load + session switch
+  // Initial load + session switch: seed the cached tree instantly (no flicker),
+  // then revalidate once in the background.
   useEffect(() => {
     if (sessionId && sessionId !== prevSessionIdRef.current) {
       prevSessionIdRef.current = sessionId;
-      sessionGoneRef.current = false; // Reset for new session
+      sessionGoneRef.current = false;
       setActiveFile(null);
-      setFiles([]);
-      setTruncated(false);
+      const cached = treeCache.get(sessionId);
+      setFiles(cached?.files ?? []);
+      setTruncated(cached?.truncated ?? false);
       refreshFiles().then((count) => {
         if (count > 0) {
           window.dispatchEvent(new CustomEvent('session-files-loaded'));
@@ -120,23 +174,26 @@ export const useProjectFiles = () => {
     }
   }, [sessionId, refreshFiles]);
 
-  // SSE-triggered refresh: debounce 500ms when new fileDiffs arrive
+  // Live updates: patch the tree from new diffs as the agent works (no re-walk).
   useEffect(() => {
-    if (fileDiffs.length > prevDiffsLengthRef.current) {
+    // After a session switch the switch effect already revalidated the tree, so
+    // just re-baseline to this session's diffs rather than replaying them.
+    if (patchSessionRef.current !== sessionId) {
+      patchSessionRef.current = sessionId ?? null;
       prevDiffsLengthRef.current = fileDiffs.length;
-
-      if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
-      debounceTimerRef.current = setTimeout(() => {
-        refreshFiles();
-      }, 500);
+      return;
     }
+    if (fileDiffs.length <= prevDiffsLengthRef.current) {
+      prevDiffsLengthRef.current = fileDiffs.length; // shrunk (reload/clear) — re-baseline
+      return;
+    }
+    const newDiffs = fileDiffs.slice(prevDiffsLengthRef.current);
+    prevDiffsLengthRef.current = fileDiffs.length;
+    applyDiffPatches(newDiffs);
+  }, [fileDiffs, sessionId, applyDiffPatches]);
 
-    return () => {
-      if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
-    };
-  }, [fileDiffs, refreshFiles]);
-
-  // Agent-done refresh: when isAgentWorking transitions true→false
+  // Agent-done: a single silent full reconcile per turn catches anything the
+  // incremental patches missed (e.g. files the agent created without a diff).
   useEffect(() => {
     // Agent activity proves the session exists. Cloud sessions 404 briefly right
     // after the relay (the remote session is created a moment after the prompt
