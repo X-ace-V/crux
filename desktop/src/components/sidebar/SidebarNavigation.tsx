@@ -23,7 +23,7 @@ const NavItem = memo(({
     className={`
       group flex items-center relative overflow-hidden
       rounded-lg
-      ${isExpanded ? 'h-10 px-0 w-full' : 'h-8 w-8 justify-center'}
+      ${isExpanded ? 'h-10 px-0 w-full' : 'h-10 w-8 justify-center'}
       transition-colors duration-200 cursor-pointer
       hover:bg-accent-hover dark:hover:bg-accent-dark-tint text-black dark:text-white
     `}

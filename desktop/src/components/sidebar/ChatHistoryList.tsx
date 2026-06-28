@@ -15,6 +15,7 @@ import gmailIcon from '../../assets/gmail.svg';
 import outlookIcon from '../../assets/outlook.svg';
 import cloudAgent from '../../assets/cloud-agent.svg';
 import { useCloudStatus } from '../../hooks/useCloudStatus';
+import useIsMobile from '../../hooks/useIsMobile';
 
 interface ChatSession {
   id: string;
@@ -135,6 +136,7 @@ const ChatHistoryList = ({ isExpanded }: { isExpanded: boolean }) => {
   const { sessionId: activeSessionId } = useParams<{ sessionId: string }>();
   const { tabs, switchTab, addTab, closeTab } = useTabs();
   const { cloudOnline, loading: cloudStatusLoading } = useCloudStatus();
+  const isMobile = useIsMobile();
   const hasFetchedRef = useRef(false);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
 
@@ -361,8 +363,12 @@ const ChatHistoryList = ({ isExpanded }: { isExpanded: boolean }) => {
   return (
     <>
       <div className={`
-        flex-1 w-full overflow-y-auto custom-scrollbar px-3 py-4 mt-2
+        flex-1 overflow-y-auto custom-scrollbar px-3 py-4 mt-2
         transition-opacity duration-500 ease-in-out
+        ${/* Desktop: pin to the expanded width so the list doesn't reflow while the
+             sidebar slides — it stays laid out and is clipped by the sidebar's
+             overflow-hidden. Mobile drawer slides via transform, so w-full is fine. */''}
+        ${isMobile ? 'w-full' : 'w-65 shrink-0'}
         ${isExpanded ? 'opacity-100 delay-200' : 'opacity-0 pointer-events-none'}
       `}>
         <div className="text-xs font-family-satoshi font-bold text-[#808080] mb-2 px-2">Your chats</div>
