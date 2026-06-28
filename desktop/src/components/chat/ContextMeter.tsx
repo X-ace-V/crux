@@ -75,13 +75,13 @@ export function ContextMeter({ className = '', variant = 'default', onMouseDown 
       onMouseLeave={() => setHovered(false)}
       onMouseDown={onMouseDown}
     >
-      <div className="flex items-center gap-px">
+      <div className="flex items-center gap-0.5">
         {Array.from({ length: SEGMENT_COUNT }, (_, i) => {
           const fill = fillAt(i);
           return (
             <div
               key={i}
-              className={`relative h-3 w-[3px] overflow-hidden rounded-[1px] ${trackClass}`}
+              className={`relative h-4 w-[5px] overflow-hidden rounded-[2px] ${trackClass}`}
             >
               <div
                 className={`absolute inset-y-0 left-0 ${fillClass}`}
@@ -92,7 +92,7 @@ export function ContextMeter({ className = '', variant = 'default', onMouseDown 
         })}
       </div>
 
-      <span className={`text-[11px] tabular-nums ${labelClass}`}>{percent}%</span>
+      <span className={`text-xs tabular-nums ${labelClass}`}>{percent}%</span>
 
       {hovered && (
         <div className={`${tooltipBase} ${tooltipDir} ${tooltipSurface}`}>
