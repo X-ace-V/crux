@@ -57,6 +57,13 @@ const getLanguageFromFilename = (filename: string) => {
   }
 };
 
+const humanSize = (bytes?: number): string => {
+  if (!bytes) return '';
+  const MB = 1024 * 1024;
+  if (bytes >= MB) return `${(bytes / MB).toFixed(1)} MB`;
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+};
+
 const determineFileType = (filename: string): FileSystemNode['fileType'] => {
   const ext = filename.split('.').pop()?.toLowerCase() || '';
   if (['png', 'jpg', 'jpeg', 'svg', 'gif', 'webp'].includes(ext)) return 'image';
@@ -234,6 +241,7 @@ const CruxEnvironment = () => {
   // can't be meaningfully copied as plain text — hide the button there.
   const canCopy =
     !!activeFile &&
+    !activeFile.tooLarge &&
     (activeFile.fileType === 'code' || activeFile.fileType === 'text') &&
     typeof activeFile.content === 'string';
 
@@ -663,6 +671,30 @@ const CruxEnvironment = () => {
           <span className="text-[#808080] italic text-sm max-w-50 text-center">
             No File Selected
           </span>
+        </div>
+      );
+    }
+
+    // Too large to preview: a graceful panel with a download escape hatch,
+    // instead of choking the renderer or dumping a raw error.
+    if (activeFile.tooLarge) {
+      const relPath = activeFile.id.startsWith('file-') ? activeFile.id.slice(5) : null;
+      return (
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 px-6 text-center">
+          <span className="text-sm text-light-text-primary dark:text-white font-family-satoshi">
+            Too large to preview
+          </span>
+          <span className="text-xs text-[#808080] dark:text-dark-text-secondary font-family-satoshi">
+            {activeFile.name}{activeFile.byteSize ? ` · ${humanSize(activeFile.byteSize)}` : ''}
+          </span>
+          {sessionId && relPath && (
+            <button
+              onClick={() => downloadSessionFile(sessionId, relPath)}
+              className="mt-2 px-4 py-1.5 rounded-lg text-xs font-family-satoshi border border-[#d1d1d1] dark:border-dark-circle-bg text-light-text-primary dark:text-white hover:bg-[#f0f0f0] dark:hover:bg-dark-input cursor-pointer"
+            >
+              Download
+            </button>
+          )}
         </div>
       );
     }

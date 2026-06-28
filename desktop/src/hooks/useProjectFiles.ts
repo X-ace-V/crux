@@ -1,8 +1,15 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useWorkspace } from '../context/WorkspaceContext';
-import { fetchProjectFiles, fetchFileContent } from '../api/workspaceApi';
+import { fetchProjectFiles, fetchFileContent, fetchFileBlob } from '../api/workspaceApi';
 import type { FileEntry, FileSystemNode, FileType } from '../types/chat';
 import type { FileDiff } from '../types/workspace';
+
+// Size caps, mirrored from the backend (routes/files.ts). Local is a localhost
+// disk read so it's generous; cloud streams over the device relay so it's
+// bounded. Text uses the preview cap; images/PDFs use the larger stream cap.
+const MB = 1024 * 1024;
+const PREVIEW_CAP = { local: 25 * MB, cloud: 12 * MB };
+const STREAM_CAP = { local: 50 * MB, cloud: 24 * MB };
 
 const determineFileType = (filename: string): FileType => {
   const ext = filename.split('.').pop()?.toLowerCase() || '';
@@ -22,7 +29,8 @@ const contentCache = new Map<string, FileSystemNode>();
 const contentKey = (sessionId: string, path: string) => `${sessionId}::${path}`;
 
 export const useProjectFiles = () => {
-  const { sessionId, fileDiffs, isAgentWorking } = useWorkspace();
+  const { sessionId, fileDiffs, isAgentWorking, runtime } = useWorkspace();
+  const isCloud = runtime === 'cloud';
 
   const [files, setFiles] = useState<FileEntry[]>(() => (sessionId ? treeCache.get(sessionId)?.files ?? [] : []));
   const [activeFile, setActiveFile] = useState<FileSystemNode | null>(null);
@@ -43,6 +51,16 @@ export const useProjectFiles = () => {
   filesRef.current = files;
   const fileDiffsRef = useRef(fileDiffs);
   fileDiffsRef.current = fileDiffs;
+  // Image/PDF object URLs live only for the current session — base64 in the
+  // module content cache would leak across sessions and bloat memory. We cache
+  // the built node per path and revoke every URL on session switch / unmount.
+  const mediaCacheRef = useRef<Map<string, FileSystemNode>>(new Map());
+  const mediaUrlsRef = useRef<string[]>([]);
+  const revokeMedia = useCallback(() => {
+    for (const url of mediaUrlsRef.current) URL.revokeObjectURL(url);
+    mediaUrlsRef.current = [];
+    mediaCacheRef.current.clear();
+  }, []);
 
   // Full re-walk of the workspace. The spinner only shows on a true cold load
   // (nothing cached yet) — revalidations are silent so the cached tree stays
@@ -89,6 +107,8 @@ export const useProjectFiles = () => {
         changed = true;
       }
       contentCache.delete(contentKey(sessionId, d.path));
+      const media = mediaCacheRef.current.get(d.path);
+      if (media?.content) { URL.revokeObjectURL(media.content); mediaCacheRef.current.delete(d.path); }
     }
     if (changed) {
       setFiles(next);
@@ -99,23 +119,57 @@ export const useProjectFiles = () => {
   const loadFileContent = useCallback(async (filePath: string) => {
     if (!sessionId) return;
     const fileName = filePath.split('/').pop() || filePath;
-    const earlyType = determineFileType(fileName);
+    const fileType = determineFileType(fileName);
+    const baseNode = { id: `file-${filePath}`, name: fileName, type: 'file' as const, fileType };
 
-    // Office files have no in-app viewer — skip the content fetch (they can
-    // exceed the 5MB backend cap and we only need the path for native open).
-    if (earlyType === 'office') {
-      setActiveFile({
-        id: `file-${filePath}`,
-        name: fileName,
-        type: 'file',
-        fileType: 'office',
-        content: '',
-      });
+    // Office files have no in-app viewer — skip the content fetch (we only need
+    // the path for native open).
+    if (fileType === 'office') {
+      setActiveFile({ ...baseNode, content: '' });
       return;
     }
 
-    // Serve from the content cache for an instant re-open. The cache entry is
-    // dropped whenever a diff touches this path, so we never show stale text.
+    const isMedia = fileType === 'image' || fileType === 'pdf';
+    const cap = isMedia
+      ? (isCloud ? STREAM_CAP.cloud : STREAM_CAP.local)
+      : (isCloud ? PREVIEW_CAP.cloud : PREVIEW_CAP.local);
+
+    // Too big to preview: show a graceful panel instead of attempting (and
+    // failing) the fetch. The tree already knows the size, so this is instant.
+    const size = filesRef.current.find((f) => f.path === filePath)?.size ?? 0;
+    if (size > cap) {
+      setActiveFile({ ...baseNode, content: '', tooLarge: true, byteSize: size });
+      return;
+    }
+
+    // Images / PDFs: stream as raw bytes and view via an object URL — no base64
+    // bloat, no preview-size cap. Cached per session for instant re-open.
+    if (isMedia) {
+      const cachedMedia = mediaCacheRef.current.get(filePath);
+      if (cachedMedia) { setActiveFile(cachedMedia); return; }
+      setIsLoadingFile(true);
+      try {
+        const blob = await fetchFileBlob(sessionId, filePath);
+        const url = URL.createObjectURL(blob);
+        mediaUrlsRef.current.push(url);
+        const node: FileSystemNode = { ...baseNode, content: url };
+        setActiveFile(node);
+        mediaCacheRef.current.set(filePath, node);
+      } catch (err: any) {
+        if (err?.response?.status === 413) {
+          setActiveFile({ ...baseNode, content: '', tooLarge: true, byteSize: size });
+        } else {
+          console.error('[useProjectFiles] Failed to load media:', err);
+          setActiveFile({ id: 'error', name: fileName, type: 'file', fileType: 'text', content: `Error loading file: ${err instanceof Error ? err.message : 'Unknown error'}` });
+        }
+      } finally {
+        setIsLoadingFile(false);
+      }
+      return;
+    }
+
+    // Text / code: serve from the content cache for an instant re-open. The
+    // entry is dropped whenever a diff touches this path, so it's never stale.
     const cached = contentCache.get(contentKey(sessionId, filePath));
     if (cached) {
       setActiveFile(cached);
@@ -125,36 +179,20 @@ export const useProjectFiles = () => {
     setIsLoadingFile(true);
     try {
       const result = await fetchFileContent(sessionId, filePath);
-      const fileType = determineFileType(fileName);
-
-      let content = result.content;
-      // For binary files (images, PDFs), construct a data URL from base64
-      if (result.encoding === 'base64' && result.mimeType) {
-        content = `data:${result.mimeType};base64,${result.content}`;
-      }
-
-      const fileNode: FileSystemNode = {
-        id: `file-${filePath}`,
-        name: fileName,
-        type: 'file',
-        fileType,
-        content,
-      };
+      const fileNode: FileSystemNode = { ...baseNode, content: result.content };
       setActiveFile(fileNode);
       contentCache.set(contentKey(sessionId, filePath), fileNode);
-    } catch (err) {
-      console.error('[useProjectFiles] Failed to load file:', err);
-      setActiveFile({
-        id: 'error',
-        name: fileName,
-        type: 'file',
-        fileType: 'text',
-        content: `Error loading file: ${err instanceof Error ? err.message : 'Unknown error'}`,
-      });
+    } catch (err: any) {
+      if (err?.response?.status === 413) {
+        setActiveFile({ ...baseNode, content: '', tooLarge: true, byteSize: size });
+      } else {
+        console.error('[useProjectFiles] Failed to load file:', err);
+        setActiveFile({ id: 'error', name: fileName, type: 'file', fileType: 'text', content: `Error loading file: ${err instanceof Error ? err.message : 'Unknown error'}` });
+      }
     } finally {
       setIsLoadingFile(false);
     }
-  }, [sessionId]);
+  }, [sessionId, isCloud]);
 
   // Initial load + session switch: seed the cached tree instantly (no flicker),
   // then revalidate once in the background.
@@ -162,6 +200,7 @@ export const useProjectFiles = () => {
     if (sessionId && sessionId !== prevSessionIdRef.current) {
       prevSessionIdRef.current = sessionId;
       sessionGoneRef.current = false;
+      revokeMedia(); // drop the previous session's image/PDF object URLs
       setActiveFile(null);
       const cached = treeCache.get(sessionId);
       setFiles(cached?.files ?? []);
@@ -172,7 +211,10 @@ export const useProjectFiles = () => {
         }
       });
     }
-  }, [sessionId, refreshFiles]);
+  }, [sessionId, refreshFiles, revokeMedia]);
+
+  // Release any outstanding object URLs when the panel unmounts.
+  useEffect(() => () => revokeMedia(), [revokeMedia]);
 
   // Live updates: patch the tree from new diffs as the agent works (no re-walk).
   useEffect(() => {

@@ -141,6 +141,10 @@ export interface FileSystemNode {
   fileType?: FileType;
   content?: string;
   children?: FileSystemNode[];
+  // Set when the file exceeds the preview/stream cap — the viewer shows a
+  // "too large to preview" panel (with download) instead of attempting to load.
+  tooLarge?: boolean;
+  byteSize?: number;
 }
 
 export interface Attachment {

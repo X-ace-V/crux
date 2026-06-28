@@ -563,6 +563,17 @@ export const fetchFileContent = async (
   return data;
 };
 
+// Fetch a file as raw bytes (Blob) via the streaming download route — used for
+// images/PDFs so they skip the base64-in-JSON preview path (no ~33% bloat, no
+// preview-size cap). The caller wraps it in an object URL.
+export const fetchFileBlob = async (sessionId: string, filePath: string): Promise<Blob> => {
+  const res = await api.get(`/sessions/${sessionId}/file/download`, {
+    params: { path: filePath },
+    responseType: 'blob',
+  });
+  return res.data as Blob;
+};
+
 export const saveFileContent = async (
   sessionId: string,
   filePath: string,

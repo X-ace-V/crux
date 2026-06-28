@@ -1,6 +1,8 @@
-import { memo, useRef } from 'react';
-import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
-import { oneDark, oneLight } from 'react-syntax-highlighter/dist/esm/styles/prism';
+import { memo, useMemo } from 'react';
+import CodeMirror from '@uiw/react-codemirror';
+import { EditorView } from '@codemirror/view';
+import { oneDark } from '@codemirror/theme-one-dark';
+import { loadLanguage, type LanguageName } from '@uiw/codemirror-extensions-langs';
 import { useTheme } from '../../../context/ThemeContext';
 
 interface CodeViewerProps {
@@ -13,101 +15,81 @@ interface CodeViewerProps {
 const MONO =
   'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace';
 
+// Above this size we skip language tokenizing: CodeMirror still virtualizes the
+// rendering (only visible lines are in the DOM), but parsing a multi-MB or
+// minified file for highlighting can block the main thread. Plain text stays
+// instant. ~1MB covers virtually every real source file with highlighting on.
+const HIGHLIGHT_MAX = 1_000_000;
+
+// Map our Prism-style language names (from getLanguageFromFilename) to the names
+// the CodeMirror langs bundle understands.
+const LANG_ALIAS: Record<string, LanguageName> = {
+  python: 'python',
+  javascript: 'js',
+  jsx: 'jsx',
+  typescript: 'ts',
+  tsx: 'tsx',
+  rust: 'rs',
+  go: 'go',
+  c: 'c',
+  cpp: 'cpp',
+  java: 'java',
+  html: 'html',
+  css: 'css',
+  json: 'json',
+  markdown: 'markdown',
+  sql: 'sql',
+  bash: 'sh',
+  yaml: 'yaml',
+};
+
 const CodeViewer = ({ content, language = 'text', isEditing = false, onChange }: CodeViewerProps) => {
   const { theme } = useTheme();
   const isDark = theme === 'dark';
-  const gutterColor = isDark ? '#5c6370' : '#9da5b4';
 
-  const gutterRef = useRef<HTMLDivElement>(null);
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  // Transparent background + monospace + comfortable padding so CodeMirror sits
+  // flush in the panel and matches the surrounding chrome.
+  const baseTheme = useMemo(
+    () =>
+      EditorView.theme({
+        '&': { height: '100%', backgroundColor: 'transparent', fontSize: '14px' },
+        '&.cm-focused': { outline: 'none' },
+        '.cm-scroller': { fontFamily: MONO, lineHeight: '1.5', padding: '12px 0' },
+        '.cm-gutters': { backgroundColor: 'transparent', border: 'none' },
+        '.cm-content': { caretColor: isDark ? '#abb2bf' : '#383a42' },
+      }),
+    [isDark],
+  );
 
-  if (isEditing) {
-    // VS Code-style editor: a fixed line-number gutter on the left + the
-    // textarea, with vertical scroll synced so the numbers track the text.
-    const lineCount = Math.max(1, (content.match(/\n/g)?.length ?? 0) + 1);
-    return (
-      <div className="absolute inset-0 w-full h-full overflow-hidden flex">
-        <div
-          ref={gutterRef}
-          className="select-none overflow-hidden shrink-0 text-right"
-          style={{
-            paddingTop: 20,
-            paddingBottom: 20,
-            paddingLeft: 12,
-            paddingRight: 8,
-            fontSize: '14px',
-            lineHeight: 1.5,
-            fontFamily: MONO,
-            color: gutterColor,
-            minWidth: '3em',
-          }}
-        >
-          {Array.from({ length: lineCount }, (_, i) => (
-            <div key={i}>{i + 1}</div>
-          ))}
-        </div>
-        <textarea
-          ref={textareaRef}
-          value={content}
-          onChange={(e) => onChange?.(e.target.value)}
-          onScroll={() => {
-            if (gutterRef.current && textareaRef.current) {
-              gutterRef.current.scrollTop = textareaRef.current.scrollTop;
-            }
-          }}
-          autoFocus
-          spellCheck={false}
-          autoComplete="off"
-          autoCorrect="off"
-          autoCapitalize="off"
-          className="code-scrollbar flex-1 h-full resize-none outline-none border-none bg-transparent"
-          style={{
-            margin: 0,
-            padding: '20px 20px 20px 8px',
-            fontSize: '14px',
-            lineHeight: 1.5,
-            fontFamily: MONO,
-            color: isDark ? '#abb2bf' : '#383a42',
-            whiteSpace: 'pre',
-            tabSize: 2,
-          }}
-        />
-      </div>
-    );
-  }
+  const extensions = useMemo(() => {
+    // No line wrapping — horizontal scroll for long lines, like VS Code.
+    const exts = [baseTheme];
+    if (content.length <= HIGHLIGHT_MAX) {
+      const lang = LANG_ALIAS[language];
+      const support = lang ? loadLanguage(lang) : null;
+      if (support) exts.push(support);
+    }
+    return exts;
+  }, [baseTheme, language, content.length]);
 
   return (
     <div className="absolute inset-0 w-full h-full overflow-hidden">
-      <SyntaxHighlighter
-        language={language}
-        style={isDark ? oneDark : oneLight}
-        className="code-scrollbar"
-        showLineNumbers
-        lineNumberStyle={{
-          minWidth: '3em',
-          paddingRight: '1em',
-          textAlign: 'right',
-          color: gutterColor,
-          userSelect: 'none',
+      <CodeMirror
+        value={content}
+        height="100%"
+        theme={isDark ? oneDark : 'light'}
+        extensions={extensions}
+        editable={isEditing}
+        readOnly={!isEditing}
+        onChange={(value) => onChange?.(value)}
+        basicSetup={{
+          lineNumbers: true,
+          foldGutter: false,
+          highlightActiveLine: isEditing,
+          highlightActiveLineGutter: isEditing,
+          autocompletion: isEditing,
         }}
-        customStyle={{
-          margin: 0,
-          padding: '20px',
-          height: '100%',
-          fontSize: '14px',
-          background: 'transparent',
-          whiteSpace: 'pre',
-          overflowX: 'auto',
-        }}
-        codeTagProps={{
-          style: {
-            background: 'transparent',
-            whiteSpace: 'pre',
-          },
-        }}
-      >
-        {content || ''}
-      </SyntaxHighlighter>
+      />
     </div>
   );
 };
