@@ -54,7 +54,7 @@ const CodeViewer = ({ content, language = 'text', isEditing = false, onChange }:
       EditorView.theme({
         '&': { height: '100%', backgroundColor: 'transparent', fontSize: '14px' },
         '&.cm-focused': { outline: 'none' },
-        '.cm-scroller': { fontFamily: MONO, lineHeight: '1.5', padding: '12px 0' },
+        '.cm-scroller': { fontFamily: MONO, lineHeight: '1.5', padding: '12px 0', overflow: 'auto' },
         '.cm-gutters': { backgroundColor: 'transparent', border: 'none' },
         '.cm-content': { caretColor: isDark ? '#abb2bf' : '#383a42' },
       }),
@@ -77,6 +77,7 @@ const CodeViewer = ({ content, language = 'text', isEditing = false, onChange }:
       <CodeMirror
         value={content}
         height="100%"
+        style={{ height: '100%' }}
         theme={isDark ? oneDark : 'light'}
         extensions={extensions}
         editable={isEditing}
