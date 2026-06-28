@@ -30,6 +30,16 @@ const contentKey = (sessionId: string, path: string) => `${sessionId}::${path}`;
 // Remember which file was open per session so switching chats and coming back
 // restores it instead of resetting to "no file selected".
 const openFileBySession = new Map<string, string>();
+// Image/PDF nodes (content is an object URL), keyed by session+path like the
+// text cache, so switching chats and returning re-shows them instantly instead
+// of refetching. Object URLs persist for the app's lifetime; we revoke one only
+// when a diff touches that path (so it never goes stale).
+const mediaCache = new Map<string, FileSystemNode>();
+const dropMedia = (key: string) => {
+  const node = mediaCache.get(key);
+  if (node?.content) URL.revokeObjectURL(node.content);
+  mediaCache.delete(key);
+};
 
 export const useProjectFiles = () => {
   const { sessionId, fileDiffs, isAgentWorking, runtime } = useWorkspace();
@@ -54,17 +64,6 @@ export const useProjectFiles = () => {
   filesRef.current = files;
   const fileDiffsRef = useRef(fileDiffs);
   fileDiffsRef.current = fileDiffs;
-  // Image/PDF object URLs live only for the current session — base64 in the
-  // module content cache would leak across sessions and bloat memory. We cache
-  // the built node per path and revoke every URL on session switch / unmount.
-  const mediaCacheRef = useRef<Map<string, FileSystemNode>>(new Map());
-  const mediaUrlsRef = useRef<string[]>([]);
-  const revokeMedia = useCallback(() => {
-    for (const url of mediaUrlsRef.current) URL.revokeObjectURL(url);
-    mediaUrlsRef.current = [];
-    mediaCacheRef.current.clear();
-  }, []);
-
   // Full re-walk of the workspace. The spinner only shows on a true cold load
   // (nothing cached yet) — revalidations are silent so the cached tree stays
   // on screen without a flash.
@@ -111,8 +110,7 @@ export const useProjectFiles = () => {
         changed = true;
       }
       contentCache.delete(contentKey(sessionId, d.path));
-      const media = mediaCacheRef.current.get(d.path);
-      if (media?.content) { URL.revokeObjectURL(media.content); mediaCacheRef.current.delete(d.path); }
+      dropMedia(contentKey(sessionId, d.path));
     }
     if (changed) {
       setFiles(next);
@@ -147,18 +145,19 @@ export const useProjectFiles = () => {
     }
 
     // Images / PDFs: stream as raw bytes and view via an object URL — no base64
-    // bloat, no preview-size cap. Cached per session for instant re-open.
+    // bloat, no preview-size cap. Cached per session+path (module scope) so
+    // switching chats and returning re-shows them instantly without refetching.
     if (isMedia) {
-      const cachedMedia = mediaCacheRef.current.get(filePath);
+      const mediaKey = contentKey(sessionId, filePath);
+      const cachedMedia = mediaCache.get(mediaKey);
       if (cachedMedia) { setActiveFile(cachedMedia); return; }
       setIsLoadingFile(true);
       try {
         const blob = await fetchFileBlob(sessionId, filePath);
         const url = URL.createObjectURL(blob);
-        mediaUrlsRef.current.push(url);
         const node: FileSystemNode = { ...baseNode, content: url };
         setActiveFile(node);
-        mediaCacheRef.current.set(filePath, node);
+        mediaCache.set(mediaKey, node);
       } catch (err: any) {
         if (err?.response?.status === 413) {
           setActiveFile({ ...baseNode, content: '', tooLarge: true, byteSize: size });
@@ -226,9 +225,8 @@ export const useProjectFiles = () => {
       prevSessionIdRef.current = sessionId;
       fileSessionRef.current = sessionId; // activeFile now belongs to this session
       sessionGoneRef.current = false;
-      revokeMedia(); // drop the previous session's image/PDF object URLs
       // Restore the file that was open in this session (instant from cache for
-      // text); fall back to the empty state if none.
+      // text and media); fall back to the empty state if none.
       const remembered = openFileBySession.get(sessionId);
       if (remembered) loadFileContentRef.current(remembered);
       else setActiveFile(null);
@@ -241,12 +239,9 @@ export const useProjectFiles = () => {
         }
       });
     }
-  }, [sessionId, refreshFiles, revokeMedia]);
+  }, [sessionId, refreshFiles]);
 
-  // Release any outstanding object URLs when the panel unmounts.
-  useEffect(() => () => revokeMedia(), [revokeMedia]);
-
-  // Live updates: patch the tree from new diffs as the agent works (no re-walk).
+// Live updates: patch the tree from new diffs as the agent works (no re-walk).
   useEffect(() => {
     // After a session switch the switch effect already revalidated the tree, so
     // just re-baseline to this session's diffs rather than replaying them.
