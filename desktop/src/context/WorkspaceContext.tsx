@@ -182,6 +182,7 @@ export const WorkspaceProvider = ({ children }: WorkspaceProviderProps) => {
     resetState: sse.resetState,
     setToolEventsState: sse.setToolEventsState,
     setFileDiffsState: sse.setFileDiffsState,
+    setContextUsageState: sse.setContextUsageState,
     setThinkingStepsState: sse.setThinkingStepsState,
     getSelectedModel: () => selectedModelRef.current as SelectedModel | null,
     setSelectedModel: (model: SelectedModel | null) => setSelectedModelRef.current(model),

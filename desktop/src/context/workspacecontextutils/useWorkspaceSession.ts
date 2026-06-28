@@ -22,7 +22,7 @@ import {
   convertFileDiff,
   mergeConsecutiveAgentMessages,
 } from './workspaceUtils';
-import type { ToolEvent, FileDiff, StoredMessage, StoredMessagePart } from '../../types/workspace';
+import type { ToolEvent, FileDiff, ContextUsage, StoredMessage, StoredMessagePart } from '../../types/workspace';
 import type { Message, ThinkingStep, McpAppData, Attachment } from '../../types/chat';
 import { sanitizePendingMcpAppsInMessages, type SessionStore } from '../../hooks/useSessionStore';
 
@@ -42,6 +42,7 @@ interface SSEDeps {
   resetState: () => void;
   setToolEventsState: (events: ToolEvent[]) => void;
   setFileDiffsState: (diffs: FileDiff[]) => void;
+  setContextUsageState: (usage: ContextUsage | null) => void;
   setThinkingStepsState: (steps: ThinkingStep[]) => void;
   getSelectedModel?: () => { providerId: string; modelName: string } | null;
   setSelectedModel?: (model: { providerId: string; modelName: string } | null) => void;
@@ -475,6 +476,29 @@ export const useWorkspaceSession = (sse: SSEDeps) => {
           sse.setFileDiffsState(allFileDiffs);
         }
 
+        // Hydrate the context-window meter from the backend's process-level
+        // snapshot (attached to the session-load response). One call per
+        // activation — no polling, no resume re-emit. Push to React DIRECTLY
+        // (like toolEvents/fileDiffs above) rather than via processContextUsage's
+        // isActive gate: the overlay's resetAllState() nulls sessionId, firing
+        // setActiveSession(null) during this await, so the store's activeSession
+        // ref can be transiently null here. loadSession only ever runs for the
+        // session being switched to, so an unconditional push is correct. Still
+        // cache it in the store Map for instant tab-switch restores. Null after
+        // a cold start → meter stays blank (acceptable).
+        if (session.contextUsage) {
+          sse.setContextUsageState(session.contextUsage);
+          sse.store.processContextUsage(id, {
+            sessionId: id,
+            messageId: 'hydrate',
+            used: session.contextUsage.used,
+            limit: session.contextUsage.limit,
+            percent: session.contextUsage.percent,
+            model: session.contextUsage.model,
+            tokens: session.contextUsage.tokens,
+          });
+        }
+
         lastLoadedSessionRef.current = id;
 
         // Also populate the store with loaded data so future tab switches are instant
@@ -524,7 +548,7 @@ export const useWorkspaceSession = (sse: SSEDeps) => {
         loadingSessionIdRef.current = null;
       }
     }
-  }, [sse.resetState, sse.setToolEventsState, sse.setFileDiffsState, sse.setThinkingStepsState, sse.store]);
+  }, [sse.resetState, sse.setToolEventsState, sse.setFileDiffsState, sse.setContextUsageState, sse.setThinkingStepsState, sse.store]);
 
   /** Restore session from the in-memory store (instant tab switch, no DB fetch). */
   const restoreFromStore = useCallback((id: string) => {

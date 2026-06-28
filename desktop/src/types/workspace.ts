@@ -315,6 +315,9 @@ export interface ChatSessionFull {
   updatedAt: string;
   runtime?: 'local' | 'cloud';
   messages: StoredMessage[];
+  // Latest context-window usage, if the backend handled a turn for this session
+  // this run. Used to hydrate the meter on load; null after a cold start.
+  contextUsage?: ContextUsage | null;
 }
 
 export interface SSESessionUpdatedEvent {
