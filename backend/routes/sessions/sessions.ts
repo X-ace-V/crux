@@ -14,6 +14,7 @@ import { stopSession as smStopSession, getSession as smGetSession, stopUserSessi
 import { getUserPaths } from '../../config.js';
 import { createLogger } from '../../utils/logger.js';
 import { sanitizeSession } from '../../utils/sanitizeResponse.js';
+import { getLastContextUsage } from '../../services/usage/contextUsage.js';
 import { isCloudDevice } from '../../config/deviceKind.js';
 import { hasActiveCloudPairing } from '../../services/cloud/deviceSync.js';
 import {
@@ -203,7 +204,12 @@ export const getSessionRoute = async (
     const session = await verifyOwnership(req, reply, id);
     if (!session) return;
 
-    return { session: sanitizeSession(session) };
+    // Attach the latest context-window usage (if this backend has handled a
+    // turn for the session this run) so the frontend meter can hydrate on
+    // load — no polling endpoint, no resume re-emit. Survives resume because
+    // the map outlives SessionState; null after a cold start (acceptable).
+    const contextUsage = getLastContextUsage(id);
+    return { session: { ...sanitizeSession(session), contextUsage } };
   } catch (error) {
     log.error('Get error:', error);
     return reply.code(500).send({ error: 'Failed to get session' });
