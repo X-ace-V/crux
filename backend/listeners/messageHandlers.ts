@@ -299,6 +299,9 @@ export const handleMessagePartUpdated = async (properties: MessagePartProperties
     const auto = (part as any).auto ?? false;
     if (!sessionState.compactionStartTimes.has(messageId)) {
       sessionState.compactionStartTimes.set(messageId, Date.now());
+      // Manual /compact: hide the summary opencode streams next (divider only).
+      // Auto-compaction keeps its summary visible, so don't arm suppression.
+      if (!auto) sessionState.pendingCompactionSummary = true;
       log.info(`Compaction started for message ${messageId} (auto=${auto})`);
       sendSSE('agent_compaction', {
         id: partId,
@@ -309,6 +312,19 @@ export const handleMessagePartUpdated = async (properties: MessagePartProperties
         status: 'start',
       });
     }
+    return;
+  }
+
+  // Manual-compaction summary suppression: the first assistant message after the
+  // marker is the summary. Capture its id and drop all its parts — no SSE, no
+  // message state (so it's never pending → never DB-saved). The user sees only
+  // the divider. The turn's usage/context is still recorded in
+  // handleMessageUpdated, so the meter reflects the reduced context.
+  if (sessionState.pendingCompactionSummary) {
+    sessionState.compactionSummaryMessageIds.add(messageId);
+    sessionState.pendingCompactionSummary = false;
+  }
+  if (sessionState.compactionSummaryMessageIds.has(messageId)) {
     return;
   }
 
@@ -648,6 +664,14 @@ export const handleMessageUpdated = (properties: MessageUpdatedProperties, sessi
     sessionState.completedMessageIds.add(info.id);
     markMessageComplete(info.id, sessionState);
 
+    // An assistant message completing while a compaction is pending means the
+    // summarize turn just finished — close the inline compaction step NOW. Don't
+    // wait for session.idle: its timing around summarize is unreliable (it can
+    // fire before the compaction part and never again), which leaves the step
+    // stuck shimmering on "Compacting context". flushPendingCompactions is
+    // idempotent (clears the map), so the session.idle backstop is a no-op after.
+    flushPendingCompactions(sessionState);
+
     // Must capture now — nulled after logTokenDistribution() below
     const breakdown = sessionState.lastTokenBreakdown;
 
@@ -887,17 +911,44 @@ export const handleMessageUpdated = (properties: MessageUpdatedProperties, sessi
  */
 export const flushPendingCompactions = (sessionState: SessionState): void => {
   if (sessionState.compactionStartTimes.size === 0) return;
+  const sid = sessionState.sessionId;
+  const username = sessionState.username;
+  const model = sessionState.currentModel;
   for (const [messageId, startedAt] of sessionState.compactionStartTimes) {
     sendSSE('agent_compaction', {
       id: messageId,
       messageId,
-      sessionId: sessionState.sessionId,
-      model: sessionState.currentModel,
+      sessionId: sid,
+      model,
       status: 'done',
       durationMs: Date.now() - startedAt,
     });
+
+    // Persist a divider marker so the compaction survives a reload. Stored as an
+    // assistant message carrying a single `compaction` part (enrichMessageFromParts
+    // ignores unknown part types, so it's inert everywhere else). loadSession
+    // rebuilds the divider from this part. The id matches the live divider's
+    // 'done' key (`compaction-<id>-done`) so the two never duplicate.
+    if (sid && username && !isBootSessionId(sid)) {
+      const dbId = `compaction-${messageId}-done`;
+      void runWithUserDb(username, () => addMessage(sid, {
+        id: dbId,
+        role: 'assistant',
+        content: '',
+        parts: [{
+          id: `${dbId}-part`,
+          type: 'compaction',
+          model,
+          order: 0,
+          timestamp: Date.now(),
+        } as any],
+      })).catch((e) => log.warn(`Failed to persist compaction marker: ${e}`));
+    }
   }
   sessionState.compactionStartTimes.clear();
+  // The compaction turn has ended — stop suppressing the manual summary.
+  sessionState.pendingCompactionSummary = false;
+  sessionState.compactionSummaryMessageIds.clear();
 };
 
 /**
@@ -913,6 +964,8 @@ export const resetMessageTracking = (sessionState: SessionState): void => {
   sessionState.currentAssistantMessageId = null;
   sessionState.mappingAttempted.clear();
   sessionState.compactionStartTimes.clear();
+  sessionState.pendingCompactionSummary = false;
+  sessionState.compactionSummaryMessageIds.clear();
   log.debug(`Message tracking reset for session ${sessionState.sessionId}`);
 };
 

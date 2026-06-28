@@ -140,6 +140,13 @@ export interface SessionState {
   // so the inline "Compaction" step can show how long it took. Cleared in
   // resetMessageTracking.
   compactionStartTimes: Map<string, number>;
+  // Manual /compact only: opencode streams the summary as a normal assistant
+  // message after the marker. For user-initiated compaction we hide it (divider
+  // only). pendingCompactionSummary flags "the next assistant message is that
+  // summary"; its id lands in compactionSummaryMessageIds and is suppressed.
+  // Auto-compaction does NOT set these — its summary stays visible.
+  pendingCompactionSummary: boolean;
+  compactionSummaryMessageIds: Set<string>;
 }
 
 // ── Context Usage ──
@@ -233,6 +240,8 @@ export const createSessionState = (
   lastMarkdownMemoryPrompt: null,
   lastActiveConnectorsPrompt: null,
   compactionStartTimes: new Map(),
+  pendingCompactionSummary: false,
+  compactionSummaryMessageIds: new Set(),
 });
 
 export const globalState: GlobalState = {
