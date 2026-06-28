@@ -3,6 +3,7 @@ import type React from 'react';
 import { useDraggable } from '../../hooks/useDraggable';
 import { useWorkspace } from '../../context/WorkspaceContext';
 import OverlayMessageBubble from './OverlayMessageBubble';
+import ContextMeter from '../chat/ContextMeter';
 import expandIcon from '../../assets/expand-white.svg';
 import shrinkIcon from '../../assets/shrink-white.svg';
 import OpenAIWhite from '../../assets/openai-white.svg';
@@ -134,21 +135,24 @@ const OverlayResponseBox = ({ isVisible, windowed = false, dragOffset, registerD
             {selectedModel?.modelName ?? 'Chat'}
           </span>
         </div>
-        <button
-          type="button"
-          onMouseDown={(e) => e.stopPropagation()}
-          onClick={() => setIsExpanded((prev) => !prev)}
-          aria-label={isExpanded ? 'Collapse chat' : 'Expand chat'}
-          title={isExpanded ? 'Collapse' : 'Expand'}
-          className="w-4 h-4 flex items-center justify-center rounded cursor-pointer hover:bg-white/10 transition-colors"
-        >
-          <img
-            src={isExpanded ? shrinkIcon : expandIcon}
-            alt=""
-            className="w-2.5 h-2.5 opacity-70 hover:opacity-100"
-            draggable={false}
-          />
-        </button>
+        <div className="flex items-center gap-2.5 shrink-0">
+          <ContextMeter variant="overlay" onMouseDown={(e) => e.stopPropagation()} />
+          <button
+            type="button"
+            onMouseDown={(e) => e.stopPropagation()}
+            onClick={() => setIsExpanded((prev) => !prev)}
+            aria-label={isExpanded ? 'Collapse chat' : 'Expand chat'}
+            title={isExpanded ? 'Collapse' : 'Expand'}
+            className="w-4 h-4 flex items-center justify-center rounded cursor-pointer hover:bg-white/10 transition-colors"
+          >
+            <img
+              src={isExpanded ? shrinkIcon : expandIcon}
+              alt=""
+              className="w-2.5 h-2.5 opacity-70 hover:opacity-100"
+              draggable={false}
+            />
+          </button>
+        </div>
       </div>
       <div
         ref={scrollRef}

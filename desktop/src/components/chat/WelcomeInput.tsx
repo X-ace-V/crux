@@ -10,6 +10,7 @@ import UpArrowBlack from '../../assets/uparrow-black.svg';
 import SquareIcon from '../../assets/square.svg';
 import WorkspaceCapsule from '../workspace/WorkspaceCapsule';
 import WorkspacePlusMenu from '../workspace/WorkspacePlusMenu';
+import ContextMeter from './ContextMeter';
 import ModelSelectMenu, { MODEL_PROVIDERS, displayModelName, resolveReasoningEfforts, getEffortOpacity, REASONING_EFFORT_LABELS, type ReasoningEffort } from './ModelSelectMenu';
 import ReasoningEffortMenu from './ReasoningEffortMenu';
 import type { Attachment } from '../../types/chat';
@@ -1062,6 +1063,8 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
                 </>
               )}
             </div>
+
+            <ContextMeter className="ml-auto shrink-0" />
           </div>
 
         </div>
