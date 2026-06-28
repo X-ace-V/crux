@@ -147,6 +147,39 @@ const __dirname = path.dirname(__filename);
 const isDev = !app.isPackaged;
 const isMac = process.platform === 'darwin';
 
+// Dev-only DevTools toggle. devTools is already gated to !app.isPackaged at the
+// webPreferences level (see createWindow), so packaged builds have no DevTools
+// subsystem and this never registers there. Wiring it at the app level covers
+// EVERY window uniformly — main, overlay, annotation — so F12 / Ctrl+Shift+I
+// (Cmd+Opt+I on macOS) toggles DevTools on whichever window has focus.
+if (isDev) {
+  app.on('web-contents-created', (_e, contents) => {
+    contents.on('before-input-event', (event, input) => {
+      if (input.type !== 'keyDown') return;
+      const key = (input.key || '').toLowerCase();
+      const isToggle =
+        key === 'f12' ||
+        ((input.control || input.meta) && input.shift && key === 'i');
+      if (isToggle) {
+        contents.toggleDevTools();
+        event.preventDefault();
+      }
+    });
+
+    // Forward renderer console to the terminal. The overlay window is
+    // focusable:false so F12 can't reach it — without this its console.log
+    // output would be unreachable in dev. Electron 40 delivers a single event
+    // object; older versions pass (event, level, message, …) — handle both.
+    contents.on('console-message', (...a) => {
+      const msg = a[0] && typeof a[0] === 'object' && 'message' in a[0] ? a[0].message : a[2];
+      if (typeof msg !== 'string') return;
+      const win = BrowserWindow.fromWebContents(contents);
+      const label = win === overlayWindow ? 'overlay' : win === mainWindow ? 'main' : 'renderer';
+      console.log(`[${label}] ${msg}`);
+    });
+  });
+}
+
 // Overlay + annotation windows are hidden from screen capture via
 // setContentProtection so Live Assist's grounding screenshots AND the 1fps
 // stream never include the Crux panel. Otherwise the panel occludes the very UI
