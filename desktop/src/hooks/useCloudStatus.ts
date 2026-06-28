@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import api from '../api/axiosClient';
 
 // Polls the backend for whether the user's paired Crux Cloud (self-hosted on a
@@ -36,7 +36,10 @@ export const useCloudStatus = (): CloudStatus => {
     return () => clearInterval(timer);
   }, [load]);
 
-  return { cloudOnline, loading };
+  // Stable reference: only a real change to cloudOnline/loading produces a new
+  // object, so consumers (and their effects/memos) don't churn every render.
+  // Polls that return the same status are no-ops (setState bails on equal values).
+  return useMemo(() => ({ cloudOnline, loading }), [cloudOnline, loading]);
 };
 
 export default useCloudStatus;

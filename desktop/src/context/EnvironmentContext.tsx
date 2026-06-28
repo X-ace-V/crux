@@ -53,8 +53,17 @@ export const EnvironmentProvider = ({ children, initialOverlay = false }: { chil
   const [isOpen, setIsOpen] = useState(DEFAULT_PANEL_STATE.isOpen);
   const [artifacts, setArtifacts] = useState<ArtifactFile[] | null>(DEFAULT_PANEL_STATE.artifacts);
   const [computerTab, setComputerTab] = useState<ComputerTab>(DEFAULT_PANEL_STATE.computerTab);
-  const [isSidebarExpanded, setSidebarExpanded] = useState(false);
+  // Persisted across restarts so the sidebar reopens in the user's last state
+  // (main window only — the overlay has no sidebar).
+  const [isSidebarExpanded, setSidebarExpanded] = useState(
+    () => !initialOverlay && localStorage.getItem('crux:sidebarExpanded') === 'true',
+  );
   const [isOverlayMode, setOverlayModeState] = useState(initialOverlay);
+
+  useEffect(() => {
+    if (initialOverlay) return;
+    try { localStorage.setItem('crux:sidebarExpanded', String(isSidebarExpanded)); } catch { /* ignore */ }
+  }, [isSidebarExpanded, initialOverlay]);
 
   // Per-session panel state. Keyed by sessionId; the active session's slot is
   // mirrored into the React state above so consumers can read it directly.

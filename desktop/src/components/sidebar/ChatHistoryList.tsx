@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, memo} from 'react';
+import { useState, useEffect, useRef, useCallback, memo} from 'react';
 import { createPortal } from 'react-dom';
 import { useParams } from 'react-router-dom';
 import { useTabs } from '../../context/TabContext';
@@ -38,9 +38,95 @@ const CHANNEL_ICONS: Record<string, { src: string; label: string }> = {
   email: { src: emailIcon, label: 'Email' },
 };
 
+type EmailProvider = 'gmail' | 'outlook' | 'other';
+
+// Persist the first page so the list paints instantly on the next app launch,
+// then revalidates in the background (instead of always showing the shimmer).
+const SESSIONS_CACHE_KEY = 'crux:sidebar:sessions';
+const readCachedSessions = (): ChatSession[] | null => {
+  try {
+    const raw = localStorage.getItem(SESSIONS_CACHE_KEY);
+    return raw ? (JSON.parse(raw) as ChatSession[]) : null;
+  } catch {
+    return null;
+  }
+};
+const writeCachedSessions = (list: ChatSession[]) => {
+  try {
+    localStorage.setItem(SESSIONS_CACHE_KEY, JSON.stringify(list.slice(0, PAGE_SIZE)));
+  } catch {
+    /* quota — non-fatal */
+  }
+};
+
+const resolveChannel = (
+  originChannel: ChatSession['originChannel'],
+  emailProvider: EmailProvider | null,
+) => {
+  if (originChannel === 'email') {
+    if (emailProvider === 'gmail') return { src: gmailIcon, label: 'Gmail' };
+    if (emailProvider === 'outlook') return { src: outlookIcon, label: 'Outlook' };
+    return CHANNEL_ICONS.email;
+  }
+  return originChannel ? CHANNEL_ICONS[originChannel] : undefined;
+};
+
+interface SessionRowProps {
+  session: ChatSession;
+  isActive: boolean;
+  cloudOffline: boolean;
+  emailProvider: EmailProvider | null;
+  onSelect: (session: ChatSession) => void;
+  onDelete: (e: React.MouseEvent, session: ChatSession) => void;
+}
+
+// Memoized so a list re-render (new chat, title patch, focus merge, cloud-status
+// change) only re-renders the rows whose props actually changed. The sidebar-row
+// class adds content-visibility so the browser skips off-screen rows.
+const SessionRow = memo(({ session, isActive, cloudOffline, emailProvider, onSelect, onDelete }: SessionRowProps) => {
+  const channel = resolveChannel(session.originChannel, emailProvider);
+  const isCloud = session.runtime === 'cloud';
+  return (
+    <div
+      onClick={() => { if (!cloudOffline) onSelect(session); }}
+      title={cloudOffline ? 'Crux Cloud is offline. Start your cloud device to open this chat' : undefined}
+      className={`
+        sidebar-row group flex items-center text-left text-sm px-2 py-2 rounded-lg transition-colors
+        ${cloudOffline
+          ? 'opacity-40 cursor-not-allowed text-gray-700 dark:text-gray-300'
+          : isActive
+            ? 'cursor-pointer bg-accent dark:bg-accent-dark-hover text-gray-900 dark:text-white'
+            : 'cursor-pointer text-gray-700 dark:text-gray-300 hover:bg-accent-hover dark:hover:bg-accent-dark-tint'
+        }
+      `}
+    >
+      <FadeClip className="flex-1 font-family-satoshi">{session.title || 'New conversation'}</FadeClip>
+      {isCloud && (
+        <img src={cloudAgent} alt="Cloud" title="Cloud chat" className="ml-1 shrink-0 w-4 h-4" />
+      )}
+      {channel && (
+        <img src={channel.src} alt={channel.label} title={`Started from ${channel.label}`} className="ml-1 shrink-0 w-4 h-4" />
+      )}
+      {!cloudOffline && (
+        <button
+          onClick={(e) => onDelete(e, session)}
+          className="ml-1 shrink-0 p-0.5 rounded opacity-0 group-hover:opacity-100 transition-opacity hover:bg-black/10 dark:hover:bg-white/10 cursor-pointer"
+          title="Delete chat"
+        >
+          <img src={deleteIcon} alt="Delete" className="w-4 h-4" />
+        </button>
+      )}
+    </div>
+  );
+});
+SessionRow.displayName = 'SessionRow';
+
 const ChatHistoryList = ({ isExpanded }: { isExpanded: boolean }) => {
-  const [sessions, setSessions] = useState<ChatSession[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  // Seed from the persisted first page for an instant paint; skip the shimmer
+  // when we already have rows to show.
+  const initialCached = useRef(readCachedSessions());
+  const [sessions, setSessions] = useState<ChatSession[]>(initialCached.current ?? []);
+  const [isLoading, setIsLoading] = useState(initialCached.current === null);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<ChatSession | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -78,6 +164,12 @@ const ChatHistoryList = ({ isExpanded }: { isExpanded: boolean }) => {
       fetchSessionsPage(true);
     }
   }, [isExpanded]);
+
+  // Keep the persisted first page roughly current (new chats, renames, deletes)
+  // so the next launch paints instantly.
+  useEffect(() => {
+    if (sessions.length > 0) writeCachedSessions(sessions);
+  }, [sessions]);
 
   // Listen for incremental updates instead of full refetch
   useEffect(() => {
@@ -188,7 +280,8 @@ const ChatHistoryList = ({ isExpanded }: { isExpanded: boolean }) => {
   const fetchSessionsPage = async (initial: boolean = true) => {
     try {
       if (initial) {
-        setIsLoading(true);
+        // Don't flash the shimmer when cached rows are already on screen.
+        if (sessions.length === 0) setIsLoading(true);
       } else {
         setIsLoadingMore(true);
       }
@@ -220,7 +313,7 @@ const ChatHistoryList = ({ isExpanded }: { isExpanded: boolean }) => {
     }
   };
 
-  const handleSessionClick = (session: ChatSession) => {
+  const handleSessionClick = useCallback((session: ChatSession) => {
     // If the session is already open in a tab, switch to it
     const existingTab = tabs.find((t) => t.sessionId === session.id);
     if (existingTab) {
@@ -229,12 +322,12 @@ const ChatHistoryList = ({ isExpanded }: { isExpanded: boolean }) => {
       // Open in a new tab
       addTab(session.id, session.title || 'New conversation');
     }
-  };
+  }, [tabs, switchTab, addTab]);
 
-  const handleDeleteClick = (e: React.MouseEvent, session: ChatSession) => {
+  const handleDeleteClick = useCallback((e: React.MouseEvent, session: ChatSession) => {
     e.stopPropagation(); // Don't switch to the session
     setDeleteTarget(session);
-  };
+  }, []);
 
   const handleConfirmDelete = async () => {
     if (!deleteTarget) return;
@@ -288,64 +381,19 @@ const ChatHistoryList = ({ isExpanded }: { isExpanded: boolean }) => {
             <div className="text-sm font-family-satoshi text-[#808080] px-2 py-2">No chats yet</div>
           ) : (
             <>
-              {sessions.map((session) => {
-                // Badges: cloud-runtime chats show the cloud icon; channel-started
-                // chats show their channel icon beside it (so a Telegram chat that
-                // ran on the cloud shows cloud + Telegram). Plain local chats show
-                // nothing.
-                const channel = session.originChannel === 'email'
-                  ? (emailProvider === 'gmail' ? { src: gmailIcon, label: 'Gmail' }
-                    : emailProvider === 'outlook' ? { src: outlookIcon, label: 'Outlook' }
-                    : CHANNEL_ICONS.email)
-                  : session.originChannel ? CHANNEL_ICONS[session.originChannel] : undefined;
-                const isCloud = session.runtime === 'cloud';
-                // A cloud chat whose history lives on the now-offline cloud can't be
-                // opened/resumed — grey it out and block the click until it's back.
-                const cloudOffline = isCloud && !cloudStatusLoading && !cloudOnline;
-                return (
-                  <div
-                    key={session.id}
-                    onClick={() => { if (!cloudOffline) handleSessionClick(session); }}
-                    title={cloudOffline ? 'Crux Cloud is offline. Start your cloud device to open this chat' : undefined}
-                    className={`
-                      group flex items-center text-left text-sm px-2 py-2 rounded-lg transition-colors
-                      ${cloudOffline
-                        ? 'opacity-40 cursor-not-allowed text-gray-700 dark:text-gray-300'
-                        : activeSessionId === session.id
-                          ? 'cursor-pointer bg-accent dark:bg-accent-dark-hover text-gray-900 dark:text-white'
-                          : 'cursor-pointer text-gray-700 dark:text-gray-300 hover:bg-accent-hover dark:hover:bg-accent-dark-tint'
-                      }
-                    `}
-                  >
-                    <FadeClip className="flex-1 font-family-satoshi">{session.title || 'New conversation'}</FadeClip>
-                    {isCloud && (
-                      <img
-                        src={cloudAgent}
-                        alt="Cloud"
-                        title="Cloud chat"
-                        className="ml-1 shrink-0 w-4 h-4"
-                      />
-                    )}
-                    {channel && (
-                      <img
-                        src={channel.src}
-                        alt={channel.label}
-                        title={`Started from ${channel.label}`}
-                        className="ml-1 shrink-0 w-4 h-4"
-                      />
-                    )}
-                    {!cloudOffline && (
-                      <button
-                        onClick={(e) => handleDeleteClick(e, session)}
-                        className="ml-1 shrink-0 p-0.5 rounded opacity-0 group-hover:opacity-100 transition-opacity hover:bg-black/10 dark:hover:bg-white/10 cursor-pointer"
-                        title="Delete chat"
-                      >
-                        <img src={deleteIcon} alt="Delete" className="w-4 h-4" />
-                      </button>
-                    )}
-                  </div>
-                );
-              })}
+              {sessions.map((session) => (
+                <SessionRow
+                  key={session.id}
+                  session={session}
+                  isActive={activeSessionId === session.id}
+                  // A cloud chat whose history lives on the now-offline cloud
+                  // can't be opened — grey it out until the cloud is back.
+                  cloudOffline={session.runtime === 'cloud' && !cloudStatusLoading && !cloudOnline}
+                  emailProvider={emailProvider}
+                  onSelect={handleSessionClick}
+                  onDelete={handleDeleteClick}
+                />
+              ))}
               {/* Sentinel for infinite scroll */}
               <div ref={sentinelRef} className="h-1" />
               {isLoadingMore && (

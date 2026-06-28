@@ -305,6 +305,14 @@ html, body {
    red, an orange "Saving" stays orange, and the black/white CTA buttons use a
    per-theme base so the text never greys out or vanishes into the button.
    Pick the variant that matches the target's text colour. */
+/* Sidebar chat rows: let the browser skip rendering/layout for rows scrolled
+   off-screen, so a long history stays light without manual virtualization.
+   contain-intrinsic-size reserves each row's height so the scrollbar stays stable. */
+.sidebar-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 36px;
+}
+
 .shimmer-red, .shimmer-orange, .shimmer-amber,
 .shimmer-on-dark, .shimmer-invert, .shimmer-text, .shimmer-muted {
   background-size: 200% 100%;
