@@ -24,7 +24,7 @@ import {
   registerMessageIdMapping,
   clearAllMessageIdMappings,
 } from '../utils/messageStateHelpers.js';
-import { getCurrentAssistantMessageId, resetMessageTracking } from './messageHandlers.js';
+import { getCurrentAssistantMessageId, resetMessageTracking, flushPendingCompactions } from './messageHandlers.js';
 import { onSessionIdle as channelOnSessionIdle } from '../channels/channelRouter.js';
 import { remoteChatOnSessionIdle } from '../services/cloud/remoteChatRelay.js';
 import { createLogger } from '../utils/logger.js';
@@ -193,6 +193,9 @@ export const handleSessionIdle = async (sessionState: SessionState): Promise<voi
   // suppressed as duplicates of the prior turn's error.
   sessionState.lastErrorDedupKey = null;
   (sessionState as any)._idleSaving = false;
+
+  // Close any in-flight compaction step now the turn has settled.
+  flushPendingCompactions(sessionState);
 
   sendSSE('session_idle', {
     idle: true,

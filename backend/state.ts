@@ -135,6 +135,11 @@ export interface SessionState {
   // Re-injected only when the active connector set changes, so the model always
   // knows which connectors are live without re-running find_connectors.
   lastActiveConnectorsPrompt: string | null;
+  // messageId → epoch ms when a `compaction` part first appeared for that
+  // assistant message. Used to compute durationMs when the message completes,
+  // so the inline "Compaction" step can show how long it took. Cleared in
+  // resetMessageTracking.
+  compactionStartTimes: Map<string, number>;
 }
 
 // ── Context Usage ──
@@ -227,6 +232,7 @@ export const createSessionState = (
   noProgressWatchdog: null,
   lastMarkdownMemoryPrompt: null,
   lastActiveConnectorsPrompt: null,
+  compactionStartTimes: new Map(),
 });
 
 export const globalState: GlobalState = {

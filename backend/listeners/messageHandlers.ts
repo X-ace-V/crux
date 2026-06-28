@@ -289,6 +289,29 @@ export const handleMessagePartUpdated = async (properties: MessagePartProperties
     return;
   }
 
+  // Compaction must be handled BEFORE the user-role early-return: opencode
+  // attaches the compaction part to a message it tracks with role 'user' (the
+  // summarize turn), so it would otherwise be dropped here. Record the start
+  // once and emit a single 'start'; the matching 'done' (with duration) fires
+  // from handleSessionIdle when the turn settles — the summarize turn ends with
+  // session.error/idle and no assistant completion, so we can't key off that.
+  if (part.type === 'compaction') {
+    const auto = (part as any).auto ?? false;
+    if (!sessionState.compactionStartTimes.has(messageId)) {
+      sessionState.compactionStartTimes.set(messageId, Date.now());
+      log.info(`Compaction started for message ${messageId} (auto=${auto})`);
+      sendSSE('agent_compaction', {
+        id: partId,
+        messageId,
+        sessionId,
+        model: sessionState.currentModel,
+        auto,
+        status: 'start',
+      });
+    }
+    return;
+  }
+
   if (sessionState.messageRoles.get(messageId) === 'user') {
     return;
   }
@@ -857,6 +880,27 @@ export const handleMessageUpdated = (properties: MessageUpdatedProperties, sessi
 };
 
 /**
+ * Emit a 'done' for any compactions that started this turn. Called from
+ * handleSessionIdle: the manual summarize turn ends with session.error/idle and
+ * no assistant completion, so idle is the reliable place to close the inline
+ * "Compaction" step (and report how long it took). No-op when nothing compacted.
+ */
+export const flushPendingCompactions = (sessionState: SessionState): void => {
+  if (sessionState.compactionStartTimes.size === 0) return;
+  for (const [messageId, startedAt] of sessionState.compactionStartTimes) {
+    sendSSE('agent_compaction', {
+      id: messageId,
+      messageId,
+      sessionId: sessionState.sessionId,
+      model: sessionState.currentModel,
+      status: 'done',
+      durationMs: Date.now() - startedAt,
+    });
+  }
+  sessionState.compactionStartTimes.clear();
+};
+
+/**
  * Used by sessionHandlers to associate file diffs with the current message.
  */
 export const getCurrentAssistantMessageId = (sessionState: SessionState): string | null => {
@@ -868,6 +912,7 @@ export const resetMessageTracking = (sessionState: SessionState): void => {
   sessionState.completedMessageIds.clear();
   sessionState.currentAssistantMessageId = null;
   sessionState.mappingAttempted.clear();
+  sessionState.compactionStartTimes.clear();
   log.debug(`Message tracking reset for session ${sessionState.sessionId}`);
 };
 
