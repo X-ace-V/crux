@@ -161,7 +161,6 @@ export function useSettingsResource<T>(
     }
     // fetcher intentionally excluded: callers pass inline closures and the
     // policy (key/enabled) is what should drive (re)fetching.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, enabled]);
 
   const refetch = useCallback(

@@ -59,11 +59,9 @@ export const useProjectFiles = () => {
   const patchSessionRef = useRef<string | null>(sessionId ?? null);
   // Stop polling when backend returns 404 (session was cleaned up / doesn't exist)
   const sessionGoneRef = useRef(false);
-  // Live mirrors so callbacks can read current values without re-subscribing.
+  // Live mirror so callbacks can read the current files without re-subscribing.
   const filesRef = useRef(files);
   filesRef.current = files;
-  const fileDiffsRef = useRef(fileDiffs);
-  fileDiffsRef.current = fileDiffs;
   // Full re-walk of the workspace. The spinner only shows on a true cold load
   // (nothing cached yet) — revalidations are silent so the cached tree stays
   // on screen without a flash.
@@ -241,7 +239,7 @@ export const useProjectFiles = () => {
     }
   }, [sessionId, refreshFiles]);
 
-// Live updates: patch the tree from new diffs as the agent works (no re-walk).
+  // Live updates: patch the tree from new diffs as the agent works (no re-walk).
   useEffect(() => {
     // After a session switch the switch effect already revalidated the tree, so
     // just re-baseline to this session's diffs rather than replaying them.

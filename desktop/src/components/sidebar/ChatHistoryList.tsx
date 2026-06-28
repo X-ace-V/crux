@@ -362,12 +362,12 @@ const ChatHistoryList = ({ isExpanded }: { isExpanded: boolean }) => {
 
   return (
     <>
+      {/* Desktop: pin to the expanded width so the list doesn't reflow while the
+          sidebar slides — it stays laid out and is clipped by the sidebar's
+          overflow-hidden. Mobile drawer slides via transform, so w-full is fine. */}
       <div className={`
         flex-1 overflow-y-auto custom-scrollbar px-3 py-4 mt-2
         transition-opacity duration-500 ease-in-out
-        ${/* Desktop: pin to the expanded width so the list doesn't reflow while the
-             sidebar slides — it stays laid out and is clipped by the sidebar's
-             overflow-hidden. Mobile drawer slides via transform, so w-full is fine. */''}
         ${isMobile ? 'w-full' : 'w-65 shrink-0'}
         ${isExpanded ? 'opacity-100 delay-200' : 'opacity-0 pointer-events-none'}
       `}>
