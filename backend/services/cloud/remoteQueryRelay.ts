@@ -30,7 +30,7 @@ import {
 } from '../storage/database.js';
 import { getSession as smGetSession, stopSession as smStopSession } from '../session/sessionManager.js';
 import { sanitizeSession } from '../../utils/sanitizeResponse.js';
-import { listSessionFileEntries, readSessionFileContent, writeSessionFileContent, readSessionFileRaw, zipSessionFiles, createSessionFile, createSessionFolder, renameSessionEntry, deleteSessionEntry } from '../../routes/files.js';
+import { listSessionFileEntries, readSessionFileContent, writeSessionFileContent, readSessionFileRaw, zipSessionFiles, createSessionFile, createSessionFolder, renameSessionEntry, deleteSessionEntry, PREVIEW_MAX_CLOUD, DOWNLOAD_MAX_CLOUD } from '../../routes/files.js';
 import { getImageAsBase64 } from '../../routes/upload.js';
 import { getUserPaths } from '../../config.js';
 import { createLogger, errMsg } from '../../utils/logger.js';
@@ -284,7 +284,8 @@ const runFileContent = async (
   if (!sessionId || typeof sessionId !== 'string' || !filePath || typeof filePath !== 'string') return null;
   const session = await getSession(sessionId);
   if (!session || session.userId !== username) return null;
-  const result = await readSessionFileContent(sessionId, filePath);
+  // Cloud read crosses the relay — keep the payload bounded.
+  const result = await readSessionFileContent(sessionId, filePath, PREVIEW_MAX_CLOUD);
   if (!result.ok) return null;
   return { content: result.content, encoding: result.encoding, mimeType: result.mimeType };
 };
@@ -326,7 +327,7 @@ const runFileDownload = async (
   }
   const session = await getSession(sessionId);
   if (!session || session.userId !== username) return { ok: false, status: 403, error: 'Access denied' };
-  return readSessionFileRaw(sessionId, filePath);
+  return readSessionFileRaw(sessionId, filePath, DOWNLOAD_MAX_CLOUD);
 };
 
 const runFilesZip = async (username: string, params: { sessionId?: string }): Promise<unknown> => {
@@ -334,7 +335,7 @@ const runFilesZip = async (username: string, params: { sessionId?: string }): Pr
   if (!sessionId || typeof sessionId !== 'string') return { ok: false, status: 400, error: 'Missing sessionId' };
   const session = await getSession(sessionId);
   if (!session || session.userId !== username) return { ok: false, status: 403, error: 'Access denied' };
-  const result = await zipSessionFiles(sessionId);
+  const result = await zipSessionFiles(sessionId, DOWNLOAD_MAX_CLOUD);
   if (result.ok) log.info(`files_zip ${sessionId}: ${Math.round(result.base64.length / 1366)}KB`);
   return result;
 };

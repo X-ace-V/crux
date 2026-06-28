@@ -227,7 +227,14 @@ const MIME_TYPES: Record<string, string> = {
   webm: 'video/webm',
 };
 
-const MAX_FILE_SIZE = 5 * 1024 * 1024;
+// Preview read caps. A local session is just a localhost disk read, so it can
+// be generous; a cloud session streams the file over the device relay, so keep
+// that bounded. The route uses the local cap; the cloud relay responder
+// (remoteQueryRelay) passes PREVIEW_MAX_CLOUD.
+export const PREVIEW_MAX_LOCAL = 25 * 1024 * 1024;
+export const PREVIEW_MAX_CLOUD = 12 * 1024 * 1024;
+
+const mb = (bytes: number) => `${Math.round(bytes / (1024 * 1024))}MB`;
 
 type ReadFileResult =
   | { ok: true; content: string; encoding: 'base64' | 'utf-8'; mimeType: string }
@@ -238,6 +245,7 @@ type ReadFileResult =
 export async function readSessionFileContent(
   sessionId: string,
   filePath: string,
+  maxSize: number = PREVIEW_MAX_LOCAL,
 ): Promise<ReadFileResult> {
   const roots = await resolveSessionRoots(sessionId);
   if (roots.length === 0) {
@@ -274,8 +282,8 @@ export async function readSessionFileContent(
   if (stats.isDirectory()) {
     return { ok: false, status: 400, error: 'Path is a directory' };
   }
-  if (stats.size > MAX_FILE_SIZE) {
-    return { ok: false, status: 413, error: 'File too large (>5MB)' };
+  if (stats.size > maxSize) {
+    return { ok: false, status: 413, error: `File too large (>${mb(maxSize)})` };
   }
 
   const ext = path.extname(resolved).slice(1).toLowerCase();
@@ -380,8 +388,8 @@ export async function writeSessionFileContent(
     return { ok: false, status: 415, error: 'Cannot edit binary files' };
   }
 
-  if (Buffer.byteLength(content, 'utf-8') > MAX_FILE_SIZE) {
-    return { ok: false, status: 413, error: 'Content too large (>5MB)' };
+  if (Buffer.byteLength(content, 'utf-8') > PREVIEW_MAX_LOCAL) {
+    return { ok: false, status: 413, error: `Content too large (>${mb(PREVIEW_MAX_LOCAL)})` };
   }
 
   try {
@@ -501,7 +509,10 @@ export const fileNativePathRoute = async (
 // ── Raw download + zip ──
 // Kept under 24 MB so the base64-encoded payload fits the 32 MB cloud relay body
 // limit when proxied from the cloud device.
-const DOWNLOAD_MAX_SIZE = 24 * 1024 * 1024;
+// Download/stream caps (raw bytes — used for images, PDFs, binaries, zips).
+// Same local-vs-cloud reasoning as the preview caps above.
+export const DOWNLOAD_MAX_LOCAL = 50 * 1024 * 1024;
+export const DOWNLOAD_MAX_CLOUD = 24 * 1024 * 1024;
 
 const DOWNLOAD_MIME: Record<string, string> = {
   ...MIME_TYPES,
@@ -523,6 +534,7 @@ const DOWNLOAD_MIME: Record<string, string> = {
 export async function readSessionFileRaw(
   sessionId: string,
   filePath: string,
+  maxSize: number = DOWNLOAD_MAX_LOCAL,
 ): Promise<
   | { ok: true; base64: string; mimeType: string; filename: string }
   | { ok: false; status: number; error: string }
@@ -546,7 +558,7 @@ export async function readSessionFileRaw(
 
   const stats = fs.statSync(resolved);
   if (stats.isDirectory()) return { ok: false, status: 400, error: 'Path is a directory' };
-  if (stats.size > DOWNLOAD_MAX_SIZE) return { ok: false, status: 413, error: 'File too large to download (>24MB)' };
+  if (stats.size > maxSize) return { ok: false, status: 413, error: `File too large to download (>${mb(maxSize)})` };
 
   const buffer = fs.readFileSync(resolved);
   const ext = path.extname(resolved).slice(1).toLowerCase();
@@ -562,6 +574,7 @@ export async function readSessionFileRaw(
 // Returns base64 of the zip. Capped so the proxied base64 fits the relay limit.
 export async function zipSessionFiles(
   sessionId: string,
+  maxTotal: number = DOWNLOAD_MAX_LOCAL,
 ): Promise<{ ok: true; base64: string; filename: string } | { ok: false; status: number; error: string }> {
   const listed = await listSessionFileEntries(sessionId);
   if (!listed) return { ok: false, status: 404, error: 'Session not found or no directory set' };
@@ -578,8 +591,8 @@ export async function zipSessionFiles(
       const inside = candidate === normalizedRoot || candidate.startsWith(normalizedRoot + path.sep);
       if (!inside || !fs.existsSync(candidate)) continue;
       total += fs.statSync(candidate).size;
-      if (total > DOWNLOAD_MAX_SIZE) {
-        return { ok: false, status: 413, error: 'Workspace too large to zip (>24MB)' };
+      if (total > maxTotal) {
+        return { ok: false, status: 413, error: `Workspace too large to zip (>${mb(maxTotal)})` };
       }
       const dir = path.dirname(entry.path);
       zip.addLocalFile(candidate, dir === '.' ? '' : dir);
