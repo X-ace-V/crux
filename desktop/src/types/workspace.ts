@@ -86,7 +86,42 @@ export interface FileDiff {
   timestamp: number;
 }
 
+// Latest context-window usage snapshot for a session. `used` is the latest
+// assistant turn's input+output+reasoning+cache figure (cumulative by nature —
+// opencode re-feeds the full history each turn). `percent` = used / limit * 100.
+export interface ContextUsage {
+  sessionId: string;
+  messageId: string;
+  used: number;
+  limit: number;
+  percent: number;
+  model: string;
+  tokens: {
+    input: number;
+    output: number;
+    reasoning: number;
+    cacheRead: number;
+    cacheWrite: number;
+  };
+}
+
 // ── SSE event payloads ──
+
+export interface SSEContextUsageEvent {
+  sessionId: string;
+  messageId: string;
+  used: number;
+  limit: number;
+  percent: number;
+  model: string;
+  tokens: {
+    input: number;
+    output: number;
+    reasoning: number;
+    cacheRead: number;
+    cacheWrite: number;
+  };
+}
 
 export interface SSEAgentStreamEvent {
   id: string;

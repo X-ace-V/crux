@@ -206,10 +206,11 @@ export const WorkspaceProvider = ({ children }: WorkspaceProviderProps) => {
       setThinkingSteps: sse.setThinkingStepsState,
       setToolEvents: sse.setToolEventsState,
       setFileDiffs: sse.setFileDiffsState,
+      setContextUsage: sse.setContextUsageState,
       setStreamingForSessionId: sse.setStreamingForSessionId,
       setIsLoading: session.setIsLoading,
     });
-  }, [session.sessionId, store, session.setMessages, sse.setStreamingText, sse.setCurrentMessageId, sse.setIsAgentWorking, sse.setIsThinkingComplete, sse.setThinkingStepsState, sse.setToolEventsState, sse.setFileDiffsState, sse.setStreamingForSessionId, session.setIsLoading]);
+  }, [session.sessionId, store, session.setMessages, sse.setStreamingText, sse.setCurrentMessageId, sse.setIsAgentWorking, sse.setIsThinkingComplete, sse.setThinkingStepsState, sse.setToolEventsState, sse.setFileDiffsState, sse.setContextUsageState, sse.setStreamingForSessionId, session.setIsLoading]);
 
   // Overlay: listen for IPC activation with a sessionId each time the overlay opens
   const lastActivatedSessionRef = useRef<string | null | undefined>(undefined);
@@ -921,6 +922,7 @@ export const WorkspaceProvider = ({ children }: WorkspaceProviderProps) => {
     currentMessageId: sse.currentMessageId,
     toolEvents: sse.toolEvents,
     fileDiffs: sse.fileDiffs,
+    contextUsage: sse.contextUsage,
     thinkingSteps: sse.thinkingSteps,
     messages: session.messages,
     isLoading: session.isLoading,
@@ -960,7 +962,7 @@ export const WorkspaceProvider = ({ children }: WorkspaceProviderProps) => {
     session.isLoading, session.isResuming, session.loadSession,
     sse.isConnected, sse.reconnectState, sse.reconnectAttempt, sse.maxReconnectAttempts,
     sse.manualReconnect, sse.streamingText, sse.currentMessageId, sse.toolEvents,
-    sse.fileDiffs, sse.thinkingSteps, sse.clearToolEvents, sse.clearFileDiffs,
+    sse.fileDiffs, sse.contextUsage, sse.thinkingSteps, sse.clearToolEvents, sse.clearFileDiffs,
     sessionScopedIsAgentWorking, isCancelling, workspaceMode, setWorkspaceMode,
     session.runtime, session.setRuntime,
     selectedMcpIdsState, toggleSelectedMcp, clearSelectedMcps,

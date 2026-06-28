@@ -5,9 +5,11 @@ import { useRef, useCallback } from 'react';
 import type {
   ToolEvent,
   FileDiff,
+  ContextUsage,
   SSEAgentStreamEvent,
   SSEAgentToolEvent,
   SSEFileChangeEvent,
+  SSEContextUsageEvent,
   SelectedModel,
 } from '../types/workspace';
 import type { Message, ThinkingStep, InlineBlock } from '../types/chat';
@@ -29,6 +31,10 @@ export interface SessionLiveState {
   thinkingSteps: ThinkingStep[];
   toolEvents: ToolEvent[];
   fileDiffs: FileDiff[];
+  // Latest context-window usage snapshot for the meter. Persists across turns
+  // (cumulative by nature) — NOT cleared on resetSessionSSE so the meter keeps
+  // showing the last value while the next turn streams.
+  contextUsage: ContextUsage | null;
   sessionTitle: string | null;
   isLoading: boolean;
 
@@ -119,6 +125,7 @@ function createEmptyState(): SessionLiveState {
     thinkingSteps: [],
     toolEvents: [],
     fileDiffs: [],
+    contextUsage: null,
     sessionTitle: null,
     isLoading: false,
     cancelledTurn: false,
@@ -723,6 +730,7 @@ export interface ActiveSessionSync {
   setThinkingSteps: (steps: ThinkingStep[]) => void;
   setToolEvents: (events: ToolEvent[]) => void;
   setFileDiffs: (diffs: FileDiff[]) => void;
+  setContextUsage: (usage: ContextUsage | null) => void;
   setStreamingForSessionId: React.Dispatch<React.SetStateAction<string | null>>;
   setIsLoading: React.Dispatch<React.SetStateAction<boolean>>;
 }
@@ -843,6 +851,7 @@ export const useSessionStore = () => {
     sync.setThinkingSteps(s.thinkingSteps);
     sync.setToolEvents(s.toolEvents);
     sync.setFileDiffs(s.fileDiffs);
+    sync.setContextUsage(s.contextUsage);
     sync.setStreamingForSessionId(s.isAgentWorking ? sessionId : null);
     sync.setIsLoading(s.isLoading);
   }, []);
@@ -1326,6 +1335,29 @@ export const useSessionStore = () => {
     }
   }, []);
 
+  const processContextUsage = useCallback((sessionId: string, data: SSEContextUsageEvent) => {
+    let s = mapRef.current.get(sessionId);
+    if (!s) {
+      mapRef.current.set(sessionId, createEmptyState());
+      s = mapRef.current.get(sessionId)!;
+    }
+
+    const usage: ContextUsage = {
+      sessionId: data.sessionId,
+      messageId: data.messageId,
+      used: data.used,
+      limit: data.limit,
+      percent: data.percent,
+      model: data.model,
+      tokens: data.tokens,
+    };
+    s.contextUsage = usage;
+
+    if (isActive(sessionId) && syncRef.current) {
+      syncRef.current.setContextUsage(usage);
+    }
+  }, []);
+
   const processIdleEvent = useCallback((sessionId: string) => {
     const s = mapRef.current.get(sessionId);
     if (!s) return;
@@ -1562,6 +1594,7 @@ export const useSessionStore = () => {
     processReasoningEvent,
     processToolEvent,
     processFileChangeEvent,
+    processContextUsage,
     processIdleEvent,
     markCancelled,
     processThinkingComplete,

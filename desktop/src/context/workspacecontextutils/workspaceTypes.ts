@@ -1,6 +1,6 @@
 /** Shape of the value provided by WorkspaceContext — consumed via useWorkspace(). */
 
-import type { ToolEvent, FileDiff, ChatImage, SelectedModel, ProviderStatus } from '../../types/workspace';
+import type { ToolEvent, FileDiff, ContextUsage, ChatImage, SelectedModel, ProviderStatus } from '../../types/workspace';
 import type { Message, ThinkingStep, Attachment } from '../../types/chat';
 import type { ReconnectState } from '../../hooks/useWorkspaceSSE';
 import type { WorkspaceToastKind } from '../../components/WorkspaceToast';
@@ -38,6 +38,7 @@ export interface WorkspaceContextType {
 
   toolEvents: ToolEvent[];
   fileDiffs: FileDiff[];
+  contextUsage: ContextUsage | null;
   thinkingSteps: ThinkingStep[];
 
   messages: Message[];

@@ -2,12 +2,14 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import type {
   ToolEvent,
   FileDiff,
+  ContextUsage,
   ChannelErrorPayload,
   ConnectorActivatedPayload,
   ConnectorDeactivatedPayload,
   SSEAgentStreamEvent,
   SSEAgentToolEvent,
   SSEFileChangeEvent,
+  SSEContextUsageEvent,
   SSEErrorEvent,
   SSESessionUpdatedEvent,
   SSEAgentSwitchEvent,
@@ -59,6 +61,7 @@ interface UseWorkspaceSSEReturn {
   manualReconnect: () => void;
   toolEvents: ToolEvent[];
   fileDiffs: FileDiff[];
+  contextUsage: ContextUsage | null;
   thinkingSteps: ThinkingStep[];
   streamingText: string;
   currentMessageId: string | null;
@@ -84,6 +87,7 @@ interface UseWorkspaceSSEReturn {
   resetState: () => void;
   setToolEventsState: (events: ToolEvent[]) => void;
   setFileDiffsState: (diffs: FileDiff[]) => void;
+  setContextUsageState: (usage: ContextUsage | null) => void;
   setThinkingStepsState: (steps: ThinkingStep[]) => void;
   setStreamingText: React.Dispatch<React.SetStateAction<string>>;
   setCurrentMessageId: React.Dispatch<React.SetStateAction<string | null>>;
@@ -103,6 +107,7 @@ export const useWorkspaceSSE = (options: UseWorkspaceSSEOptions): UseWorkspaceSS
   const hasConnectedOnce = useRef(false);
   const [toolEvents, setToolEvents] = useState<ToolEvent[]>([]);
   const [fileDiffs, setFileDiffs] = useState<FileDiff[]>([]);
+  const [contextUsage, setContextUsage] = useState<ContextUsage | null>(null);
   const [thinkingSteps, setThinkingSteps] = useState<ThinkingStep[]>([]);
   const [streamingText, setStreamingText] = useState('');
   const [currentMessageId, setCurrentMessageId] = useState<string | null>(null);
@@ -289,6 +294,13 @@ export const useWorkspaceSSE = (options: UseWorkspaceSSEOptions): UseWorkspaceSS
       const data: SSEFileChangeEvent = JSON.parse(e.data);
       if (!data.sessionId) return;
       storeRef.current.processFileChangeEvent(data.sessionId, data);
+    });
+
+    eventSource.addEventListener('context_usage', (e) => {
+      trackSeq(e as MessageEvent);
+      const data: SSEContextUsageEvent = JSON.parse(e.data);
+      if (!data.sessionId) return;
+      storeRef.current.processContextUsage(data.sessionId, data);
     });
 
     eventSource.addEventListener('message_complete', (e) => {
@@ -598,6 +610,7 @@ export const useWorkspaceSSE = (options: UseWorkspaceSSEOptions): UseWorkspaceSS
   const resetState = useCallback(() => {
     setToolEvents([]);
     setFileDiffs([]);
+    setContextUsage(null);
     setThinkingSteps([]);
     setStreamingText('');
     setCurrentMessageId(null);
@@ -624,6 +637,10 @@ export const useWorkspaceSSE = (options: UseWorkspaceSSEOptions): UseWorkspaceSS
     setFileDiffs(diffs);
   }, []);
 
+  const setContextUsageState = useCallback((usage: ContextUsage | null) => {
+    setContextUsage(usage);
+  }, []);
+
   const setThinkingStepsState = useCallback((steps: ThinkingStep[]) => {
     setThinkingSteps(steps);
   }, []);
@@ -636,6 +653,7 @@ export const useWorkspaceSSE = (options: UseWorkspaceSSEOptions): UseWorkspaceSS
     manualReconnect,
     toolEvents,
     fileDiffs,
+    contextUsage,
     thinkingSteps,
     streamingText,
     currentMessageId,
@@ -658,6 +676,7 @@ export const useWorkspaceSSE = (options: UseWorkspaceSSEOptions): UseWorkspaceSS
     resetState,
     setToolEventsState,
     setFileDiffsState,
+    setContextUsageState,
     setThinkingStepsState,
     setStreamingText,
     setCurrentMessageId,
