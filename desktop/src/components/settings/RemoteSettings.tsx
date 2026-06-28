@@ -24,6 +24,7 @@ import telegramGuideUrl from "../../content/telegram-setup-guide.md?url";
 import discordGuideUrl from "../../content/discord-setup-guide.md?url";
 import emailGuideUrl from "../../content/email-setup-guide.md?url";
 import cloudAgentGuideUrl from "../../content/cloud-agent-setup-guide.md?url";
+import { getCached, setCached } from "../../lib/settingsCache";
 
 type RemoteGuideId = 'whatsapp' | 'telegram' | 'discord' | 'email' | 'cloud';
 
@@ -90,33 +91,44 @@ const RemoteSettings = () => {
   };
 
   const [showWhatsAppQR, setShowWhatsAppQR] = useState(false);
-  const [whatsappConnected, setWhatsappConnected] = useState(false);
+  // Channel link states are cached (in memory): instant on revisit, no per-visit
+  // re-fetch. They only reload on a link/unlink (via the onChannelsChanged event).
+  const [whatsappConnected, setWhatsappConnected] = useState(() => getCached<boolean>("settings:ch:wa") ?? false);
   const [whatsappDisconnecting, setWhatsappDisconnecting] = useState(false);
   const [showTelegramQR, setShowTelegramQR] = useState(false);
-  const [telegramLinked, setTelegramLinked] = useState(false);
+  const [telegramLinked, setTelegramLinked] = useState(() => getCached<boolean>("settings:ch:tg") ?? false);
   const [telegramUnlinking, setTelegramUnlinking] = useState(false);
   const [showDiscordLink, setShowDiscordLink] = useState(false);
-  const [discordLinked, setDiscordLinked] = useState(false);
+  const [discordLinked, setDiscordLinked] = useState(() => getCached<boolean>("settings:ch:dc") ?? false);
   const [discordUnlinking, setDiscordUnlinking] = useState(false);
   const [showEmailConnect, setShowEmailConnect] = useState(false);
-  const [emailLinked, setEmailLinked] = useState(false);
+  const [emailLinked, setEmailLinked] = useState(() => getCached<boolean>("settings:ch:em") ?? false);
   const [emailDisconnecting, setEmailDisconnecting] = useState(false);
 
   const [activeGuide, setActiveGuide] = useState<RemoteGuideId | null>(null);
   const [showWhatsappNotice, setShowWhatsappNotice] = useState(false);
 
-  // null = still checking (renders a neutral pulse instead of a wrong state)
-  const [cloudOnline, setCloudOnline] = useState<boolean | null>(null);
+  // null = still checking (renders a neutral pulse instead of a wrong state).
+  // Seeded from the in-memory cache so a revisit shows the last value instantly;
+  // the poll below keeps it live (cloud presence genuinely changes over time).
+  const [cloudOnline, setCloudOnline] = useState<boolean | null>(
+    () => getCached<{ online: boolean; mismatch: boolean }>("settings:cloud")?.online ?? null,
+  );
   // 'mismatch' = container holds an old sync secret (desktop re-paired
   // without it) — key sync is broken until the user re-pairs.
-  const [cloudSecretMismatch, setCloudSecretMismatch] = useState(false);
+  const [cloudSecretMismatch, setCloudSecretMismatch] = useState(
+    () => getCached<{ online: boolean; mismatch: boolean }>("settings:cloud")?.mismatch ?? false,
+  );
   const [showCloudPair, setShowCloudPair] = useState(false);
 
   const loadCloudStatus = useCallback(async () => {
     try {
       const { data } = await api.get("/cloud/status");
-      setCloudOnline(data.cloudOnline ?? false);
-      setCloudSecretMismatch(data.secretStatus === "mismatch");
+      const online = data.cloudOnline ?? false;
+      const mismatch = data.secretStatus === "mismatch";
+      setCloudOnline(online);
+      setCloudSecretMismatch(mismatch);
+      setCached("settings:cloud", { online, mismatch });
     } catch {
       setCloudOnline(false);
     }
@@ -135,29 +147,37 @@ const RemoteSettings = () => {
     // connection state made disconnect look like a no-op for the user.
     try {
       const { data: waData } = await channelsApi.get("/channels/whatsapp/link/me");
-      setWhatsappConnected(waData.linked ?? false);
+      const v = waData.linked ?? false;
+      setWhatsappConnected(v);
+      setCached("settings:ch:wa", v);
     } catch { /* non-critical */ }
 
     try {
       const { data: tgData } = await channelsApi.get("/channels/telegram/link/me");
-      setTelegramLinked(tgData.linked ?? false);
+      const v = tgData.linked ?? false;
+      setTelegramLinked(v);
+      setCached("settings:ch:tg", v);
     } catch { /* non-critical */ }
 
     try {
       const { data: dcData } = await channelsApi.get("/channels/discord/link/me");
-      setDiscordLinked(dcData.linked ?? false);
+      const v = dcData.linked ?? false;
+      setDiscordLinked(v);
+      setCached("settings:ch:dc", v);
     } catch { /* non-critical */ }
 
     try {
       const { data: emData } = await channelsApi.get("/channels/email/link/me");
-      setEmailLinked(emData.linked ?? false);
+      const v = emData.linked ?? false;
+      setEmailLinked(v);
+      setCached("settings:ch:em", v);
     } catch { /* non-critical */ }
   }, []);
 
   useEffect(() => {
-    loadChannelStatus();
-    // Re-fetch when any other tab/page reports a channel link change so this
-    // panel doesn't show stale state after a Connect/Disconnect elsewhere.
+    // Cold-only initial fetch — a warm cache renders instantly. The listener
+    // still refreshes on any Connect/Disconnect (here or elsewhere).
+    if (getCached("settings:ch:wa") === undefined) loadChannelStatus();
     const off = onChannelsChanged(() => { loadChannelStatus(); });
     return () => { off(); };
   }, [loadChannelStatus]);

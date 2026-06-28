@@ -9,6 +9,7 @@ import SkillPreviewDialog from "./SkillPreviewDialog";
 import AddCustomSkillModal from "./AddCustomSkillModal";
 import SkillEditDialog from "./SkillEditDialog";
 import useIsMobile from "../../../hooks/useIsMobile";
+import { getCached, setCached } from "../../../lib/settingsCache";
 
 type SubTab = "crux" | "custom";
 
@@ -36,12 +37,18 @@ const SkillCardSkeleton = () => (
 const SkillsSettings = () => {
   const isMobile = useIsMobile();
   const [activeSubTab, setActiveSubTab] = useState<SubTab>("crux");
-  const [skills, setSkills] = useState<SkillInfo[]>([]);
-  const [loading, setLoading] = useState(true);
+  // Cached so revisits render instantly and don't re-fetch; mutations call the
+  // load fns directly to refresh.
+  const [skills, setSkills] = useState<SkillInfo[]>(
+    () => getCached<SkillInfo[]>("settings:skills") ?? [],
+  );
+  const [loading, setLoading] = useState(() => getCached("settings:skills") === undefined);
   const [error, setError] = useState<string | null>(null);
   const [selectedSkillName, setSelectedSkillName] = useState<string | null>(null);
 
-  const [customSkills, setCustomSkills] = useState<CustomSkillInfo[]>([]);
+  const [customSkills, setCustomSkills] = useState<CustomSkillInfo[]>(
+    () => getCached<CustomSkillInfo[]>("settings:customSkills") ?? [],
+  );
   const [customLoading, setCustomLoading] = useState(false);
   const [showAddSkillModal, setShowAddSkillModal] = useState(false);
   const [editingSkillId, setEditingSkillId] = useState<string | null>(null);
@@ -53,6 +60,7 @@ const SkillsSettings = () => {
       setLoading(true);
       const data = await fetchAllSkills();
       setSkills(data);
+      setCached("settings:skills", data);
     } catch (err) {
       setError("Failed to load skills");
       console.error("[Skills] Load error:", err);
@@ -66,6 +74,7 @@ const SkillsSettings = () => {
       setCustomLoading(true);
       const data = await fetchCustomSkills();
       setCustomSkills(data);
+      setCached("settings:customSkills", data);
     } catch (err) {
       setError("Failed to load custom skills");
       console.error("[Skills] Custom load error:", err);
@@ -74,12 +83,13 @@ const SkillsSettings = () => {
     }
   }, []);
 
+  // Cold-only: warm cache renders instantly without a re-fetch.
   useEffect(() => {
-    loadSkills();
+    if (getCached("settings:skills") === undefined) loadSkills();
   }, [loadSkills]);
 
   useEffect(() => {
-    if (activeSubTab === "custom") {
+    if (activeSubTab === "custom" && getCached("settings:customSkills") === undefined) {
       loadCustomSkills();
     }
   }, [activeSubTab, loadCustomSkills]);

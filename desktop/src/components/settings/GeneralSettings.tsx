@@ -3,8 +3,10 @@
 import { useState, useRef, useEffect, memo, useCallback } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
-import { signOut, getSession } from "../../api/authApi";
+import { signOut } from "../../api/authApi";
 import { getSettingsProfile, saveSettingsProfile } from "../../api/settingsProfileApi";
+import { useUser } from "../../context/UserContext";
+import { useSettingsResource, mutateResource } from "../../lib/settingsCache";
 import useIsMobile from "../../hooks/useIsMobile";
 import { AVATAR_OPTIONS, getAvatarGif, getStoredAvatar, setStoredAvatar } from "../../utils/avatarRegistry";
 import type { AvatarName } from "../../utils/avatarRegistry";
@@ -147,14 +149,24 @@ const AvatarBuddySection = ({ selectedAvatar, onSelect }: {
 const GeneralSettings = () => {
   const navigate = useNavigate();
   const isMobile = useIsMobile();
-  const [fullName, setFullName] = useState("");
+  // Full name is read-only here — it comes from the auth session, already loaded
+  // once by UserContext at app root (no per-visit re-fetch, no name flash).
+  const { user } = useUser();
+  const fullName = user?.name ?? "";
   const [displayName, setDisplayName] = useState("");
   const [workFunction, setWorkFunction] = useState(WORK_FUNCTION_PLACEHOLDER);
   const [preferences, setPreferences] = useState("");
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const [selectedAvatar, setSelectedAvatarState] = useState<AvatarName | null>(() => getStoredAvatar());
-  const [isLoadingProfile, setIsLoadingProfile] = useState(true);
+  // Stored profile (preferredName / workFunction / soul) is cached: fetched once,
+  // then served instantly on every revisit, and only reloaded when we save it.
+  const { data: profileData, isLoading: isLoadingProfile } = useSettingsResource(
+    "settings:profile",
+    getSettingsProfile,
+    { persist: true },
+  );
+  const seededRef = useRef(false);
   const [saveStatus, setSaveStatus] = useState<SaveStatus>("idle");
   // null until main-process IPC resolves, so we don't render a half-toggled
   // state on first paint. Undefined when the API isn't exposed (dev web build).
@@ -162,45 +174,27 @@ const GeneralSettings = () => {
   const [backgroundMode, setBackgroundModeState] = useState<boolean | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
-  // Fetch both the auth session (for the read-only Full name from signup)
-  // and the stored profile (for preferredName / workFunction / preferences)
-  // in parallel on mount. Full name is never editable here — it reflects
-  // whatever the user typed at account creation. The other three fields
-  // are the only ones this page can write back.
+  // Seed the editable fields from the cached profile when it arrives. Seed only
+  // once per mount so a background revalidate can't overwrite in-progress edits.
   useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const [session, profile] = await Promise.all([
-          getSession(),
-          getSettingsProfile().catch(() => null),
-        ]);
-        if (cancelled) return;
-        setFullName(session?.user?.name ?? "");
-        if (profile) {
-          setDisplayName(profile.preferredName);
-          setWorkFunction(profile.workFunction || WORK_FUNCTION_PLACEHOLDER);
-          setPreferences(profile.soul);
-        }
-      } catch {
-        // Non-fatal: leave inputs empty so the user can still type. A 401
-        // means the session cookie expired — they'll be redirected to login
-        // by other guards.
-      } finally {
-        if (!cancelled) setIsLoadingProfile(false);
-      }
-    })();
-    return () => { cancelled = true; };
-  }, []);
+    if (!profileData || seededRef.current) return;
+    seededRef.current = true;
+    setDisplayName(profileData.preferredName);
+    setWorkFunction(profileData.workFunction || WORK_FUNCTION_PLACEHOLDER);
+    setPreferences(profileData.soul);
+  }, [profileData]);
 
   const handleSaveProfile = useCallback(async () => {
     setSaveStatus("saving");
     try {
-      await saveSettingsProfile({
+      const saved = {
         preferredName: displayName.trim(),
         workFunction: workFunction === WORK_FUNCTION_PLACEHOLDER ? "" : workFunction,
         soul: preferences.trim().slice(0, SOUL_MAX_CHARS),
-      });
+      };
+      await saveSettingsProfile(saved);
+      // Write-through: keep the cache correct without a re-fetch.
+      mutateResource("settings:profile", saved, true);
       setSaveStatus("saved");
       // Fade the "Saved" indicator back to idle after a moment.
       setTimeout(() => setSaveStatus((s) => (s === "saved" ? "idle" : s)), 2000);

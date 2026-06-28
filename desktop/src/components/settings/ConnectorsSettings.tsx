@@ -40,6 +40,7 @@ import CustomMCPRow from "./CustomMCPRow";
 import GoogleConnectModal from "./GoogleConnectModal";
 import ConnectorSetupGuideSheet from "./ConnectorSetupGuideSheet";
 import ComputerUsePermissionsSheet from "./ComputerUsePermissionsSheet";
+import { getCached, setCached } from "../../lib/settingsCache";
 import googleGuideUrl from "../../content/google-setup-guide.md?url";
 
 // Labels for the per-service rows under the Google card. Order matters: this
@@ -167,9 +168,13 @@ const ConnectorsSettings = () => {
   const { theme } = useTheme();
   const isDark = theme === "dark";
 
-  const [mcps, setMcps] = useState<MCPFullInfo[]>([]);
-  const [mcpStatus, setMcpStatus] = useState<Record<string, MCPStatusItem>>({});
-  const [loading, setLoading] = useState(true);
+  // Cached in memory (not persisted — connection status shouldn't survive a
+  // restart stale): revisits within a session render instantly and skip the
+  // fetch; every connect/disconnect/poll calls loadMCPs() to refresh.
+  const cachedConn = getCached<{ mcps: MCPFullInfo[]; status: Record<string, MCPStatusItem> }>("settings:connectors");
+  const [mcps, setMcps] = useState<MCPFullInfo[]>(() => cachedConn?.mcps ?? []);
+  const [mcpStatus, setMcpStatus] = useState<Record<string, MCPStatusItem>>(() => cachedConn?.status ?? {});
+  const [loading, setLoading] = useState(() => cachedConn === undefined);
   const [error, setError] = useState<string | null>(null);
 
   const [connectingId, setConnectingId] = useState<string | null>(null);
@@ -214,8 +219,10 @@ const ConnectorsSettings = () => {
     try {
       setError(null);
       const [data, statusRes] = await Promise.all([fetchAllMCPs(), getMCPStatus()]);
+      const status = statusRes.status ?? {};
       setMcps(data);
-      setMcpStatus(statusRes.status ?? {});
+      setMcpStatus(status);
+      setCached("settings:connectors", { mcps: data, status });
     } catch (err) {
       setError("Failed to load connectors");
       console.error("[Connectors] Load error:", err);
@@ -259,7 +266,8 @@ const ConnectorsSettings = () => {
   }, [mcps]);
 
   useEffect(() => {
-    loadMCPs();
+    // Cold-only fetch: a warm cache renders instantly; mutations/polls refresh it.
+    if (getCached("settings:connectors") === undefined) loadMCPs();
     return () => {
       if (pollingRef.current) clearInterval(pollingRef.current);
     };

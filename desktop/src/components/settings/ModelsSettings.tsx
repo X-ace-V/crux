@@ -10,6 +10,7 @@ import { classifyError, extractErrorMessage } from "../../utils/errors";
 import LocalModelsSettings from "./LocalModelsSettings";
 import ProviderSelectorModal from "./ProviderSelectorModal";
 import ProviderLogo from "../common/ProviderLogo";
+import { getCached, setCached } from "../../lib/settingsCache";
 
 import OpenAIWhite from "../../assets/openai-white.svg";
 import OpenAIBlack from "../../assets/openai-black.svg";
@@ -79,7 +80,11 @@ const ModelsSettings = () => {
     // WorkspaceProvider may not be available
   }
 
-  const [providerStatuses, setProviderStatuses] = useState<Record<string, ProviderStatus>>({});
+  // Cached: render the saved key state instantly on revisit; the load below only
+  // runs when cold, and every mutation re-runs loadProviders (which refreshes it).
+  const [providerStatuses, setProviderStatuses] = useState<Record<string, ProviderStatus>>(
+    () => getCached<Record<string, ProviderStatus>>("settings:providers") ?? {},
+  );
   const [apiKeys, setApiKeys] = useState<Record<string, string>>(
     Object.fromEntries(ALL_PROVIDERS.map((p) => [p.id, ""]))
   );
@@ -102,13 +107,16 @@ const ModelsSettings = () => {
         map[p.id] = p;
       }
       setProviderStatuses(map);
+      setCached("settings:providers", map);
     } catch (err) {
       console.error('[ModelsSettings] Failed to load providers:', err);
     }
   }, []);
 
+  // Fetch only when the cache is cold — a warm revisit renders instantly and
+  // skips the network; key add/remove handlers call loadProviders() to refresh.
   useEffect(() => {
-    loadProviders();
+    if (getCached("settings:providers") === undefined) loadProviders();
   }, [loadProviders]);
 
   useEffect(() => {
