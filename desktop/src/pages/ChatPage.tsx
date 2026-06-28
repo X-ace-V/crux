@@ -66,6 +66,23 @@ const ChatPage = () => {
   const isOpenRef = useRef(isOpen);
   useEffect(() => { isOpenRef.current = isOpen; }, [isOpen]);
 
+  // The panel slides open/closed by animating its width. To stop its content
+  // re-wrapping every frame (the sidebar avoids this with a fixed-width inner),
+  // we pin the inner content to the panel's OPEN width and let the animating
+  // outer clip it. The sidebar's open width is a constant 260px; the panel's is
+  // a dynamic 70%, so we measure the chat area and compute it. The area width
+  // doesn't change while the panel toggles, so the content never reflows then.
+  const rootRef = useRef<HTMLDivElement>(null);
+  const [areaWidth, setAreaWidth] = useState(0);
+  useEffect(() => {
+    const el = rootRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver((entries) => setAreaWidth(entries[0].contentRect.width));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const panelOpenWidth = areaWidth ? Math.round(areaWidth * 0.70) : null; // matches w-[70%]
+
   const savedScrollPosition = sessionId ? getScrollPosition(sessionId) : -1;
   const savedScrollAnchor = sessionId ? getScrollAnchor(sessionId) : null;
   const visibleStreamSessionIds =
@@ -389,7 +406,7 @@ const ChatPage = () => {
   const { droppedFiles, clearDroppedFiles } = useOutletContext<MainLayoutOutletContext>();
 
   return (
-    <div className="w-full h-full flex overflow-hidden bg-light-bg dark:bg-dark-bg relative">
+    <div ref={rootRef} className="w-full h-full flex overflow-hidden bg-light-bg dark:bg-dark-bg relative">
 
       {/* Chat area — takes full width on compact, shares with panel on desktop */}
       <div className={`
@@ -474,10 +491,15 @@ const ChatPage = () => {
         )
       ) : (
         <div className={`
-          h-full transition-all duration-300 ease-in-out overflow-hidden shrink-0 flex flex-col
+          relative h-full transition-all duration-300 ease-in-out overflow-hidden shrink-0
           ${panelWidthClass}
         `}>
-          <div className="flex-1 overflow-hidden">
+          {/* Pinned to the open width and anchored right, so the content holds its
+              layout (no re-wrap) while the outer animates/clips it open/closed. */}
+          <div
+            className="absolute inset-y-0 right-0 overflow-hidden"
+            style={{ width: panelOpenWidth ?? '100%' }}
+          >
             {computerTab === 'files' ? <CruxEnvironment /> : <WorkspaceEnvironment />}
           </div>
         </div>
