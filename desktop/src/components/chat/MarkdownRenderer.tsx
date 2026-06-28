@@ -183,8 +183,15 @@ const MarkdownContent = ({ content, isDark, themeOneDark, themeOneLight }: {
   isDark: boolean;
   themeOneDark: any;
   themeOneLight: any;
-}) => (
-    <div className="
+}) => {
+  // Code blocks WITHOUT a language fall through to the prose <pre>, which
+  // Tailwind Typography colors with a fixed light gray (meant for its dark code
+  // bg). We strip that bg, so the gray is too faint in light mode and invisible
+  // on the overlay. Pick the color ourselves: light mode -> black, dark -> white,
+  // and overlay (always a dark frosted surface) -> white regardless of theme.
+  const codeDark = isDark || (typeof document !== 'undefined' && document.documentElement.classList.contains('overlay'));
+  return (
+    <div className={`
       md-default-accent
       prose
       max-w-none
@@ -214,7 +221,8 @@ const MarkdownContent = ({ content, isDark, themeOneDark, themeOneLight }: {
       prose-pre:m-0
       prose-pre:my-0
 
-    ">
+      ${codeDark ? 'prose-pre:text-white' : 'prose-pre:text-black'}
+    `}>
       <ReactMarkdown
         remarkPlugins={remarkMathPlugins}
         rehypePlugins={[rehypeKatex]}
@@ -289,6 +297,7 @@ const MarkdownContent = ({ content, isDark, themeOneDark, themeOneLight }: {
         {content}
       </ReactMarkdown>
     </div>
-);
+  );
+};
 
 export default memo(MarkdownRenderer);
