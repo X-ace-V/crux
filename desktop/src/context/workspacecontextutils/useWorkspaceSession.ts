@@ -184,6 +184,26 @@ export const useWorkspaceSession = (sse: SSEDeps) => {
         const allFileDiffs: FileDiff[] = [];
 
         const loadedMessages: Message[] = session.messages.map((msg: StoredMessage) => {
+          // Compaction divider marker (persisted by the backend as an assistant
+          // message carrying a single `compaction` part). Rebuild the full-width
+          // "Context compacted" separator so the compaction survives a reload.
+          const compactionPart = msg.parts?.find(
+            (p: StoredMessagePart) => (p as { type?: string }).type === 'compaction',
+          );
+          if (compactionPart) {
+            return {
+              role: 'agent',
+              content: '',
+              messageId: msg.id,
+              isCompactionDivider: true,
+              inlineBlocks: [{
+                type: 'compaction',
+                model: (compactionPart as { model?: string }).model || '',
+                status: 'done',
+              }],
+            } as Message;
+          }
+
           // For assistant messages, extract tools, diffs, reasoning
           if (msg.role === 'assistant') {
             // Convert tool calls with proper parsedData mapping
@@ -519,7 +539,11 @@ export const useWorkspaceSession = (sse: SSEDeps) => {
         } else {
           try {
             setIsResuming(true);
-            await resumeSessionApi(id, model.providerId, model.modelName);
+            // "opencode-free" is a synthetic menu group; the backend only knows
+            // the real `opencode` provider (keyless). Without this remap, resume
+            // fails the provider-key gate with a 400. Mirrors the send path.
+            const resumeProviderId = model.providerId === 'opencode-free' ? 'opencode' : model.providerId;
+            await resumeSessionApi(id, resumeProviderId, model.modelName);
           } catch (resumeErr) {
             console.error('[Workspace] Failed to resume backend session:', resumeErr);
           } finally {
