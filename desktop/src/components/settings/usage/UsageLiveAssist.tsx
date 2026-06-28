@@ -6,7 +6,7 @@
  * drill-down works the same way.
  */
 
-import { memo, useEffect, useMemo, useState } from "react";
+import { memo, useMemo, useState } from "react";
 import UsagePieChart, { type ModelSlice } from "./UsagePieChart";
 import ModelSegmentedPillList from "./ModelSegmentedPillList";
 import CategoryPillBars from "./CategoryPillBars";
@@ -20,31 +20,19 @@ import {
 import { MODEL_PROVIDERS } from "../../chat/ModelSelectMenu";
 import { useTheme } from "../../../context/ThemeContext";
 import { formatCost, providerColor } from "./usageColors";
-import { extractErrorMessage } from "../../../utils/errors";
+import { useSettingsResource } from "../../../lib/settingsCache";
 
 const UsageLiveAssist = () => {
   const { theme } = useTheme();
   const isDark = theme === "dark";
 
-  const [usage, setUsage] = useState<TotalUsageData | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  // Cached + background-revalidated (Live Assist has its own usage totals).
+  const { data: usage, isLoading: loading, error } = useSettingsResource<TotalUsageData>(
+    "settings:usage:liveAssist",
+    fetchLiveAssistTotalUsage,
+    { revalidate: true },
+  );
   const [selectedModel, setSelectedModel] = useState<string | null>(null);
-
-  useEffect(() => {
-    const load = async () => {
-      try {
-        setLoading(true);
-        const data = await fetchLiveAssistTotalUsage();
-        setUsage(data);
-      } catch (err: unknown) {
-        setError(extractErrorMessage(err, 'Failed to load Live Assist usage'));
-      } finally {
-        setLoading(false);
-      }
-    };
-    load();
-  }, []);
 
   const providerSlices = useMemo<ModelSlice[]>(() => {
     if (!usage) return [];
@@ -71,7 +59,7 @@ const UsageLiveAssist = () => {
     return <UsagePerModelSkeleton />;
   }
 
-  if (error) {
+  if (error && !usage) {
     return (
       <div className="flex items-center justify-center py-20">
         <p className="text-sm text-red-400">Failed to load Live Assist usage</p>

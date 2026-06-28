@@ -23,6 +23,7 @@ import {
 import type { SubscriptionInfo } from "../../types/workspace";
 import { openExternalUrl } from "../../utils/openExternal";
 import { extractErrorMessage } from "../../utils/errors";
+import { getCached, setCached } from "../../lib/settingsCache";
 
 import OpenAIWhite from "../../assets/openai-white.svg";
 import OpenAIBlack from "../../assets/openai-black.svg";
@@ -51,7 +52,9 @@ const SubscriptionsSettings = () => {
     // tolerate rendering outside a WorkspaceProvider
   }
 
-  const [subs, setSubs] = useState<Record<string, SubscriptionInfo>>({});
+  const [subs, setSubs] = useState<Record<string, SubscriptionInfo>>(
+    () => getCached<Record<string, SubscriptionInfo>>("settings:subscriptions") ?? {},
+  );
   const [connectingId, setConnectingId] = useState<string | null>(null);
   const [instructionsById, setInstructionsById] = useState<Record<string, string>>({});
   const [errorById, setErrorById] = useState<Record<string, string>>({});
@@ -78,13 +81,18 @@ const SubscriptionsSettings = () => {
   const load = useCallback(async () => {
     try {
       const list = await fetchSubscriptions();
-      setSubs(Object.fromEntries(list.map((s) => [s.id, s])));
+      const map = Object.fromEntries(list.map((s) => [s.id, s]));
+      setSubs(map);
+      setCached("settings:subscriptions", map);
     } catch (err) {
       console.error("[SubscriptionsSettings] Failed to load subscriptions:", err);
     }
   }, []);
 
-  useEffect(() => { load(); }, [load]);
+  // Cold-only initial load; connect/disconnect handlers call load() to refresh.
+  useEffect(() => {
+    if (getCached("settings:subscriptions") === undefined) load();
+  }, [load]);
 
   const PROVIDERS: SubProvider[] = [
     { id: "openai", name: "ChatGPT" },
@@ -124,7 +132,9 @@ const SubscriptionsSettings = () => {
       await load();
       const list = await fetchSubscriptions().catch(() => [] as SubscriptionInfo[]);
       if (list.find((s) => s.id === id)?.connected) {
-        setSubs(Object.fromEntries(list.map((s) => [s.id, s])));
+        const map = Object.fromEntries(list.map((s) => [s.id, s]));
+        setSubs(map);
+        setCached("settings:subscriptions", map);
         workspaceContext?.refreshProviders();
       } else {
         setError(id, extractErrorMessage(err, "Could not connect. Try again."));

@@ -20,6 +20,7 @@ import {
   fetchTotalUsage,
   type TotalUsageData,
 } from "../../api/workspaceApi";
+import { getCached, setCached } from "../../lib/settingsCache";
 import {
   computeStreaks,
   countActiveDays,
@@ -221,8 +222,15 @@ const formatDateShort = (iso: string): string => {
 // ── Main component ───────────────────────────────────────────────────────
 
 const ActivitySettings = () => {
-  const [activity, setActivity] = useState<DailyActivity[] | null>(null);
-  const [usage, setUsage] = useState<TotalUsageData | null>(null);
+  // Nursing: seed from cache for an instant render on revisit, then always
+  // revalidate in the background (activity/usage accrue over time). The usage
+  // total shares its key with the Usage tab so they dedupe.
+  const [activity, setActivity] = useState<DailyActivity[] | null>(
+    () => getCached<DailyActivity[]>("settings:activity:daily") ?? null,
+  );
+  const [usage, setUsage] = useState<TotalUsageData | null>(
+    () => getCached<TotalUsageData>("settings:usage:total") ?? null,
+  );
   const { theme, paletteId, darkPaletteId } = useTheme();
 
   useEffect(() => {
@@ -232,10 +240,15 @@ const ActivitySettings = () => {
         if (cancelled) return;
         if (activityRes.status === "fulfilled") {
           setActivity(activityRes.value.activity);
+          setCached("settings:activity:daily", activityRes.value.activity);
         } else {
-          setActivity([]);
+          // Keep any cached value on a transient failure rather than blanking it.
+          setActivity((prev) => prev ?? []);
         }
-        if (usageRes.status === "fulfilled") setUsage(usageRes.value);
+        if (usageRes.status === "fulfilled") {
+          setUsage(usageRes.value);
+          setCached("settings:usage:total", usageRes.value);
+        }
       });
     return () => { cancelled = true; };
   }, []);

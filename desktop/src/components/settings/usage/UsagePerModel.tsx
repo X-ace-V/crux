@@ -4,7 +4,7 @@
  * Clicking a model row drills into that model's category breakdown.
  */
 
-import { memo, useEffect, useMemo, useState } from "react";
+import { memo, useMemo, useState } from "react";
 import UsagePieChart, { type ModelSlice } from "./UsagePieChart";
 import ModelSegmentedPillList from "./ModelSegmentedPillList";
 import CategoryPillBars from "./CategoryPillBars";
@@ -18,31 +18,19 @@ import {
 import { MODEL_PROVIDERS } from "../../chat/ModelSelectMenu";
 import { useTheme } from "../../../context/ThemeContext";
 import { formatCost, providerColor } from "./usageColors";
-import { extractErrorMessage } from "../../../utils/errors";
+import { useSettingsResource } from "../../../lib/settingsCache";
 
 const UsagePerModel = () => {
   const { theme } = useTheme();
   const isDark = theme === "dark";
 
-  const [usage, setUsage] = useState<TotalUsageData | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  // Cached + background-revalidated (shares the total-usage key with the Total tab).
+  const { data: usage, isLoading: loading, error } = useSettingsResource<TotalUsageData>(
+    "settings:usage:total",
+    fetchTotalUsage,
+    { revalidate: true },
+  );
   const [selectedModel, setSelectedModel] = useState<string | null>(null);
-
-  useEffect(() => {
-    const load = async () => {
-      try {
-        setLoading(true);
-        const data = await fetchTotalUsage();
-        setUsage(data);
-      } catch (err: unknown) {
-        setError(extractErrorMessage(err, 'Failed to load usage'));
-      } finally {
-        setLoading(false);
-      }
-    };
-    load();
-  }, []);
 
   /** Pie slices aggregated by provider (5–7 max). */
   const providerSlices = useMemo<ModelSlice[]>(() => {
@@ -70,7 +58,7 @@ const UsagePerModel = () => {
     return <UsagePerModelSkeleton />;
   }
 
-  if (error) {
+  if (error && !usage) {
     return (
       <div className="flex items-center justify-center py-20">
         <p className="text-sm text-red-400">Failed to load usage data</p>

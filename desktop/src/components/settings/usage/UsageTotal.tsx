@@ -4,7 +4,7 @@
  * breakdown underneath. The per-model pie lives on the Per-Model tab.
  */
 
-import { memo, useEffect, useState } from "react";
+import { memo } from "react";
 import UsagePieChart from "./UsagePieChart";
 import CategoryPillBars from "./CategoryPillBars";
 import { UsageTotalSkeleton } from "./UsageSkeleton";
@@ -15,33 +15,23 @@ import {
   EMPTY_COST_BREAKDOWN,
 } from "../../../api/workspaceApi";
 import { formatCost } from "./usageColors";
-import { extractErrorMessage } from "../../../utils/errors";
+import { useSettingsResource } from "../../../lib/settingsCache";
 
 const UsageTotal = () => {
-  const [usage, setUsage] = useState<TotalUsageData | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    const load = async () => {
-      try {
-        setLoading(true);
-        const data = await fetchTotalUsage();
-        setUsage(data);
-      } catch (err: unknown) {
-        setError(extractErrorMessage(err, 'Failed to load usage'));
-      } finally {
-        setLoading(false);
-      }
-    };
-    load();
-  }, []);
+  // Usage accrues over time, so this is "nursing": the cached value renders
+  // instantly on revisit, then a background revalidate refreshes it. Shares the
+  // key with the Per-Provider tab and Activity, so they dedupe one fetch.
+  const { data: usage, isLoading: loading, error } = useSettingsResource<TotalUsageData>(
+    "settings:usage:total",
+    fetchTotalUsage,
+    { revalidate: true },
+  );
 
   if (loading) {
     return <UsageTotalSkeleton />;
   }
 
-  if (error) {
+  if (error && !usage) {
     return (
       <div className="flex items-center justify-center py-20">
         <p className="text-sm text-red-400">Failed to load usage data</p>
