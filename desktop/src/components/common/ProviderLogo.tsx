@@ -24,9 +24,10 @@ interface ProviderLogoProps {
 const ProviderLogo = ({ name, src, size = 40, adaptiveLogo = false, className = "" }: ProviderLogoProps) => {
   const [failed, setFailed] = useState(false);
   const showLogo = !!src && !failed;
-  // Single-colour remote logos need a white chip to stay visible; identicons and
-  // theme-adaptive bundled logos sit on the theme tile.
-  const themeTile = !showLogo || adaptiveLogo;
+  // Brand logos and the fallback identicon always sit on a white chip (in both
+  // themes) so they stay legible; only theme-adaptive bundled glyphs (a dark/light
+  // pair) need a theme-coloured tile, or the white dark-glyph would vanish.
+  const themeTile = adaptiveLogo;
   return (
     <div
       className={`rounded-lg overflow-hidden flex items-center justify-center shrink-0 shadow-[0_1px_4px_rgba(0,0,0,0.10)] dark:shadow-none ${themeTile ? "bg-white dark:bg-[#1e1e1e]" : "bg-white"} ${className}`}
@@ -41,7 +42,10 @@ const ProviderLogo = ({ name, src, size = 40, adaptiveLogo = false, className = 
           style={{ width: size * 0.6, height: size * 0.6, objectFit: "contain" }}
         />
       ) : (
-        <McpIdenticon seed={name} size={size} padding={0.2} className="w-full h-full" />
+        // Providers with no brand logo: render the fallback identicon black (on the
+        // white chip, both themes) to match the menu's icon convention, rather than
+        // the seed-coloured palette used for custom MCPs.
+        <McpIdenticon seed={name} size={size} padding={0.2} color="currentColor" className="w-full h-full text-black" />
       )}
     </div>
   );

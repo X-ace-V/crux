@@ -53,13 +53,16 @@ interface McpIdenticonProps {
   size: number;
   /** Inset as a fraction of size — use a little (~0.16) when the badge is a circle. */
   padding?: number;
+  /** Override the seed-derived palette colour — pass a fixed value (or
+   *  "currentColor") to render the pattern monochrome instead of coloured. */
+  color?: string;
   /** Applied to the <svg> (shape/rounding, e.g. "rounded-md" or "rounded-full"). */
   className?: string;
 }
 
-const McpIdenticon = ({ seed, size, padding = 0, className = "" }: McpIdenticonProps) => {
+const McpIdenticon = ({ seed, size, padding = 0, color, className = "" }: McpIdenticonProps) => {
   const cells = diagGrid(seed);
-  const fg = PALETTE[hashColor(seed) % PALETTE.length];
+  const fg = color ?? PALETTE[hashColor(seed) % PALETTE.length];
   const pad = size * padding;
   const cell = (size - pad * 2) / N;
 
