@@ -31,7 +31,8 @@ import WorkspaceWhite from '../../assets/workspace-white.svg';
 import { useWorkspace } from '../../context/WorkspaceContext';
 import { useCloudStatus } from '../../hooks/useCloudStatus';
 import { useUser } from '../../context/UserContext';
-import { uploadImage, fetchAvailableMCPs, connectMCP, disconnectMCP, fetchSkillProjects } from '../../api/workspaceApi';
+import { uploadImage, fetchAvailableMCPs, connectMCP, disconnectMCP, fetchSkillProjects, compactSessionApi } from '../../api/workspaceApi';
+import SlashCommandMenu, { type SlashCommand } from './SlashCommandMenu';
 import { extractErrorMessage } from '../../utils/errors';
 import type { ChatImage, MCPInfo } from '../../types/workspace';
 import useIsMobile from '../../hooks/useIsMobile';
@@ -546,7 +547,88 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
     workspaceContext?.cancelGeneration();
   };
 
+  // ── Slash commands ──
+  // Menu opens when the input is a single "/token" (no space yet). Actions reuse
+  // the existing menus/handlers so the slash menu is just a fast keyboard path.
+  const [slashActiveIndex, setSlashActiveIndex] = useState(0);
+
+  const runCompact = useCallback(() => {
+    if (!sessionId) {
+      showToast?.('Start a chat before compacting', 'error');
+      return;
+    }
+    // "opencode-free" is a synthetic menu id; the backend knows only `opencode`.
+    const compactProviderId = selectedModel?.providerId === 'opencode-free' ? 'opencode' : selectedModel?.providerId;
+    compactSessionApi(sessionId, compactProviderId, selectedModel?.modelName).catch((err) => {
+      console.error('[Workspace] Compact failed:', err);
+      showToast?.('Could not compact this chat', 'error');
+    });
+  }, [sessionId, selectedModel?.providerId, selectedModel?.modelName, showToast]);
+
+  const allSlashCommands: SlashCommand[] = useMemo(() => [
+    { id: 'model', label: 'Model', hint: 'switch model', keywords: ['provider'], run: () => setIsModelMenuOpen(true) },
+    // Compaction summarizes existing history — pointless (and rejected) on an
+    // empty session, so disable it until the chat has at least one message.
+    { id: 'compact', label: 'Compact', hint: 'summarize context', keywords: ['summarize', 'summary'], disabled: isSessionEmpty, run: runCompact },
+    { id: 'mcp', label: 'MCP', hint: 'connect a tool', keywords: ['connector', 'tools'], run: () => setIsWorkspacePlusMenuOpen(true) },
+    { id: 'plan', label: 'Plan mode', hint: 'plan before acting', keywords: ['planning'], run: () => setWorkspaceMode('plan') },
+    { id: 'build', label: 'Build mode', hint: 'act directly', keywords: ['agent'], run: () => setWorkspaceMode('build') },
+  ], [runCompact, setWorkspaceMode, isSessionEmpty]);
+
+  // Single "/token" → open + filter. A space (or no leading slash) closes it.
+  const slashQuery = inputText.startsWith('/') && !inputText.includes(' ')
+    ? inputText.slice(1).toLowerCase()
+    : null;
+  const filteredSlashCommands = useMemo(() => {
+    if (slashQuery === null) return [];
+    if (slashQuery === '') return allSlashCommands;
+    return allSlashCommands.filter((c) =>
+      c.label.toLowerCase().includes(slashQuery) ||
+      c.keywords?.some((k) => k.includes(slashQuery))
+    );
+  }, [slashQuery, allSlashCommands]);
+  const slashMenuOpen = filteredSlashCommands.length > 0;
+
+  // Keep the active index in range as the filtered list changes.
+  useEffect(() => {
+    setSlashActiveIndex((i) => Math.min(i, Math.max(0, filteredSlashCommands.length - 1)));
+  }, [filteredSlashCommands.length]);
+
+  const executeSlashCommand = useCallback((command: SlashCommand) => {
+    if (command.disabled) return;
+    setInputText('');
+    draftMap.delete(draftKey);
+    setSlashActiveIndex(0);
+    command.run();
+    textareaRef.current?.focus();
+  }, [draftKey]);
+
   const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (slashMenuOpen) {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        setSlashActiveIndex((i) => (i + 1) % filteredSlashCommands.length);
+        return;
+      }
+      if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        setSlashActiveIndex((i) => (i - 1 + filteredSlashCommands.length) % filteredSlashCommands.length);
+        return;
+      }
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        const cmd = filteredSlashCommands[slashActiveIndex];
+        if (cmd) executeSlashCommand(cmd);
+        return;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setInputText('');
+        draftMap.delete(draftKey);
+        return;
+      }
+    }
+
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       if (!isBusy) handleSend();
@@ -702,6 +784,14 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
             rounded-t-[30px] rounded-b-3xl bg-[#e4e4e4] dark:bg-[#191919]
           `}
         >
+          {slashMenuOpen && (
+            <SlashCommandMenu
+              commands={filteredSlashCommands}
+              activeIndex={slashActiveIndex}
+              onHover={setSlashActiveIndex}
+              onSelect={executeSlashCommand}
+            />
+          )}
           <div className={`
             glass-surface relative flex-1 min-h-0 w-full rounded-[30px] flex flex-col overflow-hidden
             bg-light-input dark:bg-dark-input
