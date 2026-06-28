@@ -37,7 +37,7 @@ interface WorkspacePlusMenuProps {
 }
 
 /** Light/dark icon pairs for each supported MCP. */
-const MCP_ICONS: Record<string, { light: string; dark: string; bg?: string }> = {
+export const MCP_ICONS: Record<string, { light: string; dark: string; bg?: string }> = {
   github: { light: GithubIcon, dark: GithubDarkIcon },
   notion: { light: NotionDarkIcon, dark: NotionIcon },
   context7: { light: Context7, dark: Context7 },

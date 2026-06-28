@@ -24,6 +24,20 @@ import LocalBlack from '../../assets/local-black.svg';
 import OpencodeWhite from '../../assets/opencode-white.svg';
 import OpencodeBlack from '../../assets/opencode-black.svg';
 import { buildModelMenuProviders } from '../../lib/modelMenuProviders';
+import BrainWhite from '../../assets/brain-white.svg';
+import BrainBlack from '../../assets/brain-black.svg';
+import CompactWhite from '../../assets/compact-white.svg';
+import CompactBlack from '../../assets/compact-black.svg';
+import ConnectorWhite from '../../assets/connector-white.svg';
+import ConnectorBlack from '../../assets/connector-black.svg';
+import SkillsWhite from '../../assets/skills-white.svg';
+import SkillsBlack from '../../assets/skills-black.svg';
+import DocsWhite from '../../assets/docs-white.svg';
+import DocsBlack from '../../assets/docs-black.svg';
+import BuildIcon from '../../assets/build.svg';
+import PlanIcon from '../../assets/plan.svg';
+import McpIdenticon from '../common/McpIdenticon';
+import { MCP_ICONS } from '../workspace/WorkspacePlusMenu';
 
 import CloudWhite from '../../assets/cloud-white.svg';
 import CloudBlack from '../../assets/cloud-black.svg';
@@ -31,8 +45,8 @@ import WorkspaceWhite from '../../assets/workspace-white.svg';
 import { useWorkspace } from '../../context/WorkspaceContext';
 import { useCloudStatus } from '../../hooks/useCloudStatus';
 import { useUser } from '../../context/UserContext';
-import { uploadImage, fetchAvailableMCPs, connectMCP, disconnectMCP, fetchSkillProjects, compactSessionApi } from '../../api/workspaceApi';
-import SlashCommandMenu, { type SlashCommand } from './SlashCommandMenu';
+import { uploadImage, fetchAvailableMCPs, connectMCP, disconnectMCP, fetchSkillProjects, compactSessionApi, fetchAllSkills, type SkillInfo } from '../../api/workspaceApi';
+import SlashCommandMenu, { type SlashRow, type SlashItemRow } from './SlashCommandMenu';
 import { extractErrorMessage } from '../../utils/errors';
 import type { ChatImage, MCPInfo } from '../../types/workspace';
 import useIsMobile from '../../hooks/useIsMobile';
@@ -548,9 +562,54 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
   };
 
   // ── Slash commands ──
-  // Menu opens when the input is a single "/token" (no space yet). Actions reuse
-  // the existing menus/handlers so the slash menu is just a fast keyboard path.
-  const [slashActiveIndex, setSlashActiveIndex] = useState(0);
+  // Menu opens when the input is a single "/token" (no space yet). The root view
+  // lists actions; Model / MCP / Skills drill into sub-views (models grouped by
+  // provider, connected MCPs you can toggle, all skills). Single "/token" → open
+  // + filter the current view; a space (or no leading slash) closes it.
+  const slashQuery = inputText.startsWith('/') && !inputText.includes(' ')
+    ? inputText.slice(1).toLowerCase()
+    : null;
+
+  const [slashView, setSlashView] = useState<'root' | 'model' | 'mcp' | 'skills'>('root');
+  const [slashActiveId, setSlashActiveId] = useState<string | null>(null);
+  const [allSkills, setAllSkills] = useState<SkillInfo[] | null>(null);
+  const [skillsLoading, setSkillsLoading] = useState(false);
+
+  // Closing the menu (query gone) resets back to the root view.
+  useEffect(() => {
+    if (slashQuery === null) setSlashView('root');
+  }, [slashQuery]);
+
+  // Lazy-load the skill list the first time the Skills view opens.
+  useEffect(() => {
+    if (slashView === 'skills' && allSkills === null && !skillsLoading) {
+      setSkillsLoading(true);
+      fetchAllSkills()
+        .then(setAllSkills)
+        .catch(() => setAllSkills([]))
+        .finally(() => setSkillsLoading(false));
+    }
+  }, [slashView, allSkills, skillsLoading]);
+
+  const closeSlashMenu = useCallback(() => {
+    setInputText('');
+    draftMap.delete(draftKey);
+    setSlashView('root');
+  }, [draftKey]);
+
+  // Drill into a sub-view: reset the typed query to a bare "/" so the menu stays
+  // open showing the full sub-list (and the user can keep typing to filter it).
+  const openSlashView = useCallback((view: 'model' | 'mcp' | 'skills') => {
+    setInputText('/');
+    draftMap.delete(draftKey);
+    setSlashView(view);
+  }, [draftKey]);
+
+  const slashBack = useCallback(() => {
+    setInputText('/');
+    draftMap.delete(draftKey);
+    setSlashView('root');
+  }, [draftKey]);
 
   const runCompact = useCallback(() => {
     if (!sessionId) {
@@ -565,66 +624,156 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
     });
   }, [sessionId, selectedModel?.providerId, selectedModel?.modelName, showToast]);
 
-  const allSlashCommands: SlashCommand[] = useMemo(() => [
-    { id: 'model', label: 'Model', hint: 'switch model', keywords: ['provider'], run: () => setIsModelMenuOpen(true) },
-    // Compaction summarizes existing history — pointless (and rejected) on an
-    // empty session, so disable it until the chat has at least one message.
-    { id: 'compact', label: 'Compact', hint: 'summarize context', keywords: ['summarize', 'summary'], disabled: isSessionEmpty, run: runCompact },
-    { id: 'mcp', label: 'MCP', hint: 'connect a tool', keywords: ['connector', 'tools'], run: () => setIsWorkspacePlusMenuOpen(true) },
-    { id: 'plan', label: 'Plan mode', hint: 'plan before acting', keywords: ['planning'], run: () => setWorkspaceMode('plan') },
-    { id: 'build', label: 'Build mode', hint: 'act directly', keywords: ['agent'], run: () => setWorkspaceMode('build') },
-  ], [runCompact, setWorkspaceMode, isSessionEmpty]);
+  // Flattened provider→models list for the Model sub-view: API-key cloud
+  // providers (static catalog) + dynamic ones (subs, opencode groups, long-tail).
+  const slashModelProviders = useMemo(
+    () => [...MODEL_PROVIDERS.filter((p) => availableProviderIds?.includes(p.id)), ...localProviders],
+    [availableProviderIds, localProviders],
+  );
 
-  // Single "/token" → open + filter. A space (or no leading slash) closes it.
-  const slashQuery = inputText.startsWith('/') && !inputText.includes(' ')
-    ? inputText.slice(1).toLowerCase()
-    : null;
-  const filteredSlashCommands = useMemo(() => {
+  const slashRows: SlashRow[] = useMemo(() => {
     if (slashQuery === null) return [];
-    if (slashQuery === '') return allSlashCommands;
-    return allSlashCommands.filter((c) =>
-      c.label.toLowerCase().includes(slashQuery) ||
-      c.keywords?.some((k) => k.includes(slashQuery))
+    const q = slashQuery;
+    const matches = (label: string, keywords?: string[]) =>
+      q === '' || label.toLowerCase().includes(q) || keywords?.some((k) => k.includes(q));
+    // `invertOnLight` is for single-variant white glyphs (build/plan) that need
+    // inverting to stay visible on the light surface. `dim` softens a glyph that
+    // renders heavier than the line-art icons (the plan pencil).
+    const img = (src: string, invertOnLight = false, dim = false) => (
+      <img
+        src={src}
+        alt=""
+        className={`w-4 h-4 object-contain ${dim ? 'opacity-80' : ''}`}
+        style={invertOnLight && !isDark ? { filter: 'invert(1)' } : undefined}
+      />
     );
-  }, [slashQuery, allSlashCommands]);
-  const slashMenuOpen = filteredSlashCommands.length > 0;
+    const backArrow = (
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" className="shrink-0">
+        <path d="M15 18l-6-6 6-6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    );
+    const backRow: SlashItemRow = { kind: 'item', id: '__back', label: 'Back', icon: backArrow, run: slashBack };
 
-  // Keep the active index in range as the filtered list changes.
+    if (slashView === 'model') {
+      const rows: SlashRow[] = [backRow];
+      for (const p of slashModelProviders) {
+        const models = (p.models ?? []).filter((m) => matches(displayModelName(m), [m.toLowerCase()]));
+        if (models.length === 0) continue;
+        rows.push({ kind: 'header', id: `mh-${p.id}`, label: p.name, icon: img(isDark ? p.darkIcon : p.lightIcon) });
+        for (const m of models) {
+          const selected = selectedModel?.providerId === p.id && selectedModel?.modelName === m;
+          rows.push({
+            kind: 'item', id: `m-${p.id}-${m}`, label: displayModelName(m), selected,
+            run: () => { setSelectedModel({ providerId: p.id, modelName: m }); closeSlashMenu(); },
+          });
+        }
+      }
+      if (rows.length === 1) rows.push({ kind: 'item', id: '__none', label: 'No models available', disabled: true, run: () => {} });
+      return rows;
+    }
+
+    if (slashView === 'mcp') {
+      const rows: SlashRow[] = [backRow];
+      const list = menuMcps.filter((m) => matches(m.name));
+      if (list.length === 0) {
+        rows.push({ kind: 'item', id: '__none', label: 'No MCPs available', disabled: true, run: () => {} });
+      } else {
+        for (const m of list) {
+          const cfg = MCP_ICONS[m.id];
+          const icon = cfg
+            ? img(isDark ? cfg.dark : cfg.light)
+            : <McpIdenticon seed={m.id || m.name} size={16} padding={0.12} className="shrink-0" />;
+          rows.push({
+            kind: 'item', id: `mcp-${m.id}`, label: m.name, icon, checked: selectedMcpIds.includes(m.id),
+            run: () => handleSelectMcp(m.id), // keep menu open for multi-toggle
+          });
+        }
+      }
+      return rows;
+    }
+
+    if (slashView === 'skills') {
+      const rows: SlashRow[] = [backRow];
+      if (allSkills === null) {
+        rows.push({ kind: 'item', id: '__loading', label: 'Loading skills…', disabled: true, run: () => {} });
+      } else {
+        const list = allSkills.filter((s) => matches(s.name, [(s.description || '').toLowerCase()]));
+        if (list.length === 0) {
+          rows.push({ kind: 'item', id: '__none', label: 'No skills found', disabled: true, run: () => {} });
+        } else {
+          for (const s of list) {
+            rows.push({
+              kind: 'item', id: `skill-${s.name}`, label: s.name, icon: img(isDark ? DocsWhite : DocsBlack), hint: s.isCustom ? 'custom' : 'built-in',
+              run: () => {
+                setInputText(`Use the ${s.name} skill to `);
+                draftMap.delete(draftKey);
+                setSlashView('root');
+                textareaRef.current?.focus();
+              },
+            });
+          }
+        }
+      }
+      return rows;
+    }
+
+    // root
+    const root: SlashItemRow[] = [
+      { kind: 'item', id: 'model', label: 'Model', icon: img(isDark ? BrainWhite : BrainBlack), hint: selectedModel ? displayModelName(selectedModel.modelName) : 'switch model', keywords: ['provider', 'switch'], run: () => openSlashView('model') },
+      // Compaction summarizes existing history — disabled until the chat has a message.
+      { kind: 'item', id: 'compact', label: 'Compact', icon: img(isDark ? CompactWhite : CompactBlack), hint: 'summarize context', keywords: ['summarize', 'summary'], disabled: isSessionEmpty, run: () => { runCompact(); closeSlashMenu(); } },
+      { kind: 'item', id: 'mcp', label: 'MCP', icon: img(isDark ? ConnectorWhite : ConnectorBlack), hint: 'connect a tool', keywords: ['connector', 'tools'], run: () => openSlashView('mcp') },
+      { kind: 'item', id: 'skills', label: 'Skills', icon: img(isDark ? SkillsWhite : SkillsBlack), hint: 'use a skill', keywords: ['skill', 'custom'], run: () => openSlashView('skills') },
+      { kind: 'item', id: 'plan', label: 'Plan mode', icon: img(PlanIcon, true, true), hint: 'plan only, no actions', keywords: ['planning'], run: () => { setWorkspaceMode('plan'); closeSlashMenu(); } },
+      { kind: 'item', id: 'build', label: 'Build mode', icon: img(BuildIcon, true), hint: 'act directly', keywords: ['agent'], run: () => { setWorkspaceMode('build'); closeSlashMenu(); } },
+    ];
+    return root.filter((r) => matches(r.label, r.keywords));
+  }, [slashQuery, slashView, slashModelProviders, selectedModel, menuMcps, selectedMcpIds, allSkills, isSessionEmpty, isDark, runCompact, setWorkspaceMode, openSlashView, slashBack, closeSlashMenu, handleSelectMcp, draftKey]);
+
+  const slashSelectableIds = useMemo(
+    () => slashRows.filter((r): r is SlashItemRow => r.kind === 'item' && !r.disabled).map((r) => r.id),
+    [slashRows],
+  );
+  const slashMenuOpen = slashRows.length > 0;
+
+  // Keep the active id valid as rows change (filter/view switch).
   useEffect(() => {
-    setSlashActiveIndex((i) => Math.min(i, Math.max(0, filteredSlashCommands.length - 1)));
-  }, [filteredSlashCommands.length]);
+    if (!slashActiveId || !slashSelectableIds.includes(slashActiveId)) {
+      setSlashActiveId(slashSelectableIds[0] ?? null);
+    }
+  }, [slashSelectableIds, slashActiveId]);
 
-  const executeSlashCommand = useCallback((command: SlashCommand) => {
-    if (command.disabled) return;
-    setInputText('');
-    draftMap.delete(draftKey);
-    setSlashActiveIndex(0);
-    command.run();
+  const executeSlashRow = useCallback((row: SlashItemRow) => {
+    if (row.disabled) return;
+    row.run();
     textareaRef.current?.focus();
-  }, [draftKey]);
+  }, []);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (slashMenuOpen) {
+      const ids = slashSelectableIds;
+      const cur = slashActiveId ? ids.indexOf(slashActiveId) : -1;
       if (e.key === 'ArrowDown') {
         e.preventDefault();
-        setSlashActiveIndex((i) => (i + 1) % filteredSlashCommands.length);
+        if (ids.length) setSlashActiveId(ids[(cur + 1 + ids.length) % ids.length]);
         return;
       }
       if (e.key === 'ArrowUp') {
         e.preventDefault();
-        setSlashActiveIndex((i) => (i - 1 + filteredSlashCommands.length) % filteredSlashCommands.length);
+        if (ids.length) setSlashActiveId(ids[(cur - 1 + ids.length) % ids.length]);
         return;
       }
       if (e.key === 'Enter' && !e.shiftKey) {
         e.preventDefault();
-        const cmd = filteredSlashCommands[slashActiveIndex];
-        if (cmd) executeSlashCommand(cmd);
+        const row = slashRows.find((r): r is SlashItemRow => r.kind === 'item' && r.id === slashActiveId);
+        if (row) executeSlashRow(row);
         return;
       }
       if (e.key === 'Escape') {
         e.preventDefault();
-        setInputText('');
-        draftMap.delete(draftKey);
+        // Escape backs out of a sub-view first, then closes the menu.
+        if (slashView !== 'root') slashBack();
+        else closeSlashMenu();
         return;
       }
     }
@@ -786,10 +935,10 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
         >
           {slashMenuOpen && (
             <SlashCommandMenu
-              commands={filteredSlashCommands}
-              activeIndex={slashActiveIndex}
-              onHover={setSlashActiveIndex}
-              onSelect={executeSlashCommand}
+              rows={slashRows}
+              activeId={slashActiveId}
+              onHover={setSlashActiveId}
+              onSelect={executeSlashRow}
             />
           )}
           <div className={`
