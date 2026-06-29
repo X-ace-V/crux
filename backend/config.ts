@@ -55,15 +55,19 @@ const isOpencodeOnPath = (): boolean => {
 };
 
 const resolveOpencodeCmd = (): string => {
+  // Explicit override always wins (Docker prod sets CRUX_OPENCODE_PATH=/opt/opencode/opencode).
   const explicit = process.env.CRUX_OPENCODE_PATH;
   if (explicit && fs.existsSync(explicit)) return explicit;
 
+  // Prefer our version-pinned bundled binary over whatever opencode is on the
+  // user's PATH — in EVERY runtime, not just local. Crux must run its own pinned
+  // opencode (currently 1.17.11); a stale/newer global install must never win.
   const bundled = bundledOpencodePath();
-  if (process.env.CRUX_RUNTIME === 'local' && fs.existsSync(bundled)) return bundled;
-
-  if (isOpencodeOnPath()) return IS_WINDOWS ? 'opencode.cmd' : 'opencode';
   if (fs.existsSync(bundled)) return bundled;
 
+  // No bundled binary for this platform (e.g. Linux dev outside Docker) — fall
+  // back to PATH, then the bare name.
+  if (isOpencodeOnPath()) return IS_WINDOWS ? 'opencode.cmd' : 'opencode';
   return IS_WINDOWS ? 'opencode.cmd' : 'opencode';
 };
 export const OPENCODE_CMD = resolveOpencodeCmd();
