@@ -371,12 +371,15 @@ const ChatPage = () => {
   const isChatMode = messages.length > 0 || isLoading;
   const isSplitScreen = isOpen;
 
-  // Auto-close the side panel when navigating to an empty session
+  // Auto-close the side panel when landing on a brand-new empty session. Skip
+  // sessions that already have a saved panel preference — the restore effect
+  // above reopens those on revisit, and we must not clobber it (e.g. a folder
+  // connected with files, panel opened, before any chat has started).
   useEffect(() => {
-    if (!isChatMode && isOpen) {
+    if (!isChatMode && isOpen && sessionId && !sidebarStates.current.has(sessionId)) {
       closeSidePanel();
     }
-  }, [sessionId]);  
+  }, [sessionId]);
 
   const panelWidthClass = isCompact
     ? ''
@@ -412,7 +415,10 @@ const ChatPage = () => {
       <div className={`
         relative h-full transition-all duration-300 ease-in-out flex flex-col
         flex-1 min-w-0
-        ${!isCompact && isSplitScreen ? 'border-r border-light-sidebar-stroke/20 dark:border-dark-sidebar-stroke/20' : ''}
+        ${!isCompact ? 'border-r' : ''}
+        ${!isCompact && isSplitScreen
+          ? 'border-light-sidebar-stroke/20 dark:border-dark-sidebar-stroke/20'
+          : 'border-transparent'}
       `}>
         {visibleStreamSessionIds.length > 0 && visibleStreamSessionIds.map((streamSessionId) => {
           const isActiveStream = streamSessionId === sessionId;
