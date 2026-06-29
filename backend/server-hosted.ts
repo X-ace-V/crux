@@ -32,6 +32,8 @@ import {
   CRUX_DATA_DIR,
   getUserPaths,
   isAllowedExtensionOrigin,
+  OPENCODE_CMD,
+  getOpencodeVersion,
 } from './config.js';
 import { registerRoutes } from './routes/index.js';
 import { registerAdminRoutes } from './routes/admin/index.js';
@@ -678,6 +680,8 @@ const printStartupBanner = (): void => {
   log.startup(` Log level: ${LOG_LEVEL}`);
   log.startup(` Version:   ${APP_VERSION}`);
   log.startup(` Port:      ${PORT}`);
+  log.startup(` opencode:  ${getOpencodeVersion()}`);
+  log.startup(` oc binary: ${OPENCODE_CMD}`);
   log.startup('────────────────────────────────────');
 };
 

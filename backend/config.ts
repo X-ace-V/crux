@@ -68,6 +68,16 @@ const resolveOpencodeCmd = (): string => {
 };
 export const OPENCODE_CMD = resolveOpencodeCmd();
 
+// Resolved binary's reported version, for the startup banner — confirms which
+// opencode actually runs (bundled vs PATH) independent of what's installed globally.
+export const getOpencodeVersion = (): string => {
+  try {
+    return execSync(`"${OPENCODE_CMD}" --version`, { encoding: 'utf8', timeout: 5000 }).trim() || 'unknown';
+  } catch (err) {
+    return `unknown (${(err as Error).message})`;
+  }
+};
+
 // Multi-session port config.
 // CRUX_OPENCODE_BASE_PORT override: two local backends on ONE machine (dev
 // testing the cloud device alongside the Electron desktop) must not share an

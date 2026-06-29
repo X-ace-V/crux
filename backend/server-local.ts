@@ -40,7 +40,7 @@ import Fastify from 'fastify';
 import cors from '@fastify/cors';
 import multipart from '@fastify/multipart';
 import rateLimit from '@fastify/rate-limit';
-import { CRUX_DATA_DIR, isAllowedExtensionOrigin } from './config.js';
+import { CRUX_DATA_DIR, isAllowedExtensionOrigin, OPENCODE_CMD, getOpencodeVersion } from './config.js';
 import { healthRoute } from './routes/health.js';
 import { registerLocalRoutes } from './routes/local.js';
 import { globalState } from './state.js';
@@ -396,6 +396,8 @@ const printStartupBanner = (): void => {
   log.startup(` Version:   ${APP_VERSION}`);
   log.startup(` Port:      ${PORT}`);
   log.startup(` Data dir:  ${CRUX_DATA_DIR}`);
+  log.startup(` opencode:  ${getOpencodeVersion()}`);
+  log.startup(` oc binary: ${OPENCODE_CMD}`);
   log.startup('────────────────────────────────────');
 };
 
