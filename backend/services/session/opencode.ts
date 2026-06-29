@@ -367,7 +367,14 @@ export const authenticate = async (sessionState: SessionState, providerId: strin
 export const createSession = async (sessionState: SessionState, title: string = 'OpenWork Session'): Promise<Session> => {
   if (!sessionState.client) throw new Error('Client not initialized');
 
+  // Pin the session to its working directory (sandbox or connected folder) so the
+  // agent's tools resolve relative paths and write output HERE. Without it, opencode
+  // falls back to os.tmpdir() ($TMPDIR/opencode/) — files land outside both roots the
+  // Explorer scans, so they exist on disk but never surface in the UI.
+  const sessionDirectory = sessionState.isSandboxMode ? sessionState.sandboxPath : sessionState.folderPath;
+
   const sessionResponse: any = await sessionState.client.session.create({
+    ...(sessionDirectory ? { query: { directory: sessionDirectory } } : {}),
     body: { title },
   });
 

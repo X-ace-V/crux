@@ -505,7 +505,7 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
           const defaultModel = getDefaultModelForProvider(firstProvider) || model;
           const sandboxPrompt = leanLocalChat
             ? generateLocalSystemPrompt()
-            : generateSandboxSystemPrompt(defaultModel, firstProvider);
+            : generateSandboxSystemPrompt(newState.sandboxPath, defaultModel, firstProvider);
           await newState.client.session.prompt({
             path: { id: newState.opencodeSession.id },
             body: { noReply: true, parts: [{ type: 'text', text: sandboxPrompt }] },
@@ -634,7 +634,7 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
       const updatedPrompt = leanLocalChat
         ? generateLocalSystemPrompt()
         : activeState.isSandboxMode
-          ? generateSandboxSystemPrompt(model, provider)
+          ? generateSandboxSystemPrompt(activeState.sandboxPath, model, provider)
           : generateSystemPrompt(activeState.folderPath!, model, provider);
 
       activeState.client.session.prompt({
@@ -716,7 +716,7 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
     let currentSystemPrompt = leanLocalChat
       ? generateLocalSystemPrompt()
       : activeState.isSandboxMode
-        ? generateSandboxSystemPrompt(model, provider)
+        ? generateSandboxSystemPrompt(activeState.sandboxPath, model, provider)
         : generateSystemPrompt(activeState.folderPath!, model, provider);
 
     // Lean mode skips memory/connector noReply injections — every injected

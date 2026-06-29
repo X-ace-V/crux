@@ -94,7 +94,7 @@ export const injectSystemPrompt = async (
   if (!sessionState.client) return;
 
   const systemPrompt = isSandbox
-    ? generateSandboxSystemPrompt(model, provider, true)
+    ? generateSandboxSystemPrompt(sessionState.sandboxPath, model, provider, true)
     : generateSystemPrompt(folderPath!, model, provider, true);
 
   await sessionState.client.session.prompt({

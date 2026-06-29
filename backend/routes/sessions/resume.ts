@@ -136,7 +136,7 @@ export const resumeSessionRoute = async (
 
         if (sessionState.client) {
           const systemPrompt = isSandbox
-            ? generateSandboxSystemPrompt(model, provider)
+            ? generateSandboxSystemPrompt(sessionState.sandboxPath, model, provider)
             : generateSystemPrompt(folderPath!, model, provider);
 
           await sessionState.client.session.prompt({
@@ -169,7 +169,7 @@ export const resumeSessionRoute = async (
 
       if (sessionState.client) {
         const systemPrompt = isSandbox
-          ? generateSandboxSystemPrompt(model, provider)
+          ? generateSandboxSystemPrompt(sessionState.sandboxPath, model, provider)
           : generateSystemPrompt(folderPath!, model, provider);
 
         await sessionState.client.session.prompt({

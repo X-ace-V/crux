@@ -84,7 +84,7 @@ export const performStart = async (userId: string, username: string): Promise<St
   if (sessionState.client && sessionState.opencodeSession && firstProvider && defaultModel) {
     sessionState.currentProvider = firstProvider;
     sessionState.currentModel = defaultModel;
-    const sandboxPrompt = generateSandboxSystemPrompt(defaultModel, firstProvider);
+    const sandboxPrompt = generateSandboxSystemPrompt(sessionState.sandboxPath, defaultModel, firstProvider);
     await sessionState.client.session.prompt({
       path: { id: sessionState.opencodeSession.id },
       body: {

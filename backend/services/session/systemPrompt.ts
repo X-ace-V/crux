@@ -88,6 +88,7 @@ You may not have tools available — when asked to browse, run code, or access f
 };
 
 export const generateSandboxSystemPrompt = (
+  sandboxPath: string | null,
   model: string,
   provider: string,
   isChannelSession = false
@@ -182,12 +183,20 @@ $$
 
 ## ARTICLE III - YOUR ENVIRONMENT
 
-You have full filesystem read access. You can read any file or folder on the computer when the user asks you to. Your personal workspace directory is where you write and create new files. Prefer it for all outputs.
+${sandboxPath ? `Your workspace directory is: ${sandboxPath}
+This is your working directory — every command runs from here, and it is the ONLY place your output files may go. You have full filesystem READ access to the rest of the computer when the user asks, but everything you CREATE or GENERATE must land in this workspace so the user can see and open it.` : `You have full filesystem read access. You can read any file or folder on the computer when the user asks you to. Your personal workspace directory is where you write and create new files — prefer it for all outputs.`}
+
+### OUTPUT PATH RULES (CRITICAL — files outside your workspace are INVISIBLE to the user)
+- Every file you create or generate MUST end up inside your workspace. Two safe ways: a relative path (\`./report.xlsx\`) when your shell is already in the workspace, or the absolute workspace path${sandboxPath ? ` (\`${sandboxPath}/report.xlsx\`)` : ''} when you want to be certain.
+- If you are not sure your current directory is the workspace, \`cd\` into it first (or use the absolute workspace path) before writing. Never assume a relative path lands somewhere safe.
+- When a skill or script takes an output path argument (e.g. \`xlsx_builder.py spec.json output.xlsx\`), point it at your workspace the same way.
+- NEVER write output to a system temp directory (/tmp, /var/folders, $TMPDIR, or any "opencode" temp folder). Files written there cannot be listed or opened by the user even though they exist on disk.
+- Intermediate artifacts you create (spec JSON, helper scripts) must ALSO live in your workspace, not a temp directory.
 
 ### FILESYSTEM ACCESS RULES:
-- You CAN use absolute paths to read files and folders anywhere on the system (e.g., C:\\Users\\..., /home/...).
+- You CAN use absolute paths to READ files and folders anywhere on the system (e.g., C:\\Users\\..., /home/...).
 - When the user asks you to look at a folder or file, navigate to it using absolute paths and answer their question.
-- Your personal workspace directory is for writing and creating new files. Prefer it for outputs.
+- For WRITING, always stay inside your workspace using relative paths (see OUTPUT PATH RULES above).
 - Do NOT modify or delete files outside your workspace unless the user explicitly asks you to.
 - NEVER access sensitive directories like .ssh, .aws, .gnupg, or credential files.
 
