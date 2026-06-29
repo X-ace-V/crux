@@ -100,8 +100,8 @@ export const buildModelMenuProviders = (
     .filter((p) => (p.models?.length ?? 0) > 0);
 
   // opencode Zen/Go — up to three groups: "Free" (always, keyless cost-0 models),
-  // "Zen" (only when the catalog has PAID models — i.e. a working key expands it),
-  // and "Go" (when the Go provider is present). Free sends as the real `opencode`.
+  // "Zen" (only with a saved account key — paid models are unusable without it),
+  // and "Go" (when the Go provider is present and keyed). Free sends as the real `opencode`.
   const opencodeGroups: ModelProvider[] = [];
   const zen = avail.find((p) => p.id === 'opencode');
   const go = avail.find((p) => p.id === 'opencode-go');
@@ -111,13 +111,13 @@ export const buildModelMenuProviders = (
       opencodeGroups.push({ id: 'opencode-free', name: 'opencode (Free)', darkIcon: OpencodeBlack, lightIcon: OpencodeWhite, models: free, capabilities: zen.modelCapabilities });
     }
     const paid = (zen.models ?? []).filter((m) => !free.includes(m));
-    if (paid.length > 0) {
+    if (zen.hasKey && paid.length > 0) {
       // Sort free models first so the Free/Paid section headers stay contiguous.
       const sorted = [...(zen.models ?? [])].sort((a, b) => (free.includes(b) ? 1 : 0) - (free.includes(a) ? 1 : 0));
       opencodeGroups.push({ id: 'opencode', name: 'opencode (Zen)', darkIcon: OpencodeBlack, lightIcon: OpencodeWhite, models: sorted, freeModels: free, capabilities: zen.modelCapabilities });
     }
   }
-  if (go && (go.models?.length ?? 0) > 0) {
+  if (go && go.hasKey && (go.models?.length ?? 0) > 0) {
     opencodeGroups.push({ id: 'opencode-go', name: 'opencode (Go)', darkIcon: OpencodeBlack, lightIcon: OpencodeWhite, models: go.models, capabilities: go.modelCapabilities });
   }
 
