@@ -66,14 +66,36 @@ const ChatPage = () => {
   const isOpenRef = useRef(isOpen);
   useEffect(() => { isOpenRef.current = isOpen; }, [isOpen]);
 
-  // The panel's open/close slide should only play when the USER toggles it —
-  // not when switching sessions. Two tabs can disagree on panel state, and we
-  // don't want that difference rendered as a slide (with a flash of the panel
-  // content) every switch. We suppress the width/opacity transition for the
-  // frame in which a session switch applies the new tab's state, then restore
-  // it so subsequent user toggles animate normally — Chrome-tab behaviour.
-  const [suppressPanelTransition, setSuppressPanelTransition] = useState(false);
-  const restoreTransitionRaf = useRef<number | null>(null);
+  // Per-tab layout that differs between sessions (the panel's open/closed
+  // width, the input box's center-vs-bottom position) must not animate when
+  // you switch tabs — only when it changes organically within a session (user
+  // toggles the panel, or sends the first message). Otherwise a difference
+  // between two tabs gets rendered as a slide every switch. We suppress those
+  // transitions for the frame a session switch applies the new tab's state,
+  // then restore them — Chrome-tab behaviour.
+  const [suppressSwitchTransition, setSuppressSwitchTransition] = useState(false);
+  const [renderedSessionId, setRenderedSessionId] = useState<string | null>(sessionId ?? null);
+
+  // Detect the session switch DURING render (not in an effect). The input's
+  // center-vs-bottom position flips from `messages` in the very render the
+  // active session changes — an effect fires after that render has already
+  // committed and the slide has begun. Setting the flag here makes it true in
+  // the same render the layout flips, so it snaps. Guarded set → no loop.
+  if ((sessionId ?? null) !== renderedSessionId) {
+    setRenderedSessionId(sessionId ?? null);
+    setSuppressSwitchTransition(true);
+  }
+
+  // Re-enable transitions once the snapped layout has committed, so organic
+  // changes (user toggles the panel, sends the first message) still animate.
+  useEffect(() => {
+    if (!suppressSwitchTransition) return;
+    let raf2 = 0;
+    const raf1 = requestAnimationFrame(() => {
+      raf2 = requestAnimationFrame(() => setSuppressSwitchTransition(false));
+    });
+    return () => { cancelAnimationFrame(raf1); if (raf2) cancelAnimationFrame(raf2); };
+  }, [suppressSwitchTransition]);
 
   // The panel slides open/closed by animating its width. To stop its content
   // re-wrapping every frame (the sidebar avoids this with a fixed-width inner),
@@ -364,17 +386,8 @@ const ChatPage = () => {
     }
 
     if (currentId && currentId !== prevId) {
-      // Apply the new tab's panel state without animating the switch. Suppress
-      // the transition now (batched with the open/close below), then re-enable
-      // it after the DOM commits the jump so user toggles still slide.
-      if (prevId) {
-        setSuppressPanelTransition(true);
-        if (restoreTransitionRaf.current !== null) cancelAnimationFrame(restoreTransitionRaf.current);
-        restoreTransitionRaf.current = requestAnimationFrame(() => {
-          restoreTransitionRaf.current = requestAnimationFrame(() => setSuppressPanelTransition(false));
-        });
-      }
-
+      // Apply the new tab's panel state. The transition is already suppressed
+      // for this render (see the switch detection above), so this snaps.
       const savedSidebarState = sidebarStates.current.get(currentId);
       if (savedSidebarState !== undefined) {
         if (savedSidebarState) {
@@ -387,10 +400,6 @@ const ChatPage = () => {
 
     prevSessionIdRef.current = currentId;
   }, [workspaceContext.sessionId]);
-
-  useEffect(() => () => {
-    if (restoreTransitionRaf.current !== null) cancelAnimationFrame(restoreTransitionRaf.current);
-  }, []);
 
   const isChatMode = messages.length > 0 || isLoading;
   const isSplitScreen = isOpen;
@@ -438,7 +447,7 @@ const ChatPage = () => {
       {/* Chat area — takes full width on compact, shares with panel on desktop */}
       <div className={`
         relative h-full flex flex-col
-        ${suppressPanelTransition ? '' : 'transition-all duration-300 ease-in-out'}
+        ${suppressSwitchTransition ? '' : 'transition-all duration-300 ease-in-out'}
         flex-1 min-w-0
         ${!isCompact ? 'border-r' : ''}
         ${!isCompact && isSplitScreen
@@ -480,7 +489,8 @@ const ChatPage = () => {
         })}
 
         <div className={`
-          absolute left-0 w-full flex justify-center transition-all duration-500 ease-in-out
+          absolute left-0 w-full flex justify-center
+          ${suppressSwitchTransition ? '' : 'transition-all duration-500 ease-in-out'}
           ${isChatMode
             ? 'bottom-0 pb-4'
             : isMobile
@@ -523,7 +533,7 @@ const ChatPage = () => {
       ) : (
         <div className={`
           relative h-full overflow-hidden shrink-0
-          ${suppressPanelTransition ? '' : 'transition-all duration-300 ease-in-out'}
+          ${suppressSwitchTransition ? '' : 'transition-all duration-300 ease-in-out'}
           ${panelWidthClass}
         `}>
           {/* Pinned to the open width and anchored right, so the content holds its
