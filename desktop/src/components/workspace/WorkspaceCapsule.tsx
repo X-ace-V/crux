@@ -27,6 +27,7 @@ import BuildIcon from '../../assets/build.svg';
 import PlanIcon from '../../assets/plan.svg';
 import ChromeIcon from '../../assets/chrome.svg';
 import ComputerUseIcon from '../../assets/computer-use.svg';
+import PlaywrightIcon from '../../assets/playwright.svg';
 
 interface WorkspaceCapsuleProps {
   isDark: boolean;
@@ -53,6 +54,7 @@ export const MCP_ICONS: Record<string, { light: string; dark: string; bg?: strin
   remotion: { light: RemotionIcon, dark: RemotionIcon },
   'chrome-browser': { light: ChromeIcon, dark: ChromeIcon },
   'computer-use': { light: ComputerUseIcon, dark: ComputerUseIcon },
+  playwright: { light: PlaywrightIcon, dark: PlaywrightIcon },
 };
 
 // Crescent overlap for the MCP stack. Instead of stacking full discs with a

@@ -22,6 +22,7 @@ import RemotionIcon from '../../assets/remotion.png';
 import McpIdenticon from '../common/McpIdenticon';
 import ChromeIcon from '../../assets/chrome.svg';
 import ComputerUseIcon from '../../assets/computer-use.svg';
+import PlaywrightIcon from '../../assets/playwright.svg';
 import type { MCPInfo } from '../../types/workspace';
 import useIsMobile from '../../hooks/useIsMobile';
 
@@ -48,6 +49,7 @@ export const MCP_ICONS: Record<string, { light: string; dark: string; bg?: strin
   remotion: { light: RemotionIcon, dark: RemotionIcon },
   'chrome-browser': { light: ChromeIcon, dark: ChromeIcon },
   'computer-use': { light: ComputerUseIcon, dark: ComputerUseIcon },
+  playwright: { light: PlaywrightIcon, dark: PlaywrightIcon },
 };
 
 const WorkspacePlusMenu = ({
