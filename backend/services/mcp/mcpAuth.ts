@@ -47,6 +47,14 @@ const PLATFORM_OAUTH_ENV_MAP: Record<string, { clientIdEnv: string; clientSecret
 
 const GOOGLE_CONNECTOR_ID = 'gmail';
 
+// Playwright MCP runs over stdio via npx. On Windows `npx` is a .cmd shim that
+// can't be spawned directly (no shell), so wrap it in `cmd /c`; POSIX spawns npx
+// directly. First launch downloads the package, hence the long connect timeout.
+const PLAYWRIGHT_MCP_COMMAND =
+  process.platform === 'win32'
+    ? ['cmd', '/c', 'npx', '-y', '@playwright/mcp@latest']
+    : ['npx', '-y', '@playwright/mcp@latest'];
+
 // ── Built-In Registry ──
 
 const BUILTIN_CONNECTORS: MCPAuthConfig[] = [
@@ -160,6 +168,18 @@ const BUILTIN_CONNECTORS: MCPAuthConfig[] = [
     command: [OPEN_COMPUTER_USE_BIN || 'open-computer-use', 'mcp'],
     setupInstructions:
       'Lets Crux see and control your apps through the OS accessibility layer. On macOS, grant Accessibility and Screen Recording permission to Crux in System Settings → Privacy & Security. Windows needs a signed-in desktop session.',
+  },
+  {
+    id: 'playwright',
+    name: 'Playwright',
+    authType: 'none',
+    type: 'local',
+    // Spawns a headless Playwright browser on the user's machine over stdio —
+    // a cloud container can't drive it, so keep it desktop-only.
+    localOnly: true,
+    command: PLAYWRIGHT_MCP_COMMAND,
+    setupInstructions:
+      'Browser automation via Playwright. Needs Node.js installed; the first connect runs `npx @playwright/mcp@latest`, which downloads the server (and browser binaries on first use) and may take a minute.',
   },
 ];
 
