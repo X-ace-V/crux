@@ -21,6 +21,7 @@ import WebWhite from "../../assets/web-white.svg";
 import WebBlack from "../../assets/web-black.svg";
 import ChromeIcon from "../../assets/chrome.svg";
 import ComputerUseIcon from "../../assets/computer-use.svg";
+import PlaywrightIcon from "../../assets/playwright.svg";
 import {
   fetchAllMCPs,
   connectMCP,
@@ -143,6 +144,7 @@ const MCP_ICONS: Record<string, { icon: string; iconDark?: string; bg?: string; 
   remotion: { icon: RemotionIcon },
   'chrome-browser': { icon: ChromeIcon },
   'computer-use': { icon: ComputerUseIcon },
+  playwright: { icon: PlaywrightIcon },
 };
 
 type ConnectorGuideId = 'google';
