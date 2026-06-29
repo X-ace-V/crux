@@ -358,14 +358,18 @@ export const getProvidersRoute = async (_req: FastifyRequest, reply: FastifyRepl
   for (const pid of ['opencode', 'opencode-go'] as const) {
     const entry = opencodeCatalog[pid];
     if (!entry || entry.models.length === 0) continue;
+    // Without a saved opencode key the paid (Zen) models are unusable, so don't
+    // return them at all — only the free, keyless models. With a key, send the full catalog.
+    const models = hasOpencodeKey ? entry.models : entry.free;
+    if (models.length === 0) continue;
     opencodeProviders.push({
       id: pid,
       name: PROVIDER_NAMES[pid] || pid,
       hasKey: hasOpencodeKey,
-      models: entry.models,
+      models,
       freeModels: entry.free,
       modelCapabilities: entry.caps ?? {},
-      modelEffortLevels: getProviderEffortLevels(pid, entry.models),
+      modelEffortLevels: getProviderEffortLevels(pid, models),
     });
   }
 
