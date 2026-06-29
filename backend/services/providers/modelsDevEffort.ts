@@ -3,18 +3,16 @@
 // the opencode binary caches on disk. The live /config/providers response only
 // exposes a `reasoning` boolean — the effort enum (reasoning_options) lives ONLY
 // in this file, so dynamic providers (opencode Zen/Go, GitHub Copilot) need it to
-// drive the picker's effort selector. opencode is spawned with our own env (no
-// HOME/XDG_CACHE override), so it writes the catalog to the same path we read.
+// drive the picker's effort selector. opencode is spawned with our isolated
+// XDG_CACHE_HOME, so it writes the catalog to the private path we read here.
 
 import fs from 'fs';
-import os from 'os';
-import path from 'path';
 import { createLogger } from '../../utils/logger.js';
+import { getOpencodeCatalogPath } from '../session/opencodeRuntime.js';
 
 const log = createLogger('MODELS_DEV');
 
-const catalogPath = (): string =>
-  path.join(process.env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache'), 'opencode', 'models.json');
+const catalogPath = (): string => getOpencodeCatalogPath();
 
 type EffortByModel = Record<string, string[]>;     // modelId → effort values
 type EffortByProvider = Record<string, EffortByModel>;

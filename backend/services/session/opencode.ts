@@ -4,6 +4,7 @@ import { createOpencodeClient } from '@opencode-ai/sdk';
 import type { Session } from '@opencode-ai/sdk';
 import fs from 'fs';
 import { OPENCODE_CMD } from '../../config.js';
+import { getOpencodeRuntimeEnv } from './opencodeRuntime.js';
 import { globalState, SessionState, OpencodeClient } from '../../state.js';
 import { sendSSE } from '../sse.js';
 import path from 'path';
@@ -178,6 +179,9 @@ export const startOpencodeServer = (sessionState: SessionState, cwd: string, san
 
     const childEnv: NodeJS.ProcessEnv = {
       ...process.env,
+      // Pin opencode's data/config/cache/state to a Crux-private tree so a user's
+      // global opencode (and its forward-only db migrations) can never touch ours.
+      ...getOpencodeRuntimeEnv(),
       ...buildApiKeyEnvVars(sessionState.username),
       OPENCODE_CONFIG_CONTENT: JSON.stringify(sessionConfig),
       CRUX_SELECTED_MODEL: sessionState.currentModel || '',

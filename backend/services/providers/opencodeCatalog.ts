@@ -1,15 +1,14 @@
 // services/providers/opencodeCatalog.ts
 // Reads the models.dev provider catalog that the opencode binary caches on disk
-// (~/.cache/opencode/models.json, ~2MB) — the authoritative list of EVERY provider
+// (models.json, ~2MB) — the authoritative list of EVERY provider
 // opencode can route to: id, display name, and the env var its API key maps to.
 // We surface it so users can connect any provider, not just the built-in featured
-// set. opencode runs with our own env (no HOME/XDG override), so it writes the
-// catalog to the same path we read here.
+// set. opencode runs with our isolated XDG_CACHE_HOME, so it writes the catalog to
+// the private path getOpencodeCatalogPath() returns here.
 
 import fs from 'fs';
-import os from 'os';
-import path from 'path';
 import { createLogger } from '../../utils/logger.js';
+import { getOpencodeCatalogPath } from '../session/opencodeRuntime.js';
 
 const log = createLogger('OPENCODE_CATALOG');
 
@@ -22,8 +21,7 @@ export interface CatalogProvider {
   modelIds: string[];
 }
 
-const catalogPath = (): string =>
-  path.join(process.env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache'), 'opencode', 'models.json');
+const catalogPath = (): string => getOpencodeCatalogPath();
 
 // Keyed on mtime so the ~2MB catalog is parsed once and re-read only when opencode
 // refreshes it on disk.

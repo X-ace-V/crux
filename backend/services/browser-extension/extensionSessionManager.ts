@@ -5,6 +5,7 @@ import path from 'path';
 import fs from 'fs';
 import { spawn } from 'child_process';
 import { createSessionState, type SessionState } from '../../state.js';
+import { getOpencodeRuntimeEnv } from '../session/opencodeRuntime.js';
 import { extensionState, getSessionForUser, type ExtensionSession } from './extensionState.js';
 import { AGENT_OPENCODE_BASE_PORT, MAX_AGENT_SESSIONS, PORT, OPENCODE_CMD, getUserPaths } from '../../config.js';
 import {
@@ -140,6 +141,9 @@ const startExtensionOpencodeServer = (
       stdio: 'pipe',
       env: {
         ...process.env,
+        // Same Crux-private opencode tree as the main spawn — keep the extension's
+        // opencode isolated from the user's global install too.
+        ...getOpencodeRuntimeEnv(),
         ...providerApiKeyEnv,
         OPENCODE_CONFIG_CONTENT: JSON.stringify(opencodeConfig),
         CRUX_SELECTED_MODEL: sessionState.currentModel || '',

@@ -2,7 +2,7 @@
 //
 // Drives opencode's provider OAuth flow for "bring your own subscription"
 // (ChatGPT / GitHub Copilot / xAI Grok). All three resolved to method: "auto"
-// against the 1.16.2 binary, meaning opencode completes the flow itself:
+// against the 1.17.11 binary, meaning opencode completes the flow itself:
 //   • openai / xai → spins up a localhost redirect listener; the user authorizes
 //     in the browser and opencode auto-captures the redirect.
 //   • github-copilot → device-code flow; `instructions` carries the code the user
@@ -13,12 +13,11 @@
 // the { type:'oauth', access, refresh, expires } credential into its auth.json,
 // which we read back to mirror into Crux's encrypted per-user store.
 
-import os from 'os';
 import fs from 'fs';
-import path from 'path';
 import type { OpencodeClient } from '../../state.js';
 import type { SubscriptionToken } from '../storage/subscriptions.js';
 import { createLogger } from '../../utils/logger.js';
+import { getOpencodeAuthJsonPath } from './opencodeRuntime.js';
 
 const log = createLogger('SUB_AUTH');
 
@@ -95,11 +94,8 @@ export const completeOAuth = async (
   return unwrap<boolean>(resp) === true;
 };
 
-/** opencode's credential file. Honors XDG_DATA_HOME; default ~/.local/share. */
-const getAuthJsonPath = (): string => {
-  const dataHome = process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share');
-  return path.join(dataHome, 'opencode', 'auth.json');
-};
+/** opencode's credential file, inside Crux's private (isolated) opencode tree. */
+const getAuthJsonPath = (): string => getOpencodeAuthJsonPath();
 
 /**
  * Read the OAuth token opencode wrote for a provider after a successful flow (or
