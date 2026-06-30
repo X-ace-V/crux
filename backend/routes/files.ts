@@ -182,12 +182,31 @@ export const listFilesRoute = async (
     if (remote) return reply.send(remote);
   }
 
-  // Ownership check — sessions store slug as userId
+  // Ownership check (sessions store slug as userId).
   const userCuid = (request as any).authUser?.id;
-  const fileOwnerMissing = !dbSession?.userId;
-  const fileUserMismatch = dbSession?.userId && userSlug && dbSession.userId !== userSlug && dbSession.userId !== userCuid;
-  if (fileOwnerMissing || fileUserMismatch) {
-    return reply.status(403).send({ error: 'Access denied' });
+  const ownsSession = (ownerId: string | null | undefined): boolean =>
+    !!ownerId && (!userSlug || ownerId === userSlug || ownerId === userCuid);
+
+  if (dbSession?.userId) {
+    if (!ownsSession(dbSession.userId)) {
+      return reply.status(403).send({ error: 'Access denied' });
+    }
+  } else {
+    // No DB row yet. A brand-new session writes its row only AFTER the opencode
+    // spawn+handshake (sessionManager registers the in-memory session at the very
+    // end too), so the Explorer's first /files fetch races both stores. Treat an
+    // unregistered session as "no files yet" rather than erroring: 403 logged a
+    // spurious access error every new chat, and 404 makes the frontend latch
+    // sessionGone and stop polling. The real listing arrives on the next fetch
+    // (agent-done refresh) plus live file_change SSE diffs. If the in-memory
+    // session IS registered but owned by someone else, that's a genuine 403.
+    const memSession = getSession(sessionId);
+    if (memSession && !ownsSession(memSession.userId) && !(userSlug && memSession.username === userSlug)) {
+      return reply.status(403).send({ error: 'Access denied' });
+    }
+    if (!memSession) {
+      return reply.send({ files: [], truncated: false });
+    }
   }
 
   const result = await listSessionFileEntries(sessionId);
