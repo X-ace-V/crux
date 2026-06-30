@@ -12,7 +12,6 @@ import {
   Cell,
   Sector,
   Tooltip,
-  ResponsiveContainer,
 } from "recharts";
 import useIsMobile from "../../../hooks/useIsMobile";
 import type { InputBreakdown } from "../../../api/workspaceApi";
@@ -244,6 +243,13 @@ const UsagePieChart = (props: UsagePieChartProps) => {
   const isMobile = useIsMobile();
   const [activeIndex, setActiveIndex] = useState<number | undefined>(undefined);
 
+  // The chart box is a fixed pixel size (the w-48/w-40 wrapper below), so use a
+  // fixed-size PieChart instead of Recharts' ResponsiveContainer. ResponsiveContainer
+  // exists to measure a fluid parent, and when this view is on a hidden/background
+  // tab that measurement is -1, which spams "width(-1) height(-1)" warnings on every
+  // background re-render. A fixed size never measures, so the warning can't happen.
+  const chartPx = isMobile ? 160 : 192; // matches w-40 (10rem) / w-48 (12rem)
+
   const slices = useMemo<FlatSlice[]>(() => {
     if (props.mode === "categories") return buildCategorySlices(props.totals);
     return props.models.map((m) => ({
@@ -276,8 +282,7 @@ const UsagePieChart = (props: UsagePieChartProps) => {
         {isEmpty ? (
           <EmptyPie isMobile={isMobile} />
         ) : (
-          <ResponsiveContainer width="100%" height="100%">
-            <PieChart>
+          <PieChart width={chartPx} height={chartPx}>
               <Pie
                 data={data}
                 cx="50%"
@@ -302,7 +307,6 @@ const UsagePieChart = (props: UsagePieChartProps) => {
               </Pie>
               <Tooltip content={<CustomTooltip />} />
             </PieChart>
-          </ResponsiveContainer>
         )}
       </div>
 
