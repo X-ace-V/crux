@@ -1,6 +1,6 @@
 /** Model provider settings — add, view, and delete API keys for each AI provider. */
 
-import { useState, useEffect, useCallback, useRef, memo} from "react";
+import { useState, useEffect, useCallback, useRef, memo, Fragment} from "react";
 import { useTheme } from "../../context/ThemeContext";
 import { useWorkspace } from "../../context/WorkspaceContext";
 import { fetchProviders, saveProviderKeyApi, deleteProviderKeyApi } from "../../api/workspaceApi";
@@ -391,7 +391,7 @@ const ModelsSettings = () => {
             </div>
           );
 
-          return toolSection ? <>{toolSection}{card}</> : card;
+          return toolSection ? <Fragment key={provider.id}>{toolSection}{card}</Fragment> : card;
         })}
       </div>
 
