@@ -10,6 +10,7 @@ import { sendSSE } from '../sse.js';
 import path from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
 import { buildMCPConfig } from '../mcp/mcp.js';
+import { buildUserPluginUrls } from '../plugins/customPlugins.js';
 import { buildProviderModelConfig } from '../../config/modelConfig.js';
 import { getAllProviderKeys } from '../storage/apiKeys.js';
 import { catalogEnvVar } from '../providers/opencodeCatalog.js';
@@ -134,7 +135,7 @@ const buildFullModeConfig = (cwd: string, username?: string | null) => ({
     notebook_edit: 'allow',
     external_directory: 'deny',
   },
-  plugin: [CUSTOM_PLUGIN_URL],
+  plugin: [CUSTOM_PLUGIN_URL, ...buildUserPluginUrls(username)],
   mcp: buildMCPConfig(),
   provider: buildProviderModelConfig(username || undefined),
   agent: buildAgentConfig(cwd),
@@ -157,7 +158,7 @@ const buildSandboxModeConfig = (cwd: string, username?: string | null) => ({
     notebook_edit: 'allow',
     external_directory: 'allow',
   },
-  plugin: [CUSTOM_PLUGIN_URL],
+  plugin: [CUSTOM_PLUGIN_URL, ...buildUserPluginUrls(username)],
   mcp: buildMCPConfig(),
   provider: buildProviderModelConfig(username || undefined),
   agent: buildAgentConfig(cwd),

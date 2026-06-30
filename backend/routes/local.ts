@@ -59,6 +59,12 @@ import {
 } from './mcp/mcp.js';
 import { mcpOAuthCallbackRoute, opencodeOAuthCallbackRoute } from './mcp/oauthFlows.js';
 import {
+  getCustomPluginsRoute,
+  addCustomPluginRoute,
+  updateCustomPluginRoute,
+  deleteCustomPluginRoute,
+} from './plugins/customPlugins.js';
+import {
   getAllSkillsRoute,
   getSkillContentRoute,
   getSkillProjectsRoute,
@@ -195,6 +201,12 @@ export const registerLocalRoutes = (fastify: FastifyInstance): void => {
   fastify.post('/api/mcp/custom', { config: { rateLimit: rl('write') } }, addCustomMCPRoute);
   fastify.put('/api/mcp/custom/:id', { config: { rateLimit: rl('write') } }, updateCustomMCPRoute);
   fastify.delete('/api/mcp/custom/:id', { config: { rateLimit: rl('write') } }, deleteCustomMCPRoute);
+
+  // Custom opencode plugins (literal paths before any :id wildcard)
+  fastify.get('/api/plugins/custom', { config: { rateLimit: rl('read') } }, getCustomPluginsRoute);
+  fastify.post('/api/plugins/custom', { config: { rateLimit: rl('write') } }, addCustomPluginRoute);
+  fastify.put('/api/plugins/custom/:id', { config: { rateLimit: rl('write') } }, updateCustomPluginRoute);
+  fastify.delete('/api/plugins/custom/:id', { config: { rateLimit: rl('write') } }, deleteCustomPluginRoute);
 
   // Google Workspace BYOK + preflight (literal paths — must precede :id wildcards)
   fastify.get('/api/mcp/google/credentials', { config: { rateLimit: rl('read') } }, getGoogleByokStatusRoute);

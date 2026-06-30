@@ -142,6 +142,8 @@ export const getUserPaths = (username: string) => {
     modelsPath: path.join(userDir, 'models.json'),
     localEndpointsPath: path.join(userDir, 'local-endpoints.json'),
     customMcpsPath: path.join(userDir, 'custom-mcps.json'),
+    customPluginsPath: path.join(userDir, 'custom-plugins.json'),
+    customPluginsStorePath: path.join(userDir, 'custom-plugins-store'),
     customSkillsPath: path.join(userDir, 'custom-skills.json'),
     skillsStorePath: path.join(userDir, 'skills-store'),
     uploadsPath: path.join(userDir, 'uploads'),

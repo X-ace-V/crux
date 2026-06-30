@@ -1,0 +1,24 @@
+// types/plugins.ts
+// User-defined opencode plugin, stored per-user. Mirrors CustomMCPConfig.
+
+export type CustomPluginSourceType = 'npm' | 'path' | 'code';
+
+// A custom plugin the user added. opencode loads plugins at server startup,
+// so a newly added plugin only takes effect in sessions started afterwards.
+export interface CustomPluginConfig {
+  id: string;
+  name: string;
+  sourceType: CustomPluginSourceType;
+  // npm  -> package name (e.g. "my-plugin" or "@org/plugin")
+  // path -> the absolute local file path the user provided
+  // code -> unused (the pasted source lives in `code`)
+  source: string;
+  // Original pasted code, kept so the edit form can prefill it (sourceType 'code' only).
+  code?: string;
+  // For code/path plugins: the esbuild output (.mjs) with all imports inlined.
+  // This is what gets loaded into opencode, so the import of @opencode-ai/plugin
+  // resolves no matter where the file lives. npm plugins leave this undefined.
+  bundlePath?: string;
+  isCustom: true;
+  addedAt: string;
+}

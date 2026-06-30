@@ -18,6 +18,7 @@ import type { ChatImage } from '../../types/routes.js';
 import { hasProviderKey, getProviderKey, getAllProviderKeys } from '../../services/storage/apiKeys.js';
 import { isSubscriptionConnected } from '../../services/storage/subscriptions.js';
 import { isLocalProvider, getLocalEndpoint } from '../../services/storage/localEndpoints.js';
+import { hasCustomPlugins } from '../../services/plugins/customPlugins.js';
 import { isLocalEndpointReachable } from '../../services/providers/localModels.js';
 import { authenticate } from '../../services/session/opencode.js';
 import {
@@ -435,7 +436,12 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
     // Local chats also skip boot-adopt: the pre-warmed server's config predates
     // any just-saved local endpoint (provider missing → prompt fails), and its
     // injected 13KB sandbox prompt alone overflows a local model's context.
-    const bootSession = (priorSandbox || localEndpoint) ? null : claimBootSession();
+    // Custom plugins skip boot-adopt for the same staleness reason: plugins load
+    // at spawn time from the frozen OPENCODE_CONFIG_CONTENT, so a boot server
+    // started before the user added a plugin would never expose its tools. A
+    // fresh spawn rebuilds the config and includes them.
+    const userHasPlugins = hasCustomPlugins(chatSlug);
+    const bootSession = (priorSandbox || localEndpoint || userHasPlugins) ? null : claimBootSession();
 
     if (bootSession) {
       const bootHasDb = await getSession(bootSession.sessionId);
