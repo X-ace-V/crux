@@ -9,7 +9,7 @@ import SkillPreviewDialog from "./SkillPreviewDialog";
 import AddCustomSkillModal from "./AddCustomSkillModal";
 import SkillEditDialog from "./SkillEditDialog";
 import useIsMobile from "../../../hooks/useIsMobile";
-import { getCached, setCached } from "../../../lib/settingsCache";
+import { getCached, setCached, usePersistedTab } from "../../../lib/settingsCache";
 
 type SubTab = "crux" | "custom";
 
@@ -36,7 +36,7 @@ const SkillCardSkeleton = () => (
 
 const SkillsSettings = () => {
   const isMobile = useIsMobile();
-  const [activeSubTab, setActiveSubTab] = useState<SubTab>("crux");
+  const [activeSubTab, setActiveSubTab] = usePersistedTab<SubTab>("settings:skills:subtab", "crux");
   // Cached so revisits render instantly and don't re-fetch; mutations call the
   // load fns directly to refresh.
   const [skills, setSkills] = useState<SkillInfo[]>(

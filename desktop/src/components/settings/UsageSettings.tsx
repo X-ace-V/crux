@@ -1,9 +1,10 @@
 /** Usage settings tab with sub-navigation between total, per-provider, and live-assist views. */
 
-import { useState, memo} from "react";
+import { memo } from "react";
 import UsageTotal from "./usage/UsageTotal";
 import UsagePerModel from "./usage/UsagePerModel";
 import UsageLiveAssist from "./usage/UsageLiveAssist";
+import { usePersistedTab } from "../../lib/settingsCache";
 
 type UsageTab = "total" | "per-provider" | "live-assist";
 
@@ -16,7 +17,7 @@ const TAB_LABELS: Record<UsageTab, string> = {
 const TABS: UsageTab[] = ["total", "per-provider", "live-assist"];
 
 const UsageSettings = () => {
-  const [activeTab, setActiveTab] = useState<UsageTab>("total");
+  const [activeTab, setActiveTab] = usePersistedTab<UsageTab>("settings:usage:tab", "total");
 
   return (
     <div>

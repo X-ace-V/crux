@@ -42,7 +42,7 @@ import PluginsSettings from "./PluginsSettings";
 import GoogleConnectModal from "./GoogleConnectModal";
 import ConnectorSetupGuideSheet from "./ConnectorSetupGuideSheet";
 import ComputerUsePermissionsSheet from "./ComputerUsePermissionsSheet";
-import { getCached, setCached } from "../../lib/settingsCache";
+import { getCached, setCached, usePersistedTab } from "../../lib/settingsCache";
 import googleGuideUrl from "../../content/google-setup-guide.md?url";
 
 // Labels for the per-service rows under the Google card. Order matters: this
@@ -186,7 +186,8 @@ const ConnectorsSettings = () => {
   const [showAddModal, setShowAddModal] = useState(false);
   const [editingMcp, setEditingMcp] = useState<MCPFullInfo | null>(null);
   // Sub-tab within Connectors: built-in/custom MCPs vs custom plugins.
-  const [activeSubTab, setActiveSubTab] = useState<'mcp' | 'plugins'>('mcp');
+  // Persisted so leaving and returning to Settings keeps the open tab.
+  const [activeSubTab, setActiveSubTab] = usePersistedTab<'mcp' | 'plugins'>('settings:connectors:subtab', 'mcp');
 
   const [apiKeyMcp, setApiKeyMcp] = useState<MCPFullInfo | null>(null);
   const [apiKeyInput, setApiKeyInput] = useState("");
