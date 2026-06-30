@@ -462,6 +462,38 @@ export interface UpdateCustomMCPRequest {
   localOnly?: boolean;
 }
 
+// How a custom plugin's source is supplied.
+//   npm  -> an npm package name
+//   path -> a local file path on this device
+//   code -> source pasted into the form (saved to a file by the backend)
+export type CustomPluginSourceType = 'npm' | 'path' | 'code';
+
+export interface CustomPluginConfig {
+  id: string;
+  name: string;
+  sourceType: CustomPluginSourceType;
+  // npm: package name. path: file path. code: backend file path of the saved code.
+  source: string;
+  // Original pasted code, returned so the edit form can prefill it (code type only).
+  code?: string;
+  isCustom: true;
+  addedAt: string;
+}
+
+export interface AddCustomPluginRequest {
+  name: string;
+  sourceType: CustomPluginSourceType;
+  source?: string;
+  code?: string;
+}
+
+export interface UpdateCustomPluginRequest {
+  name?: string;
+  sourceType?: CustomPluginSourceType;
+  source?: string;
+  code?: string;
+}
+
 export interface MCPAuthUrlResponse {
   success: boolean;
   url?: string;

@@ -38,6 +38,7 @@ import type { MCPFullInfo, MCPStatusItem, GoogleServiceCapability } from "../../
 import AddCustomMCPModal from "./AddCustomMCPModal";
 import EditCustomMCPModal from "./EditCustomMCPModal";
 import CustomMCPRow from "./CustomMCPRow";
+import PluginsSettings from "./PluginsSettings";
 import GoogleConnectModal from "./GoogleConnectModal";
 import ConnectorSetupGuideSheet from "./ConnectorSetupGuideSheet";
 import ComputerUsePermissionsSheet from "./ComputerUsePermissionsSheet";
@@ -184,6 +185,8 @@ const ConnectorsSettings = () => {
 
   const [showAddModal, setShowAddModal] = useState(false);
   const [editingMcp, setEditingMcp] = useState<MCPFullInfo | null>(null);
+  // Sub-tab within Connectors: built-in/custom MCPs vs custom plugins.
+  const [activeSubTab, setActiveSubTab] = useState<'mcp' | 'plugins'>('mcp');
 
   const [apiKeyMcp, setApiKeyMcp] = useState<MCPFullInfo | null>(null);
   const [apiKeyInput, setApiKeyInput] = useState("");
@@ -628,6 +631,30 @@ const ConnectorsSettings = () => {
         </p>
       </div>
 
+      {/* Sub-tabs: built-in/custom MCP connectors vs custom plugins */}
+      <div className="flex gap-6 mb-5">
+        {([
+          { key: 'mcp', label: 'MCP' },
+          { key: 'plugins', label: 'Plugins' },
+        ] as const).map((tab) => (
+          <button
+            key={tab.key}
+            onClick={() => setActiveSubTab(tab.key)}
+            className={`text-sm font-semibold font-family-satoshi pb-1 cursor-pointer transition-colors ${
+              activeSubTab === tab.key
+                ? "text-light-text-primary dark:text-white border-b-2 border-light-text-primary dark:border-white"
+                : "text-light-text-secondary dark:text-dark-text-secondary hover:text-light-text-primary dark:hover:text-white"
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
+      {activeSubTab === 'plugins' && <PluginsSettings showToast={showToast} />}
+
+      {activeSubTab === 'mcp' && (
+      <>
       {error && (
         <div className="mb-4 p-3 bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-400 rounded-lg text-sm font-family-satoshi">
           {classifyError(error).message}
@@ -767,6 +794,8 @@ const ConnectorsSettings = () => {
             />
           ))}
         </div>
+      )}
+      </>
       )}
 
       <AddCustomMCPModal

@@ -16,6 +16,9 @@ import type {
   CustomMCPConfig,
   AddCustomMCPRequest,
   UpdateCustomMCPRequest,
+  CustomPluginConfig,
+  AddCustomPluginRequest,
+  UpdateCustomPluginRequest,
   ProviderStatus,
   SubscriptionInfo,
   LocalEndpoint,
@@ -362,6 +365,32 @@ export const updateCustomMCPApi = async (
 
 export const deleteCustomMCPApi = async (mcpId: string): Promise<void> => {
   await api.delete(`/mcp/custom/${mcpId}`);
+};
+
+// Custom plugins
+
+export const fetchCustomPlugins = async (): Promise<CustomPluginConfig[]> => {
+  const { data } = await api.get('/plugins/custom');
+  return data.plugins;
+};
+
+export const addCustomPluginApi = async (
+  data: AddCustomPluginRequest
+): Promise<CustomPluginConfig> => {
+  const { data: result } = await api.post('/plugins/custom', data);
+  return result.plugin;
+};
+
+export const updateCustomPluginApi = async (
+  pluginId: string,
+  reqData: UpdateCustomPluginRequest
+): Promise<CustomPluginConfig> => {
+  const { data } = await api.put(`/plugins/custom/${pluginId}`, reqData);
+  return data.plugin;
+};
+
+export const deleteCustomPluginApi = async (pluginId: string): Promise<void> => {
+  await api.delete(`/plugins/custom/${pluginId}`);
 };
 
 // Skills
