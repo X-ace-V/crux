@@ -193,17 +193,18 @@ export function setCached<T>(key: string, data: T, persist?: boolean) {
 }
 
 // ── Persisted UI tab selection ──
-// Remembers a Settings section's active sub-tab across unmount and reload. Each
-// section mounts only while it's the open tab, so a plain useState resets to its
-// default every time you leave and return; this mirrors the selection into the
-// module store (+ localStorage) so the tab you were on is restored on remount.
-// Local React state still drives re-renders — the cache is just the durable copy
-// read on (re)mount.
+// Remembers a Settings section's active sub-tab across unmount/remount WITHIN a
+// session. Each section mounts only while it's the open tab, so a plain useState
+// resets to its default every time you leave and return; this mirrors the
+// selection into the in-memory module store so returning to a section restores
+// the tab you were on. It is intentionally NOT persisted to localStorage, so a
+// full app restart starts fresh at the default. Local React state still drives
+// re-renders; the store is just the in-session copy read on (re)mount.
 export function usePersistedTab<T extends string>(key: string, defaultTab: T): [T, (next: T) => void] {
-  const [tab, setTab] = useState<T>(() => getCached<T>(key, true) ?? defaultTab);
+  const [tab, setTab] = useState<T>(() => getCached<T>(key) ?? defaultTab);
   const select = useCallback((next: T) => {
     setTab(next);
-    setCached(key, next, true);
+    setCached(key, next);
   }, [key]);
   return [tab, select];
 }
