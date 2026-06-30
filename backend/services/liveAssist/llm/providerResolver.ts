@@ -73,11 +73,18 @@ export const resolveProvider = (
   // 1. Explicit live-assist preference.
   if (prefs?.explicitProvider && isLiveAssistProvider(prefs.explicitProvider)) {
     const id = prefs.explicitProvider as LiveAssistProviderId;
-    // opencode is ALWAYS usable — free models keyless, paid Zen/Go with the key.
+    // opencode is ALWAYS usable: free models keyless, paid Zen/Go with the key.
     if (id === 'opencode') {
-      const explicitModel = !!(prefs.explicitModel && isModelSupportedForProvider('opencode', prefs.explicitModel, userId));
-      const model = explicitModel ? prefs.explicitModel! : defaultOpencodeFreeVisionModel(userId);
-      return { providerId: 'opencode', modelId: model, apiKey: keyFor('opencode', userId), source: 'user-pref', modelExplicit: explicitModel };
+      const opencodeKey = keyFor('opencode', userId);
+      // A keyless free opencode pin must NOT trap the user on the slow free model
+      // once they have a real provider key. Honor the pin only when it carries an
+      // account key (paid Zen/Go) or there is no keyed provider to fall through
+      // to. Otherwise drop through to the keyed auto-pick so a saved API key wins.
+      if (opencodeKey || supportedProvidersWithKeys(userId).length === 0) {
+        const explicitModel = !!(prefs.explicitModel && isModelSupportedForProvider('opencode', prefs.explicitModel, userId));
+        const model = explicitModel ? prefs.explicitModel! : defaultOpencodeFreeVisionModel(userId);
+        return { providerId: 'opencode', modelId: model, apiKey: opencodeKey, source: 'user-pref', modelExplicit: explicitModel };
+      }
     }
     if (hasProviderKey(id, userId)) {
       const explicitModel = !!(prefs.explicitModel && isModelSupportedForProvider(id, prefs.explicitModel));
