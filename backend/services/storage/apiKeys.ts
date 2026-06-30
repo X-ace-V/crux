@@ -24,6 +24,12 @@ type ProviderId = typeof VALID_PROVIDERS[number];
 
 const isFeaturedProvider = (id: string): boolean => VALID_PROVIDERS.includes(id as ProviderId);
 
+// opencode Zen/Go (first-party gateway) are keyless by design: their free cost-0
+// models work with no key at all, and paid models return a clear payment error at
+// request time rather than being blocked or warned about up front. Treated like
+// local providers at every key gate, so a missing key is never a misconfiguration.
+export const KEYLESS_PROVIDERS = new Set(['opencode', 'opencode-go']);
+
 interface StoredKey {
   apiKey: string;
   savedAt: string;

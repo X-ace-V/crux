@@ -8,7 +8,7 @@ import { startEventListener } from '../../listeners/index.js';
 import { getSession, updateSession } from '../../services/storage/database.js';
 import { generateSandboxSystemPrompt, generateSystemPrompt } from '../../services/session/systemPrompt.js';
 import { buildConversationReplay } from '../../services/session/contextReplay.js';
-import { hasProviderKey } from '../../services/storage/apiKeys.js';
+import { hasProviderKey, KEYLESS_PROVIDERS } from '../../services/storage/apiKeys.js';
 import { isSubscriptionConnected } from '../../services/storage/subscriptions.js';
 import { isLocalProvider } from '../../services/storage/localEndpoints.js';
 import {
@@ -44,7 +44,6 @@ export const resumeSessionRoute = async (
   // Mirror the chat path's auth gate (see init.ts): keyless opencode gateway,
   // local endpoints, and connected subscriptions are all allowed past the key
   // check; only a paid BYOK provider with no key is rejected.
-  const KEYLESS_PROVIDERS = new Set(['opencode', 'opencode-go']);
   if (
     !KEYLESS_PROVIDERS.has(provider) &&
     !hasProviderKey(provider, resumeSlug) &&

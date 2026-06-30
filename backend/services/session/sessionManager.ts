@@ -24,7 +24,7 @@ import {
   createSession as createOpencodeSession,
   killSessionServer,
 } from './opencode.js';
-import { getAllProviderKeys } from '../storage/apiKeys.js';
+import { getAllProviderKeys, KEYLESS_PROVIDERS } from '../storage/apiKeys.js';
 import { getAllSubscriptionTokens } from '../storage/subscriptions.js';
 import { injectSubscriptionToken } from './subscriptionAuth.js';
 import { isLocalProvider } from '../storage/localEndpoints.js';
@@ -128,8 +128,14 @@ const authenticateSessionProviders = async (
 ): Promise<void> => {
   const providerKeys = getProviderKeysForSession(username, provider);
 
-  // Local endpoints (Ollama etc.) are keyless by design — not a misconfiguration.
-  if (provider && providerKeys.length === 0 && !isLocalProvider(provider, username)) {
+  // Local endpoints (Ollama etc.) and the opencode Zen/Go gateway are keyless by
+  // design, so a missing key there is expected, not a misconfiguration to warn about.
+  if (
+    provider &&
+    providerKeys.length === 0 &&
+    !isLocalProvider(provider, username) &&
+    !KEYLESS_PROVIDERS.has(provider)
+  ) {
     log.warn(`No API key found for selected provider ${provider} in session ${sessionState.sessionId}`);
   }
 

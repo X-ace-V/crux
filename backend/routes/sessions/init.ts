@@ -6,7 +6,7 @@ import { generateSystemPrompt } from '../../services/session/systemPrompt.js';
 import { ulid } from 'ulid';
 import { registerProject } from '../../services/skills/projectRegistry.js';
 import { deploySkillsToProject } from '../../services/skills/customSkills.js';
-import { hasProviderKey } from '../../services/storage/apiKeys.js';
+import { hasProviderKey, KEYLESS_PROVIDERS } from '../../services/storage/apiKeys.js';
 import { isSubscriptionConnected } from '../../services/storage/subscriptions.js';
 import { isLocalProvider } from '../../services/storage/localEndpoints.js';
 import {
@@ -40,7 +40,6 @@ export const initRoute = async (req: FastifyRequest<{ Body: InitBody }>, reply: 
   // local endpoint (Ollama etc. — keyless), a connected OAuth subscription, OR
   // the first-party opencode gateway whose free models work with no key at all.
   // Only reject when none of these apply (paid BYOK provider with no key).
-  const KEYLESS_PROVIDERS = new Set(['opencode', 'opencode-go']);
   if (
     !KEYLESS_PROVIDERS.has(provider) &&
     !hasProviderKey(provider, initSlug) &&
