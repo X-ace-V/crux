@@ -36,6 +36,8 @@ import DocsWhite from '../../assets/docs-white.svg';
 import DocsBlack from '../../assets/docs-black.svg';
 import BuildIcon from '../../assets/build.svg';
 import PlanIcon from '../../assets/plan.svg';
+import PluginWhite from '../../assets/plugin-white.svg';
+import PluginBlack from '../../assets/plugin-black.svg';
 import McpIdenticon from '../common/McpIdenticon';
 import { MCP_ICONS } from '../workspace/WorkspacePlusMenu';
 
@@ -45,10 +47,10 @@ import WorkspaceWhite from '../../assets/workspace-white.svg';
 import { useWorkspace } from '../../context/WorkspaceContext';
 import { useCloudStatus } from '../../hooks/useCloudStatus';
 import { useUser } from '../../context/UserContext';
-import { uploadImage, fetchAvailableMCPs, connectMCP, disconnectMCP, fetchSkillProjects, compactSessionApi, fetchAllSkills, type SkillInfo } from '../../api/workspaceApi';
+import { uploadImage, fetchAvailableMCPs, connectMCP, disconnectMCP, fetchSkillProjects, compactSessionApi, fetchAllSkills, fetchCustomPlugins, type SkillInfo } from '../../api/workspaceApi';
 import SlashCommandMenu, { type SlashRow, type SlashItemRow } from './SlashCommandMenu';
 import { extractErrorMessage } from '../../utils/errors';
-import type { ChatImage, MCPInfo } from '../../types/workspace';
+import type { ChatImage, MCPInfo, CustomPluginConfig } from '../../types/workspace';
 import useIsMobile from '../../hooks/useIsMobile';
 import AvatarBuddy from './AvatarBuddy';
 import { getStoredAvatar, AVATAR_CHANGE_EVENT } from '../../utils/avatarRegistry';
@@ -250,6 +252,16 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
     }
   }, []);
 
+  // The user's custom plugins, shown read-only in the slash menu's Plugins view.
+  const [customPlugins, setCustomPlugins] = useState<CustomPluginConfig[]>([]);
+  const loadCustomPlugins = useCallback(async () => {
+    try {
+      setCustomPlugins(await fetchCustomPlugins());
+    } catch (err) {
+      console.error('[WelcomeInput] Failed to load plugins:', err);
+    }
+  }, []);
+
   // Cloud chats can't run machine-bound connectors (Computer Use, Chrome) — they
   // act on the desktop's physical machine. Hide them from the plus menu when the
   // chat runtime is Cloud; everything else syncs and works there just like local.
@@ -281,12 +293,13 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
 
   useEffect(() => {
     loadAvailableMcps();
+    loadCustomPlugins();
     loadChannelStatus();
     // Re-fetch when settings (or any other surface) reports a Connect/Disconnect
     // so the welcome screen's setup pills don't show stale state after the user
     // toggled a channel from the connectors panel.
     return onChannelsChanged(() => { loadChannelStatus(); });
-  }, [loadAvailableMcps, loadChannelStatus]);
+  }, [loadAvailableMcps, loadCustomPlugins, loadChannelStatus]);
 
   const sessionId = workspaceContext?.sessionId;
   const draftKey = sessionId || 'pending';
@@ -299,8 +312,8 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
   }, [draftKey]);
 
   useEffect(() => {
-    if (isWorkspacePlusMenuOpen) loadAvailableMcps();
-  }, [isWorkspacePlusMenuOpen, loadAvailableMcps]);
+    if (isWorkspacePlusMenuOpen) { loadAvailableMcps(); loadCustomPlugins(); }
+  }, [isWorkspacePlusMenuOpen, loadAvailableMcps, loadCustomPlugins]);
 
   const modelIcon = isDark ? ModelWhite : ModelBlack;
 
@@ -570,7 +583,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
     ? inputText.slice(1).toLowerCase()
     : null;
 
-  const [slashView, setSlashView] = useState<'root' | 'model' | 'mcp' | 'skills'>('root');
+  const [slashView, setSlashView] = useState<'root' | 'model' | 'mcp' | 'skills' | 'plugins'>('root');
   const [slashActiveId, setSlashActiveId] = useState<string | null>(null);
   const [allSkills, setAllSkills] = useState<SkillInfo[] | null>(null);
   const [skillsLoading, setSkillsLoading] = useState(false);
@@ -599,7 +612,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
 
   // Drill into a sub-view: reset the typed query to a bare "/" so the menu stays
   // open showing the full sub-list (and the user can keep typing to filter it).
-  const openSlashView = useCallback((view: 'model' | 'mcp' | 'skills') => {
+  const openSlashView = useCallback((view: 'model' | 'mcp' | 'skills' | 'plugins') => {
     setInputText('/');
     draftMap.delete(draftKey);
     setSlashView(view);
@@ -717,18 +730,44 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
       return rows;
     }
 
-    // root
+    if (slashView === 'plugins') {
+      // View-only: list the user's custom plugins; selecting one does nothing.
+      const rows: SlashRow[] = [backRow];
+      const list = customPlugins.filter((p) => matches(p.name));
+      if (list.length === 0) {
+        rows.push({ kind: 'item', id: '__none', label: 'No plugins', disabled: true, run: () => {} });
+      } else {
+        const sourceHint: Record<CustomPluginConfig['sourceType'], string> = {
+          npm: 'npm', path: 'local file', code: 'pasted code',
+        };
+        for (const p of list) {
+          rows.push({
+            kind: 'item', id: `plugin-${p.id}`, label: p.name,
+            icon: img(isDark ? PluginWhite : PluginBlack), hint: sourceHint[p.sourceType],
+            run: () => {}, // view-only
+          });
+        }
+      }
+      return rows;
+    }
+
+    // root — MCP and Plugins categories appear only when the user has any of them.
     const root: SlashItemRow[] = [
       { kind: 'item', id: 'model', label: 'Model', icon: img(isDark ? BrainWhite : BrainBlack), hint: selectedModel ? displayModelName(selectedModel.modelName) : 'switch model', keywords: ['provider', 'switch'], run: () => openSlashView('model') },
       // Compaction summarizes existing history — disabled until the chat has a message.
       { kind: 'item', id: 'compact', label: 'Compact', icon: img(isDark ? CompactWhite : CompactBlack), hint: 'summarize context', keywords: ['summarize', 'summary'], disabled: isSessionEmpty, run: () => { runCompact(); closeSlashMenu(); } },
-      { kind: 'item', id: 'mcp', label: 'MCP', icon: img(isDark ? ConnectorWhite : ConnectorBlack), hint: 'connect a tool', keywords: ['connector', 'tools'], run: () => openSlashView('mcp') },
+      ...(menuMcps.length > 0
+        ? [{ kind: 'item', id: 'mcp', label: 'MCP', icon: img(isDark ? ConnectorWhite : ConnectorBlack), hint: 'connect a tool', keywords: ['connector', 'tools'], run: () => openSlashView('mcp') } as SlashItemRow]
+        : []),
       { kind: 'item', id: 'skills', label: 'Skills', icon: img(isDark ? SkillsWhite : SkillsBlack), hint: 'use a skill', keywords: ['skill', 'custom'], run: () => openSlashView('skills') },
+      ...(customPlugins.length > 0
+        ? [{ kind: 'item', id: 'plugins', label: 'Plugins', icon: img(isDark ? PluginWhite : PluginBlack), hint: 'view your plugins', keywords: ['plugin', 'extensions'], run: () => openSlashView('plugins') } as SlashItemRow]
+        : []),
       { kind: 'item', id: 'plan', label: 'Plan mode', icon: img(PlanIcon, true, true), hint: 'plan only, no actions', keywords: ['planning'], run: () => { setWorkspaceMode('plan'); closeSlashMenu(); } },
       { kind: 'item', id: 'build', label: 'Build mode', icon: img(BuildIcon, true), hint: 'act directly', keywords: ['agent'], run: () => { setWorkspaceMode('build'); closeSlashMenu(); } },
     ];
     return root.filter((r) => matches(r.label, r.keywords));
-  }, [slashQuery, slashView, slashModelProviders, selectedModel, menuMcps, selectedMcpIds, allSkills, isSessionEmpty, isDark, runCompact, setWorkspaceMode, openSlashView, slashBack, closeSlashMenu, handleSelectMcp, draftKey]);
+  }, [slashQuery, slashView, slashModelProviders, selectedModel, menuMcps, selectedMcpIds, allSkills, customPlugins, isSessionEmpty, isDark, runCompact, setWorkspaceMode, openSlashView, slashBack, closeSlashMenu, handleSelectMcp, draftKey]);
 
   const slashSelectableIds = useMemo(
     () => slashRows.filter((r): r is SlashItemRow => r.kind === 'item' && !r.disabled).map((r) => r.id),
