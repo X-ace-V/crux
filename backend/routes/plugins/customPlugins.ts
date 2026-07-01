@@ -9,6 +9,7 @@ import {
   getCustomPlugins,
   updateCustomPlugin,
   removeCustomPlugin,
+  PluginInputError,
 } from '../../services/plugins/customPlugins.js';
 import { createLogger } from '../../utils/logger.js';
 import type { CustomPluginSourceType } from '../../types/plugins.js';
@@ -75,10 +76,15 @@ export const addCustomPluginRoute = async (
     const config = await addCustomPlugin(username, { name, sourceType, source, code });
     return { success: true, plugin: config };
   } catch (err) {
-    // Most failures here are esbuild build errors from invalid plugin code, which
-    // the user can fix — surface the message rather than a generic 500.
-    log.error('Add custom plugin error:', err);
-    return reply.code(400).send({ error: (err as Error)?.message || 'Failed to add custom plugin' });
+    const message = (err as Error)?.message || 'Failed to add custom plugin';
+    // A bad path or invalid plugin code is an expected, user-fixable mistake:
+    // log a concise warning and 400. Only unexpected failures get a stack trace.
+    if (err instanceof PluginInputError) {
+      log.warn(`Add custom plugin rejected: ${message}`);
+    } else {
+      log.error('Add custom plugin error:', err);
+    }
+    return reply.code(400).send({ error: message });
   }
 };
 
@@ -122,8 +128,13 @@ export const updateCustomPluginRoute = async (
     }
     return { success: true, plugin: updated };
   } catch (err) {
-    log.error('Update custom plugin error:', err);
-    return reply.code(400).send({ error: (err as Error)?.message || 'Failed to update custom plugin' });
+    const message = (err as Error)?.message || 'Failed to update custom plugin';
+    if (err instanceof PluginInputError) {
+      log.warn(`Update custom plugin rejected: ${message}`);
+    } else {
+      log.error('Update custom plugin error:', err);
+    }
+    return reply.code(400).send({ error: message });
   }
 };
 

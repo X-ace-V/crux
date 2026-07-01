@@ -56,6 +56,16 @@ interface PluginInput {
   code?: string;
 }
 
+// Thrown for expected, user-fixable plugin problems (a bad file path, invalid
+// plugin code). The route logs these as a concise warning and returns 400,
+// instead of dumping a stack trace that reads like a server crash.
+export class PluginInputError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'PluginInputError';
+  }
+}
+
 // Bundle a code/path plugin into a standalone ESM file. Throws a readable error
 // (esbuild's formatted message) when the source is invalid, so the route can 400.
 const bundlePlugin = async (
@@ -80,6 +90,22 @@ const bundlePlugin = async (
     logLevel: 'silent' as const,
   };
 
+  // Validate a file-path plugin up front, with a clear user-facing message. Kept
+  // outside the esbuild try/catch so a bad path is not wrapped in an opaque
+  // "could not build" diagnostic.
+  let entry: string | undefined;
+  if (input.sourceType !== 'code') {
+    entry = (input.source ?? '').trim();
+    if (!entry) {
+      throw new PluginInputError('No file path was provided for the plugin.');
+    }
+    if (!fs.existsSync(entry)) {
+      throw new PluginInputError(
+        `Plugin file not found: ${entry}. Check the path is exactly right, with no trailing dot or space.`,
+      );
+    }
+  }
+
   try {
     if (input.sourceType === 'code') {
       await build({
@@ -92,15 +118,12 @@ const bundlePlugin = async (
         },
       });
     } else {
-      const entry = (input.source ?? '').trim();
-      if (!entry || !fs.existsSync(entry)) {
-        throw new Error(`Plugin file not found: ${entry || '(empty path)'}`);
-      }
-      await build({ ...common, entryPoints: [entry] });
+      await build({ ...common, entryPoints: [entry!] });
     }
   } catch (err) {
-    // esbuild throws with a `.message` containing the formatted diagnostics.
-    throw new Error(`Failed to build plugin: ${(err as Error)?.message || String(err)}`);
+    // esbuild throws with a `.message` containing the formatted diagnostics. This
+    // is an expected, user-fixable problem (for example a syntax error in code).
+    throw new PluginInputError(`Could not build the plugin: ${(err as Error)?.message || String(err)}`);
   }
 
   return outfile;
