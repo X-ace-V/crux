@@ -109,6 +109,27 @@ const MODEL_CONFIGS: Record<string, ModelConfig> = {
     temperature: false,
     limit: { context: 1048576, output: 65536 },
   },
+  // Claude Sonnet 5 (launched Jun 30 2026) — brand-new flagship Sonnet, may not
+  // yet be in the bundled opencode's built-in catalog, so declare it explicitly
+  // (native + OpenRouter) to avoid ProviderModelNotFoundError. 1M context, 128k
+  // output; adaptive-thinking only and rejects sampling params (same request
+  // surface as Opus 4.7/4.8), so temperature is disabled.
+  'claude-sonnet-5': {
+    options: {},
+    tool_call: true,
+    reasoning: true,
+    attachment: true,
+    temperature: false,
+    limit: { context: 1048576, output: 131072 },
+  },
+  'anthropic/claude-sonnet-5': {
+    options: {},
+    tool_call: true,
+    reasoning: true,
+    attachment: true,
+    temperature: false,
+    limit: { context: 1048576, output: 131072 },
+  },
   'anthropic/claude-opus-4.7-fast': {
     options: {},
     tool_call: true,
@@ -214,6 +235,7 @@ export const PROVIDER_MODEL_MAP: Record<string, string[]> = {
   ],
   anthropic: [
     'claude-opus-4-8',
+    'claude-sonnet-5',
     'claude-opus-4-7',
     'claude-opus-4-6', 'claude-sonnet-4-6',
     'claude-opus-4-5', 'claude-sonnet-4-5', 'claude-haiku-4-5',
@@ -256,6 +278,7 @@ export const PROVIDER_MODEL_MAP: Record<string, string[]> = {
     'google/gemini-3.5-flash',
     'google/gemini-3.1-flash-lite', 'google/gemini-3.1-pro-preview', 'google/gemini-3-flash-preview',
     'anthropic/claude-opus-4.8', 'anthropic/claude-opus-4.8-fast',
+    'anthropic/claude-sonnet-5',
     'anthropic/claude-opus-4.7', 'anthropic/claude-opus-4.7-fast',
     'anthropic/claude-sonnet-4.6', 'anthropic/claude-opus-4.6', 'anthropic/claude-opus-4.5',
     'anthropic/claude-haiku-4.5', 'anthropic/claude-sonnet-4.5',
