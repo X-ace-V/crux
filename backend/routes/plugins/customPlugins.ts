@@ -11,6 +11,7 @@ import {
   removeCustomPlugin,
   PluginInputError,
 } from '../../services/plugins/customPlugins.js';
+import { annotatePluginStatuses } from '../../services/plugins/pluginLoadStatus.js';
 import { createLogger } from '../../utils/logger.js';
 import type { CustomPluginSourceType } from '../../types/plugins.js';
 
@@ -94,7 +95,9 @@ export const getCustomPluginsRoute = async (
 ) => {
   const username = (req as any).authUser?.slug;
   if (!username) return reply.code(401).send({ error: 'Authentication required' });
-  return { plugins: getCustomPlugins(username) };
+  // Overlay opencode's real load result (from its log) so npm and runtime load
+  // failures surface too, not just the add-time build check.
+  return { plugins: annotatePluginStatuses(getCustomPlugins(username)) };
 };
 
 export const updateCustomPluginRoute = async (

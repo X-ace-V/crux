@@ -19,6 +19,11 @@ export interface CustomPluginConfig {
   // This is what gets loaded into opencode, so the import of @opencode-ai/plugin
   // resolves no matter where the file lives. npm plugins leave this undefined.
   bundlePath?: string;
+  // Result of load-checking the built bundle at add/update time (code/path only).
+  // 'error' means opencode will not be able to load it; statusMessage is a plain
+  // reason to show the user. Left unset for npm plugins (not built here).
+  status?: 'ok' | 'error';
+  statusMessage?: string;
   isCustom: true;
   addedAt: string;
 }

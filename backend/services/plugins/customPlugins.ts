@@ -129,6 +129,75 @@ const bundlePlugin = async (
   return outfile;
 };
 
+// Load-check a freshly built bundle the way opencode will: importing it must not
+// throw, and every export must be a function (opencode rejects the whole plugin
+// otherwise). Returns a plain-language reason when it will not load, so the user
+// is told up front instead of the failure only landing silently in opencode's log.
+const validateBundle = async (bundlePath: string): Promise<{ ok: boolean; message?: string }> => {
+  try {
+    const url = pathToFileURL(bundlePath).href + `?v=${Date.now()}`;
+    const mod = await import(url);
+    const exportsList = Object.entries(mod as Record<string, unknown>);
+    if (exportsList.length === 0) {
+      return { ok: false, message: 'This plugin has nothing to load. It should export a plugin function.' };
+    }
+    if (exportsList.some(([, value]) => typeof value !== 'function')) {
+      return {
+        ok: false,
+        message: 'This plugin could not be loaded. The file should only export your plugin function, remove any other exports.',
+      };
+    }
+    return { ok: true };
+  } catch (err) {
+    log.warn(`Plugin bundle failed to load: ${(err as Error)?.message || err}`);
+    return { ok: false, message: 'This plugin could not be loaded. There may be an error in the plugin code.' };
+  }
+};
+
+// The bare package name from a user's npm source, dropping any @version suffix.
+// Handles scoped names (@scope/name, @scope/name@1.2.3).
+const npmPackageName = (raw: string): string => {
+  const s = (raw || '').trim();
+  if (!s) return '';
+  if (s.startsWith('@')) {
+    const at = s.indexOf('@', 1);
+    return at === -1 ? s : s.slice(0, at);
+  }
+  const at = s.indexOf('@');
+  return at === -1 ? s : s.slice(0, at);
+};
+
+// Confirm an npm plugin package exists BEFORE saving it, so an obvious mistake (a
+// typo or an unpublished name) is rejected up front with the error shown in the
+// modal, instead of "connecting" and only failing when a session starts. Only a
+// definitive 404 blocks: registry or network trouble is treated as "cannot
+// confirm" and allowed through (the session-load check is the fallback), so being
+// offline never blocks a valid package.
+const validateNpmPackage = async (source: string): Promise<void> => {
+  const name = npmPackageName(source);
+  if (!name) return;
+  const encoded = name.startsWith('@') ? `@${name.slice(1).replace('/', '%2F')}` : name;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5000);
+  try {
+    const res = await fetch(`https://registry.npmjs.org/${encoded}`, {
+      method: 'GET',
+      signal: controller.signal,
+      headers: { accept: 'application/vnd.npm.install-v1+json' },
+    });
+    if (res.status === 404) {
+      throw new PluginInputError(`Package "${name}" was not found on npm. Check the name is correct.`);
+    }
+  } catch (err) {
+    if (err instanceof PluginInputError) throw err;
+    // Cannot reach the registry: do not block a possibly-valid package.
+    log.warn(`npm existence check skipped for "${name}": ${(err as Error)?.message || err}`);
+  } finally {
+    clearTimeout(timer);
+  }
+};
+
 export const getCustomPlugins = (username: string): CustomPluginConfig[] => {
   return Object.values(loadStored(username));
 };
@@ -159,15 +228,22 @@ export const addCustomPlugin = async (username: string, input: PluginInput): Pro
     addedAt: new Date().toISOString(),
   };
 
-  if (input.sourceType !== 'npm') {
+  if (input.sourceType === 'npm') {
+    // Reject a clearly bad package name now, rather than saving it and only
+    // failing at session start.
+    await validateNpmPackage(config.source);
+  } else {
     config.bundlePath = await bundlePlugin(username, id, input);
+    const check = await validateBundle(config.bundlePath);
+    config.status = check.ok ? 'ok' : 'error';
+    if (!check.ok) config.statusMessage = check.message;
   }
 
   const stored = loadStored(username);
   stored[id] = config;
   saveStored(username, stored);
 
-  log.info(`Added custom plugin: ${id} (${input.sourceType})`);
+  log.info(`Added custom plugin: ${id} (${input.sourceType})${config.status === 'error' ? ' [does not load]' : ''}`);
   return config;
 };
 
@@ -192,15 +268,21 @@ export const updateCustomPlugin = async (
     existing.code = nextType === 'code' ? (updates.code ?? existing.code) : undefined;
 
     if (nextType === 'npm') {
-      // Switched to npm: drop any stale bundle.
+      await validateNpmPackage(existing.source);
+      // Switched to npm: drop any stale bundle and its load status.
       removeBundleFile(username, id);
       existing.bundlePath = undefined;
+      existing.status = undefined;
+      existing.statusMessage = undefined;
     } else {
       existing.bundlePath = await bundlePlugin(username, id, {
         sourceType: nextType,
         source: existing.source,
         code: existing.code,
       });
+      const check = await validateBundle(existing.bundlePath);
+      existing.status = check.ok ? 'ok' : 'error';
+      existing.statusMessage = check.ok ? undefined : check.message;
     }
   }
 
