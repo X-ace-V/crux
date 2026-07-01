@@ -2,7 +2,7 @@
 
 import { useState, useRef, useEffect, memo } from "react";
 import { useTheme } from "../../context/ThemeContext";
-import { deleteCustomPluginApi } from "../../api/workspaceApi";
+import { deleteCustomPluginApi, updateCustomPluginApi } from "../../api/workspaceApi";
 import { classifyError, extractErrorMessage } from "../../utils/errors";
 import type { CustomPluginConfig } from "../../types/workspace";
 import McpIdenticon from "../common/McpIdenticon";
@@ -38,7 +38,11 @@ const CustomPluginRow = ({ plugin, onEdit, onRefresh, onDeleted, onError }: Cust
   const isDark = theme === "dark";
   const isMobile = useIsMobile();
   const [isDeleting, setIsDeleting] = useState(false);
+  const [isToggling, setIsToggling] = useState(false);
   const [showDetails, setShowDetails] = useState(false);
+
+  // Undefined means enabled (plugins added before this feature existed).
+  const enabled = plugin.enabled !== false;
 
   // Only offer "See details" when the reason is actually clamped (more than two
   // lines), so a short reason just shows inline.
@@ -57,6 +61,19 @@ const CustomPluginRow = ({ plugin, onEdit, onRefresh, onDeleted, onError }: Cust
     return () => ro.disconnect();
   }, [plugin.statusMessage, plugin.status]);
 
+  const handleToggle = async () => {
+    try {
+      setIsToggling(true);
+      await updateCustomPluginApi(plugin.id, { enabled: !enabled });
+      onRefresh();
+    } catch (err: unknown) {
+      const extracted = extractErrorMessage(err, `Failed to update ${plugin.name}`);
+      onError(classifyError(extracted).message || extracted);
+    } finally {
+      setIsToggling(false);
+    }
+  };
+
   const handleDelete = async () => {
     try {
       setIsDeleting(true);
@@ -74,7 +91,7 @@ const CustomPluginRow = ({ plugin, onEdit, onRefresh, onDeleted, onError }: Cust
   return (
     <>
     <div className={`py-3 ${isMobile ? "flex flex-col gap-3" : "flex items-center justify-between"}`}>
-      <div className="flex items-center gap-4">
+      <div className={`flex items-center gap-4 ${enabled ? "" : "opacity-50"}`}>
         <div
           className="w-10 h-10 rounded-lg overflow-hidden flex items-center justify-center shrink-0"
           style={{
@@ -92,13 +109,18 @@ const CustomPluginRow = ({ plugin, onEdit, onRefresh, onDeleted, onError }: Cust
             <span className="shrink-0 px-1.5 py-0.5 rounded text-[10px] font-medium font-family-satoshi bg-violet-100 text-violet-700 dark:bg-violet-500/15 dark:text-violet-400">
               {SOURCE_LABELS[plugin.sourceType]}
             </span>
-            {plugin.status === "error" && (
+            {!enabled && (
+              <span className="shrink-0 px-1.5 py-0.5 rounded text-[10px] font-medium font-family-satoshi bg-gray-200 text-gray-600 dark:bg-white/10 dark:text-dark-text-secondary">
+                Disabled
+              </span>
+            )}
+            {enabled && plugin.status === "error" && (
               <span className="shrink-0 px-1.5 py-0.5 rounded text-[10px] font-medium font-family-satoshi bg-red-100 text-red-700 dark:bg-red-500/15 dark:text-red-400">
                 Not loading
               </span>
             )}
           </span>
-          {plugin.status === "error" && plugin.statusMessage ? (
+          {enabled && plugin.status === "error" && plugin.statusMessage ? (
             <span className="flex flex-col items-start gap-0.5 min-w-0">
               <span
                 ref={msgRef}
@@ -125,6 +147,25 @@ const CustomPluginRow = ({ plugin, onEdit, onRefresh, onDeleted, onError }: Cust
       </div>
 
       <div className={`flex items-center gap-3 ${isMobile ? "pl-14" : ""}`}>
+        <button
+          onClick={handleToggle}
+          disabled={isToggling}
+          className={`px-4 py-1.5 rounded-lg text-xs font-medium border disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer transition-colors font-family-satoshi ${
+            enabled
+              ? "border-red-500 text-red-500 hover:bg-red-100 dark:hover:bg-red-500/10"
+              : "border-light-sidebar-stroke dark:border-dark-sidebar-stroke text-light-text-primary dark:text-white hover:bg-[#e0e0e0] dark:hover:bg-[#2a2a2a]"
+          }`}
+        >
+          {isToggling ? (
+            <span className={enabled ? "shimmer-red" : "shimmer-invert"}>
+              {enabled ? "Disabling" : "Enabling"}
+            </span>
+          ) : enabled ? (
+            "Disable"
+          ) : (
+            "Enable"
+          )}
+        </button>
         <button
           onClick={() => onEdit(plugin)}
           className="px-4 py-1.5 rounded-lg text-xs font-medium border border-light-sidebar-stroke dark:border-dark-sidebar-stroke text-light-text-primary dark:text-white hover:bg-[#e0e0e0] dark:hover:bg-[#2a2a2a] cursor-pointer transition-colors font-family-satoshi"

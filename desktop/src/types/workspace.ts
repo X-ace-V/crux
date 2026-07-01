@@ -480,6 +480,9 @@ export interface CustomPluginConfig {
   // means it will not load; statusMessage is a plain reason to show the user.
   status?: 'ok' | 'error';
   statusMessage?: string;
+  // Whether the plugin is loaded into opencode. Disabled plugins stay saved but
+  // are skipped at session start. Undefined is treated as enabled.
+  enabled?: boolean;
   isCustom: true;
   addedAt: string;
 }
@@ -496,6 +499,7 @@ export interface UpdateCustomPluginRequest {
   sourceType?: CustomPluginSourceType;
   source?: string;
   code?: string;
+  enabled?: boolean;
 }
 
 export interface MCPAuthUrlResponse {
