@@ -224,6 +224,7 @@ export const addCustomPlugin = async (username: string, input: PluginInput): Pro
     // code stores its source in `code` and leaves this empty.
     source: input.sourceType === 'code' ? '' : (input.source ?? '').trim(),
     code: input.sourceType === 'code' ? input.code : undefined,
+    enabled: true,
     isCustom: true,
     addedAt: new Date().toISOString(),
   };
@@ -250,13 +251,14 @@ export const addCustomPlugin = async (username: string, input: PluginInput): Pro
 export const updateCustomPlugin = async (
   username: string,
   id: string,
-  updates: Partial<PluginInput>,
+  updates: Partial<PluginInput> & { enabled?: boolean },
 ): Promise<CustomPluginConfig | null> => {
   const stored = loadStored(username);
   const existing = stored[id];
   if (!existing) return null;
 
   if (updates.name !== undefined) existing.name = updates.name;
+  if (updates.enabled !== undefined) existing.enabled = updates.enabled;
 
   const nextType = updates.sourceType ?? existing.sourceType;
   const sourceChanged =
@@ -320,6 +322,8 @@ export const buildUserPluginUrls = (username?: string | null): string[] => {
   if (!username) return [];
   const entries: string[] = [];
   for (const plugin of getCustomPlugins(username)) {
+    // Disabled plugins stay saved but are not loaded (undefined = enabled).
+    if (plugin.enabled === false) continue;
     if (plugin.sourceType === 'npm') {
       if (plugin.source) entries.push(plugin.source);
     } else if (plugin.bundlePath && fs.existsSync(plugin.bundlePath)) {

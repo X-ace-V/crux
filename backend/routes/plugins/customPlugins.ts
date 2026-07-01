@@ -31,6 +31,7 @@ interface UpdatePluginBody {
   sourceType?: CustomPluginSourceType;
   source?: string;
   code?: string;
+  enabled?: boolean;
 }
 
 interface PluginParams {
@@ -112,7 +113,7 @@ export const updateCustomPluginRoute = async (
     return reply.code(404).send({ error: `Custom plugin not found: ${id}` });
   }
 
-  const { name, sourceType, source, code } = req.body || {};
+  const { name, sourceType, source, code, enabled } = req.body || {};
   if (sourceType !== undefined && !SOURCE_TYPES.includes(sourceType)) {
     return reply.code(400).send({ error: 'sourceType must be one of: npm, path, code' });
   }
@@ -125,7 +126,7 @@ export const updateCustomPluginRoute = async (
   }
 
   try {
-    const updated = await updateCustomPlugin(username, id, { name, sourceType, source, code });
+    const updated = await updateCustomPlugin(username, id, { name, sourceType, source, code, enabled });
     if (!updated) {
       return reply.code(404).send({ error: `Custom plugin not found: ${id}` });
     }

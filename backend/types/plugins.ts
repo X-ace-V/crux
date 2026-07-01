@@ -24,6 +24,10 @@ export interface CustomPluginConfig {
   // reason to show the user. Left unset for npm plugins (not built here).
   status?: 'ok' | 'error';
   statusMessage?: string;
+  // Whether the plugin is loaded into opencode. Disabled plugins stay saved but
+  // are skipped at session start, so the user can pause one without re-adding it
+  // later. Undefined is treated as enabled (plugins added before this existed).
+  enabled?: boolean;
   isCustom: true;
   addedAt: string;
 }
