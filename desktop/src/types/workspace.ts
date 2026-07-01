@@ -476,6 +476,10 @@ export interface CustomPluginConfig {
   source: string;
   // Original pasted code, returned so the edit form can prefill it (code type only).
   code?: string;
+  // Set for code/path plugins after Crux load-checks the built bundle. 'error'
+  // means it will not load; statusMessage is a plain reason to show the user.
+  status?: 'ok' | 'error';
+  statusMessage?: string;
   isCustom: true;
   addedAt: string;
 }

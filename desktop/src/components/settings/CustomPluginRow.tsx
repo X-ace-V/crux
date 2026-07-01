@@ -1,6 +1,6 @@
 /** Single row for a user-added custom plugin: shows its source, edit, and delete. */
 
-import { useState, memo } from "react";
+import { useState, useRef, useEffect, memo } from "react";
 import { useTheme } from "../../context/ThemeContext";
 import { deleteCustomPluginApi } from "../../api/workspaceApi";
 import { classifyError, extractErrorMessage } from "../../utils/errors";
@@ -8,6 +8,7 @@ import type { CustomPluginConfig } from "../../types/workspace";
 import McpIdenticon from "../common/McpIdenticon";
 import FadeClip from "../common/FadeClip";
 import useIsMobile from "../../hooks/useIsMobile";
+import PluginErrorDetailsModal from "./PluginErrorDetailsModal";
 
 interface CustomPluginRowProps {
   plugin: CustomPluginConfig;
@@ -37,6 +38,24 @@ const CustomPluginRow = ({ plugin, onEdit, onRefresh, onDeleted, onError }: Cust
   const isDark = theme === "dark";
   const isMobile = useIsMobile();
   const [isDeleting, setIsDeleting] = useState(false);
+  const [showDetails, setShowDetails] = useState(false);
+
+  // Only offer "See details" when the reason is actually clamped (more than two
+  // lines), so a short reason just shows inline.
+  const [isClamped, setIsClamped] = useState(false);
+  const msgRef = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const el = msgRef.current;
+    if (!el) {
+      setIsClamped(false);
+      return;
+    }
+    const check = () => setIsClamped(el.scrollHeight > el.clientHeight + 1);
+    check();
+    const ro = new ResizeObserver(check);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [plugin.statusMessage, plugin.status]);
 
   const handleDelete = async () => {
     try {
@@ -53,6 +72,7 @@ const CustomPluginRow = ({ plugin, onEdit, onRefresh, onDeleted, onError }: Cust
   };
 
   return (
+    <>
     <div className={`py-3 ${isMobile ? "flex flex-col gap-3" : "flex items-center justify-between"}`}>
       <div className="flex items-center gap-4">
         <div
@@ -72,10 +92,35 @@ const CustomPluginRow = ({ plugin, onEdit, onRefresh, onDeleted, onError }: Cust
             <span className="shrink-0 px-1.5 py-0.5 rounded text-[10px] font-medium font-family-satoshi bg-violet-100 text-violet-700 dark:bg-violet-500/15 dark:text-violet-400">
               {SOURCE_LABELS[plugin.sourceType]}
             </span>
+            {plugin.status === "error" && (
+              <span className="shrink-0 px-1.5 py-0.5 rounded text-[10px] font-medium font-family-satoshi bg-red-100 text-red-700 dark:bg-red-500/15 dark:text-red-400">
+                Not loading
+              </span>
+            )}
           </span>
-          <span className="text-xs text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi truncate">
-            {describeSource(plugin)}
-          </span>
+          {plugin.status === "error" && plugin.statusMessage ? (
+            <span className="flex flex-col items-start gap-0.5 min-w-0">
+              <span
+                ref={msgRef}
+                className="text-xs text-red-600 dark:text-red-400 font-family-satoshi leading-snug line-clamp-2"
+              >
+                {plugin.statusMessage}
+              </span>
+              {isClamped && (
+                <button
+                  type="button"
+                  onClick={() => setShowDetails(true)}
+                  className="text-xs font-medium text-red-600 dark:text-red-400 underline underline-offset-2 hover:opacity-80 cursor-pointer"
+                >
+                  See details
+                </button>
+              )}
+            </span>
+          ) : (
+            <span className="text-xs text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi truncate">
+              {describeSource(plugin)}
+            </span>
+          )}
         </div>
       </div>
 
@@ -95,6 +140,11 @@ const CustomPluginRow = ({ plugin, onEdit, onRefresh, onDeleted, onError }: Cust
         </button>
       </div>
     </div>
+
+    {showDetails && plugin.statusMessage && (
+      <PluginErrorDetailsModal message={plugin.statusMessage} onClose={() => setShowDetails(false)} />
+    )}
+    </>
   );
 };
 

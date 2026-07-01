@@ -5,10 +5,11 @@
  */
 
 import { useState, useEffect, useCallback, memo } from "react";
-import { addCustomPluginApi } from "../../api/workspaceApi";
+import { addCustomPluginApi, updateCustomPluginApi } from "../../api/workspaceApi";
 import { classifyError, extractErrorMessage } from "../../utils/errors";
 import type { CustomPluginSourceType } from "../../types/workspace";
 import PluginCodeEditor from "./PluginCodeEditor";
+import PluginErrorNotice from "./PluginErrorNotice";
 
 interface AddCustomPluginModalProps {
   isOpen: boolean;
@@ -38,6 +39,10 @@ const AddCustomPluginModal = ({ isOpen, onClose, onAdded }: AddCustomPluginModal
 
   const [isAdding, setIsAdding] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Set once the plugin is created. If it was created but did not load, the modal
+  // stays open; re-saving then updates the same plugin instead of adding a
+  // duplicate (which would fail with an "already exists" error).
+  const [createdId, setCreatedId] = useState<string | null>(null);
 
   useEffect(() => {
     if (isOpen) {
@@ -46,6 +51,7 @@ const AddCustomPluginModal = ({ isOpen, onClose, onAdded }: AddCustomPluginModal
       setSourceText("");
       setCode("");
       setError(null);
+      setCreatedId(null);
     }
   }, [isOpen]);
 
@@ -65,12 +71,24 @@ const AddCustomPluginModal = ({ isOpen, onClose, onAdded }: AddCustomPluginModal
     try {
       setError(null);
       setIsAdding(true);
-      await addCustomPluginApi({
+      const payload = {
         name: name.trim(),
         sourceType,
         source: sourceType === "code" ? undefined : sourceText.trim(),
         code: sourceType === "code" ? code : undefined,
-      });
+      };
+      // First submit adds; a re-submit after a load failure updates the same plugin.
+      const plugin = createdId
+        ? await updateCustomPluginApi(createdId, payload)
+        : await addCustomPluginApi(payload);
+      setCreatedId(plugin.id);
+
+      if (plugin.status === "error") {
+        // Saved, but it will not load. Show the reason and keep the modal open so
+        // the user can fix it; the list behind refreshes on close to show the badge.
+        setError(plugin.statusMessage || "This plugin could not be loaded.");
+        return;
+      }
       onAdded();
       onClose();
     } catch (err: unknown) {
@@ -78,7 +96,7 @@ const AddCustomPluginModal = ({ isOpen, onClose, onAdded }: AddCustomPluginModal
     } finally {
       setIsAdding(false);
     }
-  }, [canAdd, name, sourceType, sourceText, code, onAdded, onClose]);
+  }, [canAdd, name, sourceType, sourceText, code, createdId, onAdded, onClose]);
 
   if (!isOpen) return null;
 
@@ -99,11 +117,7 @@ const AddCustomPluginModal = ({ isOpen, onClose, onAdded }: AddCustomPluginModal
           </p>
         </div>
 
-        {error && (
-          <div className="mb-4 p-3 bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-400 rounded-lg text-sm font-family-satoshi">
-            {error}
-          </div>
-        )}
+        {error && <PluginErrorNotice message={error} />}
 
         <div className="space-y-4">
           <div>

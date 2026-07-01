@@ -8,6 +8,7 @@ import { updateCustomPluginApi } from "../../api/workspaceApi";
 import { classifyError, extractErrorMessage } from "../../utils/errors";
 import type { CustomPluginConfig, CustomPluginSourceType } from "../../types/workspace";
 import PluginCodeEditor from "./PluginCodeEditor";
+import PluginErrorNotice from "./PluginErrorNotice";
 
 interface EditCustomPluginModalProps {
   isOpen: boolean;
@@ -59,12 +60,18 @@ const EditCustomPluginModal = ({ isOpen, plugin, onClose, onUpdated }: EditCusto
     try {
       setError(null);
       setIsSaving(true);
-      await updateCustomPluginApi(plugin.id, {
+      const updated = await updateCustomPluginApi(plugin.id, {
         name: name.trim(),
         sourceType,
         source: sourceType === "code" ? undefined : sourceText.trim(),
         code: sourceType === "code" ? code : undefined,
       });
+      if (updated.status === "error") {
+        // Saved, but it will not load. Show the reason and keep the modal open;
+        // the list refreshes on close to show the badge.
+        setError(updated.statusMessage || "This plugin could not be loaded.");
+        return;
+      }
       onUpdated();
       onClose();
     } catch (err: unknown) {
@@ -93,11 +100,7 @@ const EditCustomPluginModal = ({ isOpen, plugin, onClose, onUpdated }: EditCusto
           </p>
         </div>
 
-        {error && (
-          <div className="mb-4 p-3 bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-400 rounded-lg text-sm font-family-satoshi">
-            {error}
-          </div>
-        )}
+        {error && <PluginErrorNotice message={error} />}
 
         <div className="space-y-4">
           <div>

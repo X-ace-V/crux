@@ -102,7 +102,9 @@ const PluginsSettings = ({ showToast }: PluginsSettingsProps) => {
 
       <AddCustomPluginModal
         isOpen={showAddModal}
-        onClose={() => setShowAddModal(false)}
+        // Reload on close too: a plugin that saved but failed to load stays in the
+        // modal, so refresh here to surface its "Not loading" badge in the list.
+        onClose={() => { setShowAddModal(false); void load(); }}
         onAdded={async () => {
           await load();
           showToast(`Plugin added. ${NEW_SESSION_HINT}`);
@@ -112,7 +114,7 @@ const PluginsSettings = ({ showToast }: PluginsSettingsProps) => {
       <EditCustomPluginModal
         isOpen={!!editingPlugin}
         plugin={editingPlugin}
-        onClose={() => setEditingPlugin(null)}
+        onClose={() => { setEditingPlugin(null); void load(); }}
         onUpdated={async () => {
           await load();
           showToast(`Plugin updated. ${NEW_SESSION_HINT}`);
