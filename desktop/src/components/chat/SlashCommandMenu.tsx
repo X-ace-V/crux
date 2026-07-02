@@ -119,7 +119,10 @@ export function SlashCommandMenu({
               onMouseEnter={() => !disabled && onHover(row.id)}
               className={`flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-xs transition-colors ${disabled ? 'opacity-40 cursor-not-allowed' : `cursor-pointer ${hoverTint}`} ${(active || row.selected) && !disabled ? tint : ''}`}
             >
-              <span className="w-4 h-4 flex items-center justify-center shrink-0">{row.icon}</span>
+              {/* min-w (not fixed w) so a wide leading element — e.g. the
+                  Context view's 10-segment gauge — can expand the slot; normal
+                  16px icons are unaffected (centered within the 1rem minimum). */}
+              <span className="min-w-[1rem] h-4 flex items-center justify-center shrink-0">{row.icon}</span>
               <span className={`font-medium font-family-satoshi ${labelColor}`}>{row.label}</span>
               <span className="ml-auto flex items-center gap-2 pl-2">
                 {row.hint && (

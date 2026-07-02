@@ -38,6 +38,8 @@ import BuildIcon from '../../assets/build.svg';
 import PlanIcon from '../../assets/plan.svg';
 import PluginWhite from '../../assets/plugin-white.svg';
 import PluginBlack from '../../assets/plugin-black.svg';
+import ContextWhite from '../../assets/context-white.svg';
+import ContextBlack from '../../assets/context-black.svg';
 import McpIdenticon from '../common/McpIdenticon';
 import { MCP_ICONS } from '../workspace/WorkspacePlusMenu';
 
@@ -107,6 +109,10 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
   const runtime = workspaceContext?.runtime ?? 'local';
   const setRuntime = workspaceContext?.setRuntime ?? (() => {});
   const isSessionEmpty = (workspaceContext?.messages?.length ?? 0) === 0;
+  // Latest-turn context-window breakdown for THIS session (the store keys usage
+  // by sessionId and only syncs the active session's snapshot, so switching
+  // chats swaps this out — no cross-session bleed). Null until a turn completes.
+  const contextUsage = workspaceContext?.contextUsage ?? null;
   const { cloudOnline } = useCloudStatus();
 
   // Return focus after the assistant finishes so keyboard users can continue typing immediately.
@@ -583,7 +589,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
     ? inputText.slice(1).toLowerCase()
     : null;
 
-  const [slashView, setSlashView] = useState<'root' | 'model' | 'mcp' | 'skills' | 'plugins'>('root');
+  const [slashView, setSlashView] = useState<'root' | 'model' | 'mcp' | 'skills' | 'plugins' | 'context'>('root');
   const [slashActiveId, setSlashActiveId] = useState<string | null>(null);
   const [allSkills, setAllSkills] = useState<SkillInfo[] | null>(null);
   const [skillsLoading, setSkillsLoading] = useState(false);
@@ -612,7 +618,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
 
   // Drill into a sub-view: reset the typed query to a bare "/" so the menu stays
   // open showing the full sub-list (and the user can keep typing to filter it).
-  const openSlashView = useCallback((view: 'model' | 'mcp' | 'skills' | 'plugins') => {
+  const openSlashView = useCallback((view: 'model' | 'mcp' | 'skills' | 'plugins' | 'context') => {
     setInputText('/');
     draftMap.delete(draftKey);
     setSlashView(view);
@@ -751,11 +757,61 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
       return rows;
     }
 
+    if (slashView === 'context') {
+      // View-only breakdown of THIS session's latest-turn token usage — one
+      // consistent shape every turn: input / output / reasoning / cache (straight
+      // from the meter's tokens, always present). Rows are non-selectable.
+      const rows: SlashRow[] = [backRow];
+      if (!contextUsage) {
+        rows.push({ kind: 'item', id: '__none', label: 'Send a message first', disabled: true, run: () => {} });
+        return rows;
+      }
+      // Compact token label: <1k raw, <10k one-decimal k, else integer k.
+      const fmt = (n: number) => (n < 1000 ? String(n) : n < 10000 ? `${(n / 1000).toFixed(1)}k` : `${Math.round(n / 1000)}k`);
+      const t = contextUsage.tokens;
+      const used = contextUsage.used || 0;
+      // 10-segment gauge like ContextMeter: filled count = this category's share
+      // of `used` (× 10, min 1 for any non-zero part). Accent-aware fill / muted
+      // track, mirroring ContextMeter's colors so it follows the theme accent.
+      const fillClass = isDark ? 'bg-accent-dark' : 'bg-accent';
+      const trackClass = isDark ? 'bg-white/15' : 'bg-black/10';
+      const gauge = (value: number) => {
+        const share = used > 0 ? value / used : 0;
+        let filled = Math.round(share * 10);
+        if (value > 0 && filled < 1) filled = 1;
+        if (filled > 10) filled = 10;
+        return (
+          <span className="flex items-center gap-[2px]">
+            {Array.from({ length: 10 }, (_, i) => (
+              <span key={i} className={`h-3 w-[3px] rounded-[1px] ${i < filled ? fillClass : trackClass}`} />
+            ))}
+          </span>
+        );
+      };
+      // Summary header: percent + used / limit at a glance (uppercase muted line).
+      rows.push({
+        kind: 'header', id: 'ctx-hdr',
+        label: `${contextUsage.percent}% · ${fmt(contextUsage.used)} / ${fmt(contextUsage.limit)}`,
+        icon: img(isDark ? ContextWhite : ContextBlack),
+      });
+      const parts: Array<{ id: string; label: string; value: number }> = [
+        { id: 'ctx-input', label: 'Input', value: t.input },
+        { id: 'ctx-output', label: 'Output', value: t.output },
+        { id: 'ctx-reasoning', label: 'Reasoning', value: t.reasoning },
+        { id: 'ctx-cache', label: 'Cache', value: t.cacheRead + t.cacheWrite },
+      ];
+      for (const p of parts.filter((p) => matches(p.label))) {
+        rows.push({ kind: 'item', id: p.id, label: p.label, icon: gauge(p.value), hint: fmt(p.value), run: () => {} });
+      }
+      return rows;
+    }
+
     // root — MCP and Plugins categories appear only when the user has any of them.
     const root: SlashItemRow[] = [
       { kind: 'item', id: 'model', label: 'Model', icon: img(isDark ? BrainWhite : BrainBlack), hint: selectedModel ? displayModelName(selectedModel.modelName) : 'switch model', keywords: ['provider', 'switch'], run: () => openSlashView('model') },
       // Compaction summarizes existing history — disabled until the chat has a message.
       { kind: 'item', id: 'compact', label: 'Compact', icon: img(isDark ? CompactWhite : CompactBlack), hint: 'summarize context', keywords: ['summarize', 'summary'], disabled: isSessionEmpty, run: () => { runCompact(); closeSlashMenu(); } },
+      { kind: 'item', id: 'context', label: 'Context', icon: img(isDark ? ContextWhite : ContextBlack), hint: 'window breakdown', keywords: ['tokens', 'usage', 'window'], run: () => openSlashView('context') },
       ...(menuMcps.length > 0
         ? [{ kind: 'item', id: 'mcp', label: 'MCP', icon: img(isDark ? ConnectorWhite : ConnectorBlack), hint: 'connect a tool', keywords: ['connector', 'tools'], run: () => openSlashView('mcp') } as SlashItemRow]
         : []),
@@ -767,7 +823,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
       { kind: 'item', id: 'build', label: 'Build mode', icon: img(BuildIcon, true), hint: 'act directly', keywords: ['agent'], run: () => { setWorkspaceMode('build'); closeSlashMenu(); } },
     ];
     return root.filter((r) => matches(r.label, r.keywords));
-  }, [slashQuery, slashView, slashModelProviders, selectedModel, menuMcps, selectedMcpIds, allSkills, customPlugins, isSessionEmpty, isDark, runCompact, setWorkspaceMode, openSlashView, slashBack, closeSlashMenu, handleSelectMcp, draftKey]);
+  }, [slashQuery, slashView, slashModelProviders, selectedModel, menuMcps, selectedMcpIds, allSkills, customPlugins, contextUsage, isSessionEmpty, isDark, runCompact, setWorkspaceMode, openSlashView, slashBack, closeSlashMenu, handleSelectMcp, draftKey]);
 
   const slashSelectableIds = useMemo(
     () => slashRows.filter((r): r is SlashItemRow => r.kind === 'item' && !r.disabled).map((r) => r.id),
