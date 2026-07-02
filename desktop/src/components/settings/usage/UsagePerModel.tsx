@@ -11,13 +11,16 @@ import CategoryPillBars from "./CategoryPillBars";
 import { UsagePerModelSkeleton } from "./UsageSkeleton";
 import {
   fetchTotalUsage,
+  fetchProviders,
   type TotalUsageData,
   EMPTY_INPUT_BREAKDOWN,
   EMPTY_COST_BREAKDOWN,
 } from "../../../api/workspaceApi";
-import { MODEL_PROVIDERS } from "../../chat/ModelSelectMenu";
+import type { ProviderStatus } from "../../../types/workspace";
+import ProviderLogo from "../../common/ProviderLogo";
 import { useTheme } from "../../../context/ThemeContext";
 import { formatCost, providerColor } from "./usageColors";
+import { resolveProviderMeta } from "./providerMeta";
 import { useSettingsResource } from "../../../lib/settingsCache";
 
 const UsagePerModel = () => {
@@ -28,6 +31,13 @@ const UsagePerModel = () => {
   const { data: usage, isLoading: loading, error } = useSettingsResource<TotalUsageData>(
     "settings:usage:total",
     fetchTotalUsage,
+    { revalidate: true },
+  );
+  // Live provider list — carries each provider's models.dev brand logo + name,
+  // which the usage record (bare provider id) lacks. Cached across settings.
+  const { data: providers } = useSettingsResource<ProviderStatus[]>(
+    "settings:providers",
+    fetchProviders,
     { revalidate: true },
   );
   const [selectedModel, setSelectedModel] = useState<string | null>(null);
@@ -42,17 +52,17 @@ const UsagePerModel = () => {
     }
     return Array.from(byProvider.entries())
       .map(([pid, tokens]) => {
-        const meta = MODEL_PROVIDERS.find((p) => p.id === pid);
+        const meta = resolveProviderMeta(pid, providers, isDark);
         return {
           id: pid,
-          label: meta?.name || pid,
+          label: meta.name,
           tokens,
           color: providerColor(pid),
-          icon: meta ? (isDark ? meta.darkIcon : meta.lightIcon) : undefined,
+          icon: meta.icon ?? undefined,
         };
       })
       .sort((a, b) => b.tokens - a.tokens);
-  }, [usage, isDark]);
+  }, [usage, providers, isDark]);
 
   if (loading) {
     return <UsagePerModelSkeleton />;
@@ -84,8 +94,7 @@ const UsagePerModel = () => {
   // ── Drill-down view: scoped to a single model ─────────────────────────
   if (selectedModel && usage.byModel[selectedModel]) {
     const m = usage.byModel[selectedModel];
-    const provider = MODEL_PROVIDERS.find((p) => p.id === m.provider);
-    const icon = provider ? (isDark ? provider.darkIcon : provider.lightIcon) : null;
+    const providerMeta = resolveProviderMeta(m.provider, providers, isDark);
     const cacheTokens = (m.cacheReadTokens || 0) + (m.cacheWriteTokens || 0);
 
     return (
@@ -99,7 +108,7 @@ const UsagePerModel = () => {
         </button>
 
         <div className="flex items-center gap-3">
-          {icon && <img src={icon} alt="" className="w-5 h-5 object-contain" />}
+          <ProviderLogo name={providerMeta.name} src={providerMeta.icon ?? undefined} bare size={22} />
           <span className="text-base font-semibold text-light-text-primary dark:text-white font-family-satoshi">
             {selectedModel}
           </span>
@@ -140,6 +149,7 @@ const UsagePerModel = () => {
       <ModelSegmentedPillList
         byModel={usage.byModel}
         grandTotalTokens={grandTotalTokens}
+        providers={providers}
         onModelClick={(model) => setSelectedModel(model)}
       />
     </div>

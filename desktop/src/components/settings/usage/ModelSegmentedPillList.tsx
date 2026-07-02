@@ -9,9 +9,11 @@
 
 import { memo } from "react";
 import type { ModelTotalUsage } from "../../../api/workspaceApi";
-import { MODEL_PROVIDERS } from "../../chat/ModelSelectMenu";
+import type { ProviderStatus } from "../../../types/workspace";
 import FadeClip from '../../common/FadeClip';
+import ProviderLogo from '../../common/ProviderLogo';
 import { useTheme } from "../../../context/ThemeContext";
+import { resolveProviderMeta } from "./providerMeta";
 import {
   CATEGORY_COLORS,
   CATEGORY_LABELS,
@@ -22,6 +24,8 @@ import {
 interface ModelSegmentedPillListProps {
   byModel: Record<string, ModelTotalUsage>;
   grandTotalTokens: number;
+  /** Live provider list, for resolving each model's provider logo. */
+  providers: ProviderStatus[] | undefined;
   onModelClick: (model: string) => void;
 }
 
@@ -121,6 +125,7 @@ const SegmentedPill = ({
 const ModelSegmentedPillList = ({
   byModel,
   grandTotalTokens,
+  providers,
   onModelClick,
 }: ModelSegmentedPillListProps) => {
   const { theme } = useTheme();
@@ -148,12 +153,7 @@ const ModelSegmentedPillList = ({
   return (
     <div className="flex flex-col gap-3">
       {entries.map(({ model, usage }) => {
-        const provider = MODEL_PROVIDERS.find((p) => p.id === usage.provider);
-        const icon = provider
-          ? isDark
-            ? provider.darkIcon
-            : provider.lightIcon
-          : null;
+        const meta = resolveProviderMeta(usage.provider, providers, isDark);
         const segments = buildSegments(usage);
         return (
           <button
@@ -163,9 +163,7 @@ const ModelSegmentedPillList = ({
             className="group flex items-center gap-3 w-full text-left cursor-pointer hover:opacity-90 transition-opacity"
           >
             <div className="flex items-center gap-2 w-44 md:w-56 shrink-0 min-w-0">
-              {icon && (
-                <img src={icon} alt="" className="w-4 h-4 object-contain shrink-0" />
-              )}
+              <ProviderLogo name={meta.name} src={meta.icon ?? undefined} bare size={18} className="shrink-0" />
               <FadeClip
                 className="text-sm font-medium text-light-text-primary dark:text-white font-family-satoshi flex-1 min-w-0"
                 title={model}

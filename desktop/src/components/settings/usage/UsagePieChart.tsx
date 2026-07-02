@@ -6,6 +6,7 @@
 
 import { memo, useMemo, useState } from "react";
 import FadeClip from '../../common/FadeClip';
+import ProviderLogo from '../../common/ProviderLogo';
 import {
   PieChart,
   Pie,
@@ -201,7 +202,7 @@ const ModelLegend = ({ models }: { models: ModelSlice[] }) => (
           style={{ backgroundColor: m.color }}
         />
         {m.icon && (
-          <img src={m.icon} alt="" className="w-4 h-4 object-contain shrink-0" />
+          <ProviderLogo name={m.label} src={m.icon} bare size={16} className="shrink-0" />
         )}
         <FadeClip className="text-sm font-medium text-light-text-primary dark:text-white font-family-satoshi flex-1 min-w-0">
           {m.label}

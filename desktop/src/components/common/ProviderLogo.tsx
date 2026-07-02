@@ -17,13 +17,33 @@ interface ProviderLogoProps {
    *  theme-coloured tile instead of forcing a white chip — otherwise a white
    *  dark-theme glyph would vanish on a white background. */
   adaptiveLogo?: boolean;
+  /** Render just the glyph/identicon with no tile, chip, or shadow — for inline
+   *  lists (e.g. the Usage page rows) that want a bare icon on the page surface. */
+  bare?: boolean;
   /** Extra classes for the badge (e.g. shrink-0). */
   className?: string;
 }
 
-const ProviderLogo = ({ name, src, size = 40, adaptiveLogo = false, className = "" }: ProviderLogoProps) => {
+const ProviderLogo = ({ name, src, size = 40, adaptiveLogo = false, bare = false, className = "" }: ProviderLogoProps) => {
   const [failed, setFailed] = useState(false);
   const showLogo = !!src && !failed;
+
+  // Bare: no tile/chip — just the logo at full size, or the identicon in the
+  // current text colour so it stays legible on either theme.
+  if (bare) {
+    return showLogo ? (
+      <img
+        src={src}
+        alt={name}
+        loading="lazy"
+        onError={() => setFailed(true)}
+        className={`object-contain shrink-0 ${className}`}
+        style={{ width: size, height: size }}
+      />
+    ) : (
+      <McpIdenticon seed={name} size={size} padding={0.1} color="currentColor" className={`shrink-0 ${className}`} />
+    );
+  }
   // Brand logos and the fallback identicon always sit on a white chip (in both
   // themes) so they stay legible; only theme-adaptive bundled glyphs (a dark/light
   // pair) need a theme-coloured tile, or the white dark-glyph would vanish.
