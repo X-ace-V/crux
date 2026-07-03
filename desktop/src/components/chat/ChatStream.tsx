@@ -139,16 +139,19 @@ const ChatStream = ({ messages, isLoading = false, scrollContainerRef, sessionId
     const result: Turn[] = [];
     let current: Turn | null = null;
     messages.forEach((msg, idx) => {
-      const messageKey = msg.messageId || `${msg.role}-${idx}`;
+      // Suffix the absolute index so the turn key is unique even if two user
+      // messages somehow carry the same messageId. idx is stable (chat is
+      // append-only), so the turn's ref/pin identity survives streaming.
+      const turnKey = `${msg.messageId || msg.role}-${idx}`;
       if (msg.role === 'user') {
         if (current) result.push(current);
-        current = { key: messageKey, startIndex: idx, messages: [msg] };
+        current = { key: turnKey, startIndex: idx, messages: [msg] };
       } else if (current) {
         current.messages.push(msg);
       } else {
         // Stray agent message at the very start — start a turn for it so we
         // don't drop the message.
-        current = { key: messageKey, startIndex: idx, messages: [msg] };
+        current = { key: turnKey, startIndex: idx, messages: [msg] };
       }
     });
     if (current) result.push(current);
@@ -263,9 +266,16 @@ const ChatStream = ({ messages, isLoading = false, scrollContainerRef, sessionId
                 >
                   {turn.messages.map((msg, i) => {
                     const idx = turn.startIndex + i;
-                    const messageKey = msg.messageId || `${msg.role}-${idx}`;
+                    // messageId is NOT unique among a turn's messages: parallel
+                    // subagents and resumed/handed-off streams can spawn multiple
+                    // agent bubbles that share one backend messageId. Suffix the
+                    // absolute index so React keys are always unique (idx is stable
+                    // per message — append-only — so the streaming bubble never
+                    // remounts). Keep the raw id on the data attribute so
+                    // ChatPage's scroll-anchor lookup still resolves it.
+                    const messageId = msg.messageId || `${msg.role}-${idx}`;
                     return (
-                      <div key={messageKey} data-chat-message-key={messageKey}>
+                      <div key={`${messageId}-${idx}`} data-chat-message-key={messageId}>
                         <MessageBubble message={msg} />
                       </div>
                     );
