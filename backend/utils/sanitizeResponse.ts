@@ -19,8 +19,38 @@ export const sanitizeSession = (session: ChatSession) => {
   };
 };
 
+// Explicit allowlist of the fields the client actually needs. Prevents any
+// sensitive column later added to the User model from auto-leaking through
+// /api/auth/me and the sign-in/sign-up responses. Covers both shapes passed
+// here: the full better-auth User row and the middleware `authUser` (which in
+// DB-degraded mode carries only { id, slug, paid }). Undefined fields are
+// dropped by JSON serialization, so listing the union is safe.
 export const sanitizeUser = (user: any) => {
-  return user;
+  if (!user || typeof user !== 'object') return user;
+  const {
+    id,
+    email,
+    emailVerified,
+    name,
+    slug,
+    image,
+    createdAt,
+    updatedAt,
+    paidAt,
+    paid,
+  } = user;
+  return {
+    id,
+    email,
+    emailVerified,
+    name,
+    slug,
+    image,
+    createdAt,
+    updatedAt,
+    paidAt,
+    paid,
+  };
 };
 
 // Strips token, ipAddress, userAgent — privacy-sensitive fields

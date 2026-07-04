@@ -331,7 +331,12 @@ export const endSessionRoute = async (
     }
 
     const userId = (req as any).authUser?.id;
-    if (sessionState.userId && userId && sessionState.userId !== userId) {
+    // Ownership guard: an authenticated caller may only end a session they own.
+    // A session with no recorded owner is treated as NOT owned by the caller
+    // (deny), closing the hole where any authed user could end an unset-owner
+    // session. The genuine unauthenticated boot/beacon case (no caller id) still
+    // falls through so tab-close cleanup keeps working.
+    if (userId && sessionState.userId !== userId) {
       return reply.code(403).send({ error: 'Access denied' });
     }
 

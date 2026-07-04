@@ -653,8 +653,14 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
       // env var which is frozen at spawn time. After boot-server adoption, the live
       // `sessionId` no longer matches the env, so writing to `${sessionId}.txt` would
       // land at a path the child never looks at, silently falling back to 'gemini'.
+      // The child reads this from os.tmpdir() keyed on CRUX_SESSION_ID
+      // (== spawnSessionId), so the path scheme is fixed. Restrict perms to
+      // 0o600 so other local users on a shared host can't read the preference
+      // out of a world-readable /tmp; chmod tightens any file left world-
+      // readable by an earlier write.
       const imageModelPath = path.join(os.tmpdir(), `crux-imagemodel-${activeState.spawnSessionId}.txt`);
-      fs.writeFileSync(imageModelPath, imageModel, 'utf-8');
+      fs.writeFileSync(imageModelPath, imageModel, { encoding: 'utf-8', mode: 0o600 });
+      fs.chmodSync(imageModelPath, 0o600);
     }
 
     if (modelChanged && activeState.client && activeState.opencodeSession) {
