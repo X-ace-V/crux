@@ -164,7 +164,9 @@ export const handleRemoteChatReplyOnDesktop = async (data: {
     const text = data.text ?? '';
     // Persist the final text to the local stub — this is the offline fallback
     // copy (when the cloud is reachable, reload pulls the full history from it).
-    await updateAssistantMessage(sessionId, assistantMessageId, text).catch(() => {});
+    await updateAssistantMessage(sessionId, assistantMessageId, text).catch((err) => {
+      log.warn(`failed to persist assistant message for request ${data.requestId}`, err);
+    });
     // Title generated on the cloud device — mirror it into the local session
     // row so the sidebar/tab pick it up like a local chat. Replies carry the
     // title on every turn; only persist/announce an actual change. When live,

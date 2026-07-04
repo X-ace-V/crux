@@ -23,9 +23,10 @@ import { createLogger } from '../utils/logger.js';
 
 const log = createLogger('LIVE-ASSIST-WS');
 
-// Upper bound on queued outbound messages — if the socket is backed up,
-// we'd rather drop transcripts than blow main-process memory.
-const MAX_OUTBOUND_QUEUE = 200;
+// Upper bound on the socket's unflushed send buffer — if the client isn't
+// draining and bytes pile up, we'd rather drop transcripts than blow
+// main-process memory. bufferedAmount is the real backpressure signal.
+const MAX_OUTBOUND_BUFFER_BYTES = 1_000_000;
 // Sanity cap on renderer-supplied full-res / composite frames (~9MB of
 // base64) so a buggy client can't balloon memory.
 const MAX_CLIENT_FRAME_CHARS = 12_000_000;
@@ -34,6 +35,7 @@ type WSClient = {
   send: (data: string) => void;
   close: (code?: number, reason?: string) => void;
   readyState: number;
+  bufferedAmount: number;
   on: (event: string, handler: (...args: any[]) => void) => void;
   OPEN: number;
 };
@@ -55,20 +57,16 @@ export const registerLiveAssistRoute = (fastify: FastifyInstance): void => {
     const userId = (req as any).authUser?.slug || 'unknown';
     log.info(`WS open (user=${userId})`);
 
-    let outboundQueue = 0;
     const send = (msg: LiveAssistOutbound) => {
       if (socket.readyState !== socket.OPEN) return;
-      if (outboundQueue > MAX_OUTBOUND_QUEUE) {
-        log.warn('Outbound queue backed up, dropping message');
+      if (socket.bufferedAmount > MAX_OUTBOUND_BUFFER_BYTES) {
+        log.warn('Outbound socket buffer backed up, dropping message');
         return;
       }
-      outboundQueue++;
       try {
         socket.send(JSON.stringify(msg));
       } catch (err) {
         log.warn('send failed', err);
-      } finally {
-        outboundQueue--;
       }
     };
 

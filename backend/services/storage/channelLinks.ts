@@ -68,12 +68,17 @@ export const completeTelegramLink = async (
     const pending = await prisma.channelLink.findUnique({
       where: { channelType_channelUserId: { channelType: 'telegram', channelUserId: `${PENDING_PREFIX}${token}` } },
     });
-    if (!pending) return undefined;
+    if (!pending || pending.status !== 'pending') return undefined;
 
-    await prisma.channelLink.update({
-      where: { id: pending.id },
-      data: { status: 'linked', displayName, lastMessageAt: new Date() },
-    });
+    // Mirror completeDiscordLink: reject stale tokens and consume the pending
+    // row on completion so a deep-link token can't re-bind indefinitely.
+    const age = Date.now() - new Date(pending.createdAt).getTime();
+    if (age > 10 * 60 * 1000) {
+      await prisma.channelLink.delete({ where: { id: pending.id } });
+      return undefined;
+    }
+
+    await prisma.channelLink.delete({ where: { id: pending.id } });
 
     const row = await prisma.channelLink.upsert({
       where: { channelType_channelUserId: { channelType: 'telegram', channelUserId: telegramUserId } },
@@ -204,12 +209,17 @@ export const completeTelegramAuthToken = async (
     const pending = await prisma.channelLink.findUnique({
       where: { channelType_channelUserId: { channelType: 'telegram', channelUserId: `${PENDING_PREFIX}${linkToken}` } },
     });
-    if (!pending) return undefined;
+    if (!pending || pending.status !== 'pending_auth') return undefined;
 
-    await prisma.channelLink.update({
-      where: { id: pending.id },
-      data: { status: 'linked', lastMessageAt: new Date() },
-    });
+    // Same status + TTL guard as completeDiscordLink, so the auth token can't
+    // re-bind indefinitely even if the caller doesn't pre-check.
+    const age = Date.now() - new Date(pending.createdAt).getTime();
+    if (age > 10 * 60 * 1000) {
+      await prisma.channelLink.delete({ where: { id: pending.id } });
+      return undefined;
+    }
+
+    await prisma.channelLink.delete({ where: { id: pending.id } });
 
     const row = await prisma.channelLink.upsert({
       where: { channelType_channelUserId: { channelType: 'telegram', channelUserId: telegramUserId } },
