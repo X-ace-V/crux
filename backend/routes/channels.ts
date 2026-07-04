@@ -3,8 +3,11 @@
 
 import crypto from 'crypto';
 import nodemailer from 'nodemailer';
+import dns from 'dns/promises';
 import { ImapFlow } from 'imapflow';
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
+import net from 'net';
+import { isPrivateIp } from '../lib/ssrfGuard.js';
 import { getAdapter, getOwnedAdapter, registerAdapter, removeAdapter, SHARED_OWNER } from '../channels/channelRouter.js';
 import {
   getUsersForCruxUser,
@@ -340,13 +343,16 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
     '/api/channels/telegram/link/status',
     { preHandler: requireAuth, config: { rateLimit: rl('read') } },
     async (req, reply) => {
+      const user = (req as any).authUser;
       const { token } = req.query;
       if (!token) {
         return reply.code(400).send({ error: 'token query parameter is required' });
       }
 
       const link = await getTelegramLinkByToken(token);
-      if (!link) {
+      // Scope to the caller — a link created by another user must not leak its
+      // status/display name to whoever guesses or replays the token.
+      if (!link || link.userId !== user.id) {
         return { status: 'expired' };
       }
 
@@ -681,6 +687,18 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
     return { success: result };
   });
 
+  // Reject a caller-supplied mail host that resolves to any internal address —
+  // the IMAP/SMTP sockets below would otherwise let a client port-scan the
+  // internal network. Mirrors the SSRF guard's private-range check (lib/ssrfGuard).
+  const assertPublicMailHost = async (host: string): Promise<void> => {
+    const addresses = net.isIP(host)
+      ? [host]
+      : (await dns.lookup(host, { all: true })).map((entry) => entry.address);
+    if (addresses.length === 0 || addresses.some(isPrivateIp)) {
+      throw new Error('host not allowed');
+    }
+  };
+
   // ── Email Connect (BYOK mailbox) ──
   // The user provisions a dedicated mailbox for their agent and supplies its
   // IMAP+SMTP credentials. We validate both, store them encrypted, then email a
@@ -709,6 +727,15 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
       return reply.code(400).send({ error: 'imapHost, smtpHost and password are required.' });
     }
 
+    // Block hosts that resolve to internal addresses before opening any socket,
+    // so a client can't use these connections to probe the internal network.
+    try {
+      await assertPublicMailHost(imapHost);
+      await assertPublicMailHost(smtpHost);
+    } catch {
+      return reply.code(400).send({ error: 'imapHost and smtpHost must be public mail servers.' });
+    }
+
     // 1) Validate IMAP login before storing anything.
     const imap = new ImapFlow({
       host: imapHost, port: imapPort, secure: imapPort === 993,
@@ -718,7 +745,8 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
       await imap.connect();
       await imap.logout();
     } catch (err) {
-      return reply.code(400).send({ error: `IMAP login failed: ${errMsg(err)}` });
+      log.warn(`Email connect: IMAP login failed for owner=${user.id}: ${errMsg(err)}`);
+      return reply.code(400).send({ error: 'IMAP login failed. Check the host, port and credentials.' });
     }
 
     // 2) Store the account (unverified) with a fresh confirmation code.
@@ -746,7 +774,8 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
       });
     } catch (err) {
       await deleteEmailAccount(user.id).catch(() => {});
-      return reply.code(400).send({ error: `SMTP send failed: ${errMsg(err)}` });
+      log.warn(`Email connect: SMTP send failed for owner=${user.id}: ${errMsg(err)}`);
+      return reply.code(400).send({ error: 'SMTP send failed. Check the host, port and credentials.' });
     }
 
     log.info(`Email connect: verification code sent for owner=${user.id}`);

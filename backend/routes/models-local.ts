@@ -12,9 +12,21 @@ import {
   deleteLocalEndpoint,
 } from '../services/storage/localEndpoints.js';
 import { stopUserSessions } from '../services/session/sessionManager.js';
+import { isLocalRuntime } from '../config/runtime.js';
 import { createLogger } from '../utils/logger.js';
 
 const log = createLogger('MODELS_LOCAL');
+
+// Probing/scanning reaches loopback + LAN hosts, which is the intended feature
+// on desktop but an SSRF/port-scan primitive against internal hosts when hosted.
+// Gate the probe-driven endpoints to the local runtime.
+const requireLocalRuntime = (reply: FastifyReply): boolean => {
+  if (!isLocalRuntime()) {
+    reply.code(403).send({ error: 'Local model scanning is only available in the desktop app.' });
+    return false;
+  }
+  return true;
+};
 
 // Opencode servers freeze their provider config at spawn, so any running
 // session (including the pre-warmed boot session) predates an endpoint change
@@ -42,6 +54,7 @@ const requireUsername = (req: FastifyRequest, reply: FastifyReply): string | nul
 export const scanLocalModelsRoute = async (req: FastifyRequest, reply: FastifyReply) => {
   const username = requireUsername(req, reply);
   if (!username) return;
+  if (!requireLocalRuntime(reply)) return;
 
   const found = await scanLocalEndpoints();
   const endpoints = found.map((endpoint) => addLocalEndpoint(username, endpoint));
@@ -61,6 +74,7 @@ export const validateLocalEndpointRoute = async (
   reply: FastifyReply,
 ) => {
   if (!requireUsername(req, reply)) return;
+  if (!requireLocalRuntime(reply)) return;
 
   const { url } = req.body;
   if (!url || typeof url !== 'string' || !url.trim()) {
@@ -97,6 +111,7 @@ export const addLocalEndpointRoute = async (
 ) => {
   const username = requireUsername(req, reply);
   if (!username) return;
+  if (!requireLocalRuntime(reply)) return;
 
   const { url, name } = req.body;
   if (!url || typeof url !== 'string' || !url.trim()) {

@@ -348,10 +348,23 @@ const offlineRoute = (req: FastifyRequest, reply: FastifyReply): void => {
 };
 
 // ── Catalog push ──
+// Cap the raw catalog body before storing. setDeviceCatalog sanitizes fields,
+// but an unbounded/malformed body would still be accepted and buffered — reject
+// non-object shapes and anything larger than a device catalog should ever be.
+const MAX_CATALOG_BODY_BYTES = 64 * 1024;
 const catalogRoute = (req: FastifyRequest, reply: FastifyReply): void => {
   const claims = authenticate(req, reply);
   if (!claims) return;
-  setDeviceCatalog(claims.userId, deviceOf(claims), req.body);
+  const body = req.body;
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    reply.code(400).send({ error: 'catalog body must be a JSON object' });
+    return;
+  }
+  if (Buffer.byteLength(JSON.stringify(body)) > MAX_CATALOG_BODY_BYTES) {
+    reply.code(413).send({ error: 'catalog body too large' });
+    return;
+  }
+  setDeviceCatalog(claims.userId, deviceOf(claims), body);
   reply.send({ ok: true });
 };
 
@@ -364,6 +377,9 @@ const debugRoute = (req: FastifyRequest, reply: FastifyReply): void => {
   if (!claims) return;
   const registry = getSubscriberRegistry();
   const mine = registry.subscribers.find((s) => s.cruxUserId === claims.userId);
+  // Never expose other users' registry rows — filter both arrays to the caller's
+  // own cruxUserId. Queue keys are `${cruxUserId}:${kind}`.
+  const myQueues = registry.queues.filter((q) => q.key.slice(0, q.key.lastIndexOf(':')) === claims.userId);
   reply.send({
     userId: claims.userId,
     slug: claims.slug,
@@ -375,8 +391,8 @@ const debugRoute = (req: FastifyRequest, reply: FastifyReply): void => {
     // secret and to flag mismatches. null until the cloud pushes a catalog.
     cloudSyncKeyId: getDeviceCatalog(claims.userId, 'cloud')?.syncKeyId ?? null,
     totalSubscribers: registry.subscribers.length,
-    subscribers: registry.subscribers,
-    queues: registry.queues,
+    subscribers: mine ? [mine] : [],
+    queues: myQueues,
   });
 };
 

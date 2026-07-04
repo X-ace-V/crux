@@ -28,6 +28,7 @@ import { revokeUpstreamAuth } from '../../services/mcp/revokeUpstream.js';
 import { applyMcpSchemaProxy } from '../../services/mcp/mcpSchemaProxy.js';
 import { isBridgeAlive, waitForBridge } from '../../services/mcp/chromeBridge.js';
 import { releaseBrowserControl } from '../../services/mcp/browserControlLock.js';
+import { assertPublicHttpUrl } from '../../lib/ssrfGuard.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -45,6 +46,13 @@ export const connectMCPRoute = async (
 
   const config = getMCPAuthConfig(id);
   if (!config) {
+    return reply.code(404).send({ error: `Unknown MCP: ${id}` });
+  }
+
+  // Custom connectors are per-user — a custom MCP def can linger in the shared
+  // runtime map after its owner registered it, so only its owner may connect
+  // it. Built-ins have no per-user owner and are exempt. Mirrors update/delete.
+  if ((config as any).isCustom && !isCustomMCP(username, id)) {
     return reply.code(404).send({ error: `Unknown MCP: ${id}` });
   }
 
@@ -270,11 +278,14 @@ export const connectMCPRoute = async (
         const probeUrl = authData?.credentials?.mcpUrl as string | undefined;
         if (probeUrl) {
           try {
+            // SSRF guard: reject non-public targets before the request, and don't
+            // follow redirects (an allowed host could 3xx into internal space).
+            await assertPublicHttpUrl(probeUrl);
             const probe = await axios.get(probeUrl, {
               timeout: MCP_URL_PROBE_TIMEOUT_MS,
               headers: { Accept: 'text/event-stream, application/json' },
               validateStatus: () => true,
-              maxRedirects: 5,
+              maxRedirects: 0,
             });
             const contentType = (probe.headers['content-type'] as string) || '';
             log.debug(`URL probe for ${id}: status=${probe.status}, content-type=${contentType}`);
