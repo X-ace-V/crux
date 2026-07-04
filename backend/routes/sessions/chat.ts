@@ -319,6 +319,10 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
   }
 
   const chatSlug = (req as any).authUser?.slug;
+  // The authed user's cruxUserId — stamped onto early-return error/idle events
+  // and the pending cloud-chat record so the events.ts per-user filter can
+  // attribute them to their owner even before a session exists in the live map.
+  const chatOwnerId = (req as any).authUser?.id as string | undefined;
   // opencode Zen/Go (first-party gateway) are always allowed past the key gate
   // (see KEYLESS_PROVIDERS): free cost-0 models work with no key, and paid models
   // return a clear "add a payment method" error at request time rather than here.
@@ -369,8 +373,9 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
         sendSSE('error', {
           sessionId,
           message: `${localEndpoint.name} runs only on this computer. Pick a cloud model (Gemini, OpenAI, …) to chat on Crux Cloud.`,
+          ...(chatOwnerId && { ownerCruxUserId: chatOwnerId }),
         });
-        sendSSE('session_idle', { idle: true, sessionId });
+        sendSSE('session_idle', { idle: true, sessionId, ...(chatOwnerId && { ownerCruxUserId: chatOwnerId }) });
         return reply.send({ status: 'local_model_on_cloud' });
       }
       if (!existingForRuntime) {
@@ -390,7 +395,7 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
         { id: assistantMessageId, role: 'assistant', finalText: '', parts: [] },
       ]);
       const requestId = `rc-${Date.now()}-${userMessageId}`;
-      registerPendingCloudChat(requestId, { sessionId, assistantMessageId, username: chatSlug || '' });
+      registerPendingCloudChat(requestId, { sessionId, assistantMessageId, username: chatSlug || '', ownerCruxUserId: chatOwnerId || '' });
       const { delivered, reason } = await relayChatToCloud({ requestId, sessionId, message, model, provider, images });
       if (!delivered) {
         cancelPendingCloudChat(requestId);
@@ -399,8 +404,9 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
           message: reason === 'cloud-offline'
             ? 'Your Crux Cloud is offline. Start your cloud device and try again.'
             : 'Could not reach your Crux Cloud.',
+          ...(chatOwnerId && { ownerCruxUserId: chatOwnerId }),
         });
-        sendSSE('session_idle', { idle: true, sessionId });
+        sendSSE('session_idle', { idle: true, sessionId, ...(chatOwnerId && { ownerCruxUserId: chatOwnerId }) });
         return reply.send({ status: 'cloud_unreachable', reason });
       }
       return reply.send({ status: 'relayed', runtime: 'cloud' });
@@ -418,8 +424,9 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
       sendSSE('error', {
         sessionId,
         message: `Can't reach ${localEndpoint.name} at ${localEndpoint.baseUrl}. Make sure it's running, then try again.`,
+        ...(chatOwnerId && { ownerCruxUserId: chatOwnerId }),
       });
-      sendSSE('session_idle', { idle: true, sessionId });
+      sendSSE('session_idle', { idle: true, sessionId, ...(chatOwnerId && { ownerCruxUserId: chatOwnerId }) });
       return reply.send({ status: 'local_unreachable' });
     }
   }

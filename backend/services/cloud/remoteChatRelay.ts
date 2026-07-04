@@ -23,7 +23,12 @@ const loopbackUrl = (p: string): string => `http://127.0.0.1:${process.env.CRUX_
 
 // ── Desktop side ───────────────────────────────────────────────────────────
 
-interface PendingDesktopChat { sessionId: string; assistantMessageId: string; username: string; }
+// ownerCruxUserId: the authed user's cruxUserId (authUser.id), stamped onto
+// every re-emitted SSE event so the events.ts per-user filter can attribute a
+// cloud turn to its owner — the desktop has no live globalState.sessions entry
+// for a cloud session, so without this stamp the filter would drop the owner's
+// own replies.
+interface PendingDesktopChat { sessionId: string; assistantMessageId: string; username: string; ownerCruxUserId: string; }
 const pendingDesktop = new Map<string, PendingDesktopChat>();
 
 // Desktop: requestIds that have delivered ≥1 live event from the cloud. When a
@@ -50,11 +55,13 @@ const failPendingChat = (requestId: string): void => {
   pendingDesktop.delete(requestId);
   liveStreamedRequests.delete(requestId);
   log.warn(`remote chat ${requestId} idle-timed-out — assuming the cloud disconnected`);
+  const ownerCruxUserId = pending.ownerCruxUserId;
   sendSSE('error', {
     sessionId: pending.sessionId,
     message: 'Crux Cloud disconnected. The response did not complete. Start your cloud device and try again.',
+    ...(ownerCruxUserId && { ownerCruxUserId }),
   });
-  sendSSE('session_idle', { idle: true, sessionId: pending.sessionId });
+  sendSSE('session_idle', { idle: true, sessionId: pending.sessionId, ...(ownerCruxUserId && { ownerCruxUserId }) });
 };
 
 /** (Re)arm the idle timeout for an in-flight turn — only while it's still pending. */
@@ -98,7 +105,11 @@ export const handleRemoteChatEventOnDesktop = (data: {
     liveStreamedRequests.add(data.requestId);
     armPendingTimeout(data.requestId); // heartbeat: the turn is still alive
   }
-  sendSSE(data.eventType, (data.data ?? {}) as unknown);
+  // Stamp the owner so the events.ts per-user filter delivers this to the owner
+  // even though the cloud session isn't in the desktop's live session map.
+  const ownerCruxUserId = pendingDesktop.get(data.requestId)?.ownerCruxUserId;
+  const payload = (data.data ?? {}) as Record<string, unknown>;
+  sendSSE(data.eventType, ownerCruxUserId ? { ...payload, ownerCruxUserId } : payload);
 };
 
 /** Desktop → hosted: forward the prompt to the user's cloud device. */
@@ -153,12 +164,17 @@ export const handleRemoteChatReplyOnDesktop = async (data: {
     log.warn(`remote_chat_reply for unknown request ${data.requestId} - dropping`);
     return;
   }
+  const ownerCruxUserId = pending?.ownerCruxUserId;
+  // Stamp the owner onto every re-emitted event (cloud sessions aren't in the
+  // desktop's live session map, so the events.ts filter attributes by this).
+  const owned = <T extends Record<string, unknown>>(payload: T): T =>
+    (ownerCruxUserId ? { ...payload, ownerCruxUserId } : payload);
   const assistantMessageId = pending?.assistantMessageId ?? `assistant-${data.requestId}`;
 
   await runWithPinnedUserDb(username, async () => {
     if (data.status === 'error') {
-      sendSSE('error', { sessionId, message: data.error || 'Cloud agent failed to reply' });
-      sendSSE('session_idle', { idle: true, sessionId });
+      sendSSE('error', owned({ sessionId, message: data.error || 'Cloud agent failed to reply' }));
+      sendSSE('session_idle', owned({ idle: true, sessionId }));
       return;
     }
     const text = data.text ?? '';
@@ -175,21 +191,21 @@ export const handleRemoteChatReplyOnDesktop = async (data: {
       const localSession = await getSession(sessionId).catch(() => null);
       if (localSession && localSession.title !== data.title) {
         await updateSession(sessionId, { title: data.title }).catch(() => {});
-        if (!live) sendSSE('session_updated', { sessionId, title: data.title });
+        if (!live) sendSSE('session_updated', owned({ sessionId, title: data.title }));
       }
     }
 
     if (live) {
       // Live events already streamed the text, tool cards and message_complete.
       // Only the closing session_idle is missing — emit it to stop the spinner.
-      sendSSE('session_idle', { idle: true, sessionId });
+      sendSSE('session_idle', owned({ idle: true, sessionId }));
       return;
     }
 
     // Fallback: no live events arrived (bridge slow/unavailable). Synthesize the
     // whole turn from the final text, exactly as the original text-only relay.
     const partId = `${assistantMessageId}-text`;
-    sendSSE('agent_stream', {
+    sendSSE('agent_stream', owned({
       id: partId,
       messageId: assistantMessageId,
       sessionId,
@@ -199,16 +215,16 @@ export const handleRemoteChatReplyOnDesktop = async (data: {
       contentType: 'text',
       streamStatus: 'start',
       thinkingComplete: true,
-    });
-    sendSSE('message_complete', {
+    }));
+    sendSSE('message_complete', owned({
       id: assistantMessageId,
       sessionId,
       role: 'assistant',
       contentType: 'system',
       streamStatus: 'complete',
       agent: 'build',
-    });
-    sendSSE('session_idle', { idle: true, sessionId });
+    }));
+    sendSSE('session_idle', owned({ idle: true, sessionId }));
   }).catch((err) => log.error(`handleRemoteChatReplyOnDesktop: ${errMsg(err)}`));
 };
 

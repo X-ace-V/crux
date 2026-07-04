@@ -82,19 +82,26 @@ export const eventsRoute = (req: FastifyRequest, reply: FastifyReply): void => {
     try { data = JSON.parse(match[1]); } catch { return true; }
     if (!data || typeof data !== 'object') return true;
     const sid = data.sessionId;
+    // Explicit owner stamp — put on events whose session is NOT in the live
+    // map: cloud-relay re-emits and early-return errors (they carry the owning
+    // user's cruxUserId, the same value we compare as clientId).
+    const ownerId = data.ownerCruxUserId;
     if (typeof sid === 'string') {
       const owner = globalState.sessions.get(sid);
-      // Unknown session (torn down, or its events still in the shared 2-min
-      // replay buffer after stopSession removed it): we can no longer attribute
-      // it to a user, so DROP rather than deliver — broadcasting another
-      // tenant's buffered chat content on reconnect is the leak we're closing.
-      if (!owner) return false;
-      return owner.username === clientSlug || owner.userId === clientId;
+      if (owner) return owner.username === clientSlug || owner.userId === clientId;
+      // Session not in the live map. This is EITHER (a) a cloud session or an
+      // early-return error whose owner we can still identify via the explicit
+      // stamp, OR (b) a torn-down local session whose events linger in the
+      // shared 2-min replay buffer. For (a) attribute by the stamp; for (b),
+      // which carries no stamp, we cannot attribute it to a user, so DROP —
+      // broadcasting another tenant's buffered chat on reconnect is the leak
+      // we're closing. Never fall through to the everyone path with a sessionId.
+      if (typeof ownerId === 'string') return ownerId === clientId;
+      return false;
     }
-    // Per-user channel/status events carry an explicit owner id.
-    const ownerId = data.ownerCruxUserId;
+    // Sessionless but per-user (channel/status events, stamped errors) → owner only.
     if (typeof ownerId === 'string') return ownerId === clientId;
-    // Global/system events (backend connected, logs) → everyone.
+    // Truly global/system events (backend connected, logs, heartbeats) → everyone.
     return true;
   };
 
