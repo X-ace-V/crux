@@ -5,6 +5,8 @@ import type { drive_v3 } from 'googleapis';
 import { Readable } from 'stream';
 import fs from 'fs';
 import path from 'path';
+import dns from 'dns/promises';
+import net from 'net';
 import axios from 'axios';
 import {
   isStructuredQuery,
@@ -19,6 +21,55 @@ import {
   validateExpirationTime,
   FOLDER_MIME_TYPE,
 } from './helpers.js';
+
+// ============================================================
+// Remote fetch guard (SSRF protection)
+// ============================================================
+
+// Caps for agent-supplied file_url fetches so a hostile URL can't stream an
+// unbounded body or hang the request forever.
+const REMOTE_FETCH_TIMEOUT_MS = 30_000;
+const REMOTE_FETCH_MAX_BYTES = 50 * 1024 * 1024; // 50 MB
+
+// Reject IPs in private, loopback, link-local, or other non-public ranges so an
+// agent-supplied URL can't reach internal services or the cloud metadata endpoint.
+function isPrivateIp(ip: string): boolean {
+  if (net.isIPv4(ip)) {
+    const [a, b] = ip.split('.').map(Number);
+    if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 169 && b === 254) return true; // link-local
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT
+    return false;
+  }
+  if (net.isIPv6(ip)) {
+    const addr = ip.toLowerCase();
+    if (addr === '::1' || addr === '::') return true;
+    if (addr.startsWith('fe80')) return true; // link-local
+    if (addr.startsWith('fc') || addr.startsWith('fd')) return true; // unique local
+    const mapped = addr.match(/::ffff:(\d+\.\d+\.\d+\.\d+)$/);
+    if (mapped) return isPrivateIp(mapped[1]);
+    return false;
+  }
+  return false;
+}
+
+// Validate scheme and ensure the host does not resolve to a private/internal
+// address before we fetch an agent-supplied URL.
+async function assertSafeRemoteUrl(rawUrl: string): Promise<void> {
+  const parsed = new URL(rawUrl);
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new Error(`Unsupported URL scheme '${parsed.protocol}'. Only http:// and https:// are supported.`);
+  }
+  const host = parsed.hostname;
+  const addresses = net.isIP(host)
+    ? [host]
+    : (await dns.lookup(host, { all: true })).map(r => r.address);
+  if (addresses.length === 0 || addresses.some(isPrivateIp)) {
+    throw new Error(`Refusing to fetch URL resolving to a private or internal address: ${host}`);
+  }
+}
 
 // ============================================================
 // MIME Type Detection
@@ -660,11 +711,13 @@ async function importToGoogleDoc(drive: drive_v3.Drive, args: Args): Promise<str
 
   } else {
     // file_url
-    const parsedUrl = new URL(fileUrl!);
-    if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
-      throw new Error(`file_url must be http:// or https://, got: ${fileUrl}`);
-    }
-    const resp = await axios.get(fileUrl!, { responseType: 'arraybuffer' });
+    await assertSafeRemoteUrl(fileUrl!);
+    const resp = await axios.get(fileUrl!, {
+      responseType: 'arraybuffer',
+      timeout: REMOTE_FETCH_TIMEOUT_MS,
+      maxContentLength: REMOTE_FETCH_MAX_BYTES,
+      maxBodyLength: REMOTE_FETCH_MAX_BYTES,
+    });
     fileData = Buffer.from(resp.data);
 
     // Re-detect from URL path if source_format wasn't specified
@@ -768,12 +821,14 @@ async function createDriveFile(drive: drive_v3.Drive, args: Args): Promise<strin
   // Priority: file_url > file_path > content (matching reference behavior)
   if (fileUrl) {
     // Fetch from URL
-    const parsedUrl = new URL(fileUrl);
-    if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
-      throw new Error(`Unsupported URL scheme '${parsedUrl.protocol}'. Only http:// and https:// are supported.`);
-    }
+    await assertSafeRemoteUrl(fileUrl);
 
-    const resp = await axios.get(fileUrl, { responseType: 'arraybuffer' });
+    const resp = await axios.get(fileUrl, {
+      responseType: 'arraybuffer',
+      timeout: REMOTE_FETCH_TIMEOUT_MS,
+      maxContentLength: REMOTE_FETCH_MAX_BYTES,
+      maxBodyLength: REMOTE_FETCH_MAX_BYTES,
+    });
 
     fileData = Buffer.from(resp.data);
 

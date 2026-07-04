@@ -311,6 +311,13 @@ function chunk<T>(arr: T[], size: number): T[][] {
 }
 
 /**
+ * Strip CR/LF (and fold) from a header value to prevent header injection.
+ */
+function sanitizeHeader(v: string): string {
+  return v.replace(/[\r\n]+/g, ' ').trim();
+}
+
+/**
  * Build a raw RFC822 email string (base64url-encoded).
  * Used for simple emails without attachments.
  */
@@ -329,11 +336,11 @@ function buildRawEmail(opts: {
   const isHtml = opts.isHtml || hasHtmlBody;
 
   const headers = [
-    `To: ${opts.to}`,
-    ...(opts.cc ? [`Cc: ${opts.cc}`] : []),
-    ...(opts.bcc ? [`Bcc: ${opts.bcc}`] : []),
-    `Subject: ${opts.subject}`,
-    ...(opts.inReplyTo ? [`In-Reply-To: ${opts.inReplyTo}`, `References: ${opts.references || opts.inReplyTo}`] : []),
+    `To: ${sanitizeHeader(opts.to)}`,
+    ...(opts.cc ? [`Cc: ${sanitizeHeader(opts.cc)}`] : []),
+    ...(opts.bcc ? [`Bcc: ${sanitizeHeader(opts.bcc)}`] : []),
+    `Subject: ${sanitizeHeader(opts.subject)}`,
+    ...(opts.inReplyTo ? [`In-Reply-To: ${sanitizeHeader(opts.inReplyTo)}`, `References: ${sanitizeHeader(opts.references || opts.inReplyTo)}`] : []),
   ];
 
   if (hasHtmlBody && opts.body) {
@@ -792,7 +799,10 @@ export async function handleToolCall(
 
       const savePath = args.savePath as string | undefined;
       if (savePath && res.data.data) {
-        const filename = (args.filename as string) || 'attachment';
+        const filename = path.basename((args.filename as string) || 'attachment');
+        if (!filename || filename === '.' || filename === '..') {
+          throw new Error('Invalid attachment filename');
+        }
         const fullPath = path.join(savePath, filename);
         // Gmail returns base64url — convert to standard base64 for file write
         const base64 = res.data.data.replace(/-/g, '+').replace(/_/g, '/');
