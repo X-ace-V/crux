@@ -71,6 +71,41 @@ async function assertSafeRemoteUrl(rawUrl: string): Promise<void> {
   }
 }
 
+// Max redirect hops to follow before giving up (matches common HTTP client defaults).
+const REMOTE_FETCH_MAX_REDIRECTS = 5;
+
+// GET a caller-supplied URL as binary, following redirects manually so that every
+// hop is re-validated against the SSRF guard. We keep maxRedirects:0 and handle 3xx
+// ourselves: legitimate redirects (Drive share links, CDNs, signed S3/GCS URLs) work,
+// while a public host that 30x-es into 169.254.x/127.0.0.1/RFC1918 is still blocked.
+async function safeGetWithRedirects(url: string): Promise<import('axios').AxiosResponse<any>> {
+  let currentUrl = url;
+  for (let hop = 0; hop <= REMOTE_FETCH_MAX_REDIRECTS; hop++) {
+    await assertSafeRemoteUrl(currentUrl);
+    const resp = await axios.get(currentUrl, {
+      responseType: 'arraybuffer',
+      maxRedirects: 0, // handled manually below so each hop is SSRF-checked
+      timeout: REMOTE_FETCH_TIMEOUT_MS,
+      maxContentLength: REMOTE_FETCH_MAX_BYTES,
+      maxBodyLength: REMOTE_FETCH_MAX_BYTES,
+      // Treat 3xx as a normal response so we can inspect Location instead of throwing.
+      validateStatus: (status) => (status >= 200 && status < 300) || (status >= 300 && status < 400),
+    });
+
+    if (resp.status < 300 || resp.status >= 400) {
+      return resp;
+    }
+
+    const location = resp.headers['location'] as string | undefined;
+    if (!location) {
+      throw new Error(`Redirect response (${resp.status}) with no Location header from ${currentUrl}`);
+    }
+    // Resolve relative redirects against the current URL before re-validating.
+    currentUrl = new URL(location, currentUrl).toString();
+  }
+  throw new Error(`Too many redirects (>${REMOTE_FETCH_MAX_REDIRECTS}) while fetching ${url}`);
+}
+
 // ============================================================
 // MIME Type Detection
 // ============================================================
@@ -711,16 +746,7 @@ async function importToGoogleDoc(drive: drive_v3.Drive, args: Args): Promise<str
 
   } else {
     // file_url
-    await assertSafeRemoteUrl(fileUrl!);
-    const resp = await axios.get(fileUrl!, {
-      responseType: 'arraybuffer',
-      // Do not follow redirects: assertSafeRemoteUrl validated only the initial
-      // host, so a 30x into 169.254.x/127.0.0.1/RFC1918 would bypass the guard.
-      maxRedirects: 0,
-      timeout: REMOTE_FETCH_TIMEOUT_MS,
-      maxContentLength: REMOTE_FETCH_MAX_BYTES,
-      maxBodyLength: REMOTE_FETCH_MAX_BYTES,
-    });
+    const resp = await safeGetWithRedirects(fileUrl!);
     fileData = Buffer.from(resp.data);
 
     // Re-detect from URL path if source_format wasn't specified
@@ -823,18 +849,8 @@ async function createDriveFile(drive: drive_v3.Drive, args: Args): Promise<strin
 
   // Priority: file_url > file_path > content (matching reference behavior)
   if (fileUrl) {
-    // Fetch from URL
-    await assertSafeRemoteUrl(fileUrl);
-
-    const resp = await axios.get(fileUrl, {
-      responseType: 'arraybuffer',
-      // Do not follow redirects: assertSafeRemoteUrl validated only the initial
-      // host, so a 30x into 169.254.x/127.0.0.1/RFC1918 would bypass the guard.
-      maxRedirects: 0,
-      timeout: REMOTE_FETCH_TIMEOUT_MS,
-      maxContentLength: REMOTE_FETCH_MAX_BYTES,
-      maxBodyLength: REMOTE_FETCH_MAX_BYTES,
-    });
+    // Fetch from URL (follows redirects, re-validating each hop against the SSRF guard)
+    const resp = await safeGetWithRedirects(fileUrl);
 
     fileData = Buffer.from(resp.data);
 
