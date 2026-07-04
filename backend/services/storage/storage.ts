@@ -85,7 +85,14 @@ export const safeWriteJSON = (filePath: string, data: any): void => {
     // the target so a crash mid-write can never leave a partial file.
     const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
     fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2));
-    fs.renameSync(tmpPath, filePath);
+    try {
+      fs.renameSync(tmpPath, filePath);
+    } catch (renameErr) {
+      // Rename failed after the temp file was written — best-effort clean up
+      // the orphan so failures don't litter .tmp files next to the target.
+      try { fs.unlinkSync(tmpPath); } catch { /* already gone */ }
+      throw renameErr;
+    }
   } catch (err) {
     log.error(`Failed to write ${filePath}:`, err);
   }
