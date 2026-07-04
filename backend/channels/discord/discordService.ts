@@ -176,7 +176,7 @@ export class DiscordService implements ChannelAdapter {
       if (message.attachments.size > 0) {
         const attachment = message.attachments.first()!;
         try {
-          const { data } = await axios.get(attachment.url, { responseType: 'arraybuffer' });
+          const { data } = await axios.get(attachment.url, { responseType: 'arraybuffer', timeout: 30000, maxContentLength: 50 * 1024 * 1024 });
           const buffer = Buffer.from(data);
 
           const channelMsg: ChannelMessage = {

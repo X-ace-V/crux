@@ -54,6 +54,7 @@ For purely technical/code questions, the regular web_search tool is sufficient.`
             include_images: true,
             include_image_descriptions: true,
           }),
+          signal: AbortSignal.timeout(10000),
         });
 
         if (!response.ok) {

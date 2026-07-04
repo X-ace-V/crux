@@ -92,6 +92,7 @@ const callOpenAICompatibleProvider = async (
       ],
     }, {
       headers: { Authorization: `Bearer ${apiKey}` },
+      timeout: 30000,
     });
 
     const generatedContent = responseData?.choices?.[0]?.message?.content?.trim() || null;
@@ -125,6 +126,7 @@ const callAnthropic = async (
         'x-api-key': apiKey,
         'anthropic-version': '2023-06-01',
       },
+      timeout: 30000,
     });
 
     const textBlock = responseData?.content?.find((block: any) => block.type === 'text');

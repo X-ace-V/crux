@@ -178,6 +178,7 @@ async function generateViaGoogle(
         responseMimeType: 'text/plain',
       },
     }),
+    signal: AbortSignal.timeout(120000),
   });
 
   if (!response.ok) {
@@ -248,6 +249,7 @@ async function generateViaOpenRouter(
       messages: [{ role: 'user', content }],
       modalities,
     }),
+    signal: AbortSignal.timeout(120000),
   });
 
   const orProviderHeader = response.headers.get('x-or-provider') || response.headers.get('openrouter-provider') || 'unknown';
@@ -309,6 +311,7 @@ async function generateViaOpenAI(
       method: 'POST',
       headers: { 'Authorization': `Bearer ${apiKey}` },
       body: form,
+      signal: AbortSignal.timeout(120000),
     });
 
     if (!response.ok) {
@@ -344,6 +347,7 @@ async function generateViaOpenAI(
       size,
       output_format: 'png',
     }),
+    signal: AbortSignal.timeout(120000),
   });
 
   if (!response.ok) {

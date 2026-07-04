@@ -226,7 +226,7 @@ export class TelegramService implements ChannelAdapter {
 
       try {
         const fileLink = await ctx.telegram.getFileLink(photo.file_id);
-        const { data } = await axios.get(fileLink.href, { responseType: 'arraybuffer' });
+        const { data } = await axios.get(fileLink.href, { responseType: 'arraybuffer', timeout: 30000, maxContentLength: 50 * 1024 * 1024, maxBodyLength: 50 * 1024 * 1024 });
         const buffer = Buffer.from(data);
 
         const channelMsg: ChannelMessage = {
@@ -282,7 +282,7 @@ export class TelegramService implements ChannelAdapter {
 
       try {
         const fileLink = await ctx.telegram.getFileLink(voice.file_id);
-        const { data } = await axios.get(fileLink.href, { responseType: 'arraybuffer' });
+        const { data } = await axios.get(fileLink.href, { responseType: 'arraybuffer', timeout: 30000, maxContentLength: 50 * 1024 * 1024, maxBodyLength: 50 * 1024 * 1024 });
         const buffer = Buffer.from(data);
         const mimetype = voice.mime_type || 'audio/ogg';
         const filename = (ctx.message as any).audio?.file_name || `voice_${voice.file_id}.ogg`;
@@ -321,7 +321,7 @@ export class TelegramService implements ChannelAdapter {
 
       try {
         const fileLink = await ctx.telegram.getFileLink(video.file_id);
-        const { data } = await axios.get(fileLink.href, { responseType: 'arraybuffer' });
+        const { data } = await axios.get(fileLink.href, { responseType: 'arraybuffer', timeout: 30000, maxContentLength: 50 * 1024 * 1024, maxBodyLength: 50 * 1024 * 1024 });
         const buffer = Buffer.from(data);
         const mimetype = video.mime_type || 'video/mp4';
         const filename = (ctx.message as any).video?.file_name || `video_${video.file_id}.mp4`;
@@ -359,7 +359,7 @@ export class TelegramService implements ChannelAdapter {
 
       try {
         const fileLink = await ctx.telegram.getFileLink(doc.file_id);
-        const { data } = await axios.get(fileLink.href, { responseType: 'arraybuffer' });
+        const { data } = await axios.get(fileLink.href, { responseType: 'arraybuffer', timeout: 30000, maxContentLength: 50 * 1024 * 1024, maxBodyLength: 50 * 1024 * 1024 });
         const buffer = Buffer.from(data);
 
         const channelMsg: ChannelMessage = {
