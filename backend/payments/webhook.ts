@@ -37,6 +37,9 @@ const log = createLogger('BILLING-WEBHOOK');
 const EVENT_PAYMENT_SUCCEEDED = 'payment.succeeded';
 const EVENT_REFUND_SUCCEEDED = 'refund.succeeded';
 const EVENT_DISPUTE_OPENED = 'dispute.opened';
+// Chargeback resolved in the merchant's favor — the charge stands, so access
+// must be re-granted. Dodo emits `dispute.won` for this outcome.
+const EVENT_DISPUTE_WON = 'dispute.won';
 
 interface DodoEventEnvelope {
   type: string;
@@ -201,14 +204,59 @@ export const billingWebhookRoute = async (
             where: { dodoOrderId: paymentId },
             data: { status: newStatus, rawEvent: event as any },
           });
-          await tx.user.update({
-            where: { id: existing.userId },
-            data: { paidAt: null },
+          // Only revoke access when this was the user's LAST still-paid charge.
+          // A user who paid twice and gets one charge refunded/disputed remains
+          // paid on the other; clearing paidAt unconditionally would lock them
+          // out. This payment was just flipped away from 'paid' above, so it is
+          // excluded from the check.
+          const remainingPaid = await tx.payment.findFirst({
+            where: { userId: existing.userId, status: 'paid' },
           });
+          if (!remainingPaid) {
+            await tx.user.update({
+              where: { id: existing.userId },
+              data: { paidAt: null },
+            });
+          }
         }
         const landingReversal = await applyLandingPaymentReversal(tx, paymentId, newStatus, event);
         if (landingReversal && !existing) return landingReversal;
         return { applied: newStatus };
+      }
+
+      // Dispute resolved in the merchant's favor: the charge stands. Restore the
+      // Payment to 'paid' and re-grant access (dispute.opened previously revoked
+      // it). Without this, a customer who wins their chargeback stays locked out
+      // forever because no other event ever re-sets paidAt.
+      if (event.type === EVENT_DISPUTE_WON) {
+        if (!paymentId) {
+          return { skipped: true, reason: 'missing_payment_id' };
+        }
+        const existing = await tx.payment.findUnique({ where: { dodoOrderId: paymentId } });
+        if (existing) {
+          await tx.payment.update({
+            where: { dodoOrderId: paymentId },
+            data: { status: 'paid', rawEvent: event as any },
+          });
+          // Re-grant only if the user still holds a valid paid Payment (this one
+          // now qualifies) and isn't already flagged paid from another charge.
+          const user = await tx.user.findUnique({
+            where: { id: existing.userId },
+            select: { paidAt: true },
+          });
+          if (user && !user.paidAt) {
+            const stillPaid = await tx.payment.findFirst({
+              where: { userId: existing.userId, status: 'paid' },
+            });
+            if (stillPaid) {
+              await tx.user.update({
+                where: { id: existing.userId },
+                data: { paidAt: new Date() },
+              });
+            }
+          }
+        }
+        return { applied: 'dispute_won' };
       }
 
       // Any other event type: acknowledge so Dodo stops retrying but no state change.
