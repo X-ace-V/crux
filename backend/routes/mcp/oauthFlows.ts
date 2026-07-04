@@ -6,7 +6,7 @@ import crypto from 'crypto';
 import axios from 'axios';
 import { markConnectorConnected, saveConnectorAuthData } from '../../services/mcp/connectors.js';
 import { enqueueOAuthDelivery } from '../../services/mcp/oauthQueue.js';
-import { getMCPAuthConfig, generateCustomOAuthUrl, exchangeCodeForToken, saveGoogleCredentials } from '../../services/mcp/mcpAuth.js';
+import { getMCPAuthConfig, generateCustomOAuthUrl, exchangeCodeForToken, saveGoogleCredentials, verifyCustomOAuthState } from '../../services/mcp/mcpAuth.js';
 import { runPreflightAfterConnect } from './googleByok.js';
 import { authSuccessRedirect, authErrorRedirect } from '../../utils/authPages.js';
 import { getPublicBackendUrl } from '../../utils/publicBackendUrl.js';
@@ -199,15 +199,14 @@ export const mcpOAuthCallbackRoute = async (
     return reply.code(400).send({ error: 'Missing authorization code or state' });
   }
 
-  let mcpId: string;
-  let stateUserId: string | undefined;
-  try {
-    const decoded = JSON.parse(Buffer.from(stateParam, 'base64').toString('utf-8'));
-    mcpId = decoded.mcp;
-    stateUserId = decoded.userId;
-  } catch {
+  // Verify the HMAC-signed state (mints a forged victim userId otherwise —
+  // OAuth account fixation). Reject tampered/expired/forged states.
+  const verifiedState = verifyCustomOAuthState(stateParam);
+  if (!verifiedState) {
     return reply.code(400).send({ error: 'Invalid state parameter' });
   }
+  const mcpId = verifiedState.mcp;
+  const stateUserId = verifiedState.userId;
 
   // Prefer userId from the OAuth state (set by the flow initiator) over the browser
   // cookie — the callback may arrive in a different browser (e.g. system browser vs Electron)
@@ -221,16 +220,12 @@ export const mcpOAuthCallbackRoute = async (
     return reply.code(404).send({ error: `Unknown MCP: ${mcpId}` });
   }
 
-  // Rebuild the exact redirect_uri Google saw on the auth request — token
-  // exchange fails ("Bad Request") if these don't match byte-for-byte. Using
-  // the incoming request's own host/path avoids hardcoding (and breaking
-  // when the local backend port is dynamic on the user's machine).
-  const incomingHost = (req.headers['x-forwarded-host'] as string) || req.headers.host;
-  const incomingProto = (req.headers['x-forwarded-proto'] as string) || (req as any).protocol || 'http';
-  const incomingPath = ((req as any).routerPath as string) || (req.url || '').split('?')[0] || '/api/mcp/oauth/callback';
-  const callbackUrl = incomingHost
-    ? `${incomingProto}://${incomingHost}${incomingPath}`
-    : `${getPublicBackendUrl()}/api/mcp/oauth/callback`;
+  // Rebuild the exact redirect_uri the provider saw on the auth request — token
+  // exchange fails ("Bad Request") if these don't match byte-for-byte. Derive it
+  // from the fixed configured public backend URL (same value mcpOAuthStartRoute
+  // used to build the auth URL), NOT the request Host/x-forwarded-host header —
+  // a spoofed host must not be able to steer the token exchange.
+  const callbackUrl = `${getPublicBackendUrl()}/api/mcp/oauth/callback`;
 
   try {
     const tokens = await exchangeCodeForToken(mcpId, code, callbackUrl, userId);

@@ -4,6 +4,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import axios from 'axios';
+import jwt, { type SignOptions } from 'jsonwebtoken';
 import { saveConnectorAuthData, hasConnectorAuthData, getConnectorAuthData } from './connectors.js';
 import { getUserPaths, getUserDataDir } from '../../config.js';
 import { resolveUserSlug } from '../../lib/userSlug.js';
@@ -209,12 +210,44 @@ const withPlatformOAuthSecrets = (connectorConfig: MCPAuthConfig): MCPAuthConfig
   return configWithSecrets;
 };
 
+// Tamper-proof `state` for custom_oauth round-trips. Signing with
+// BETTER_AUTH_SECRET is what stops OAuth account fixation: an attacker cannot
+// mint a state carrying a victim's userId, so they cannot bind their own
+// provider account to someone else's Crux account. Mirrors
+// auth/channelOAuthState.ts (same lib/secret, distinct `kind` claim).
+const CUSTOM_OAUTH_STATE_EXPIRY: SignOptions['expiresIn'] = '10m';
+const CUSTOM_OAUTH_STATE_KIND = 'mcp_custom_oauth' as const;
+
+const getCustomOAuthStateSecret = (): string => {
+  const secret = process.env.BETTER_AUTH_SECRET;
+  if (!secret || secret.length < 32) {
+    throw new Error(
+      'BETTER_AUTH_SECRET must be set to a 32+ character random string for MCP OAuth state.',
+    );
+  }
+  return secret;
+};
+
 const buildCustomOAuthState = (mcpId: string, userId?: string): string => {
-  return Buffer.from(JSON.stringify({
-    mcp: mcpId,
-    userId,
-    timestamp: Date.now(),
-  })).toString('base64');
+  const claims = { kind: CUSTOM_OAUTH_STATE_KIND, mcp: mcpId, userId };
+  const options: SignOptions = { algorithm: 'HS256', expiresIn: CUSTOM_OAUTH_STATE_EXPIRY };
+  return jwt.sign(claims, getCustomOAuthStateSecret(), options);
+};
+
+// Returns { mcp, userId } from a valid signed state, or null if the state is
+// forged, tampered, or expired. userId is undefined when the flow initiator had
+// no session (callback then falls back to the browser cookie).
+export const verifyCustomOAuthState = (state: string): { mcp: string; userId?: string } | null => {
+  try {
+    const decoded = jwt.verify(state, getCustomOAuthStateSecret(), { algorithms: ['HS256'] });
+    if (typeof decoded !== 'object' || decoded === null) return null;
+    const claims = decoded as Record<string, unknown>;
+    if (claims.kind !== CUSTOM_OAUTH_STATE_KIND) return null;
+    if (typeof claims.mcp !== 'string') return null;
+    return { mcp: claims.mcp, userId: typeof claims.userId === 'string' ? claims.userId : undefined };
+  } catch {
+    return null;
+  }
 };
 
 // Credentials live INSIDE the per-user slug folder (Crux/<slug>/google-workspace/)
