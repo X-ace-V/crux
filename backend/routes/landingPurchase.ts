@@ -1,4 +1,4 @@
-import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import crypto from 'node:crypto';
 import { prisma } from '../lib/prisma.js';
 import { rl } from '../middleware/rateLimit.js';
@@ -125,10 +125,11 @@ const consumePurchaseCode = async (email: string, otp: string): Promise<boolean>
   return deleted.count > 0;
 };
 
-const rejectIfAlreadyPaid = async (
-  email: string,
-  reply: FastifyReply,
-): Promise<boolean> => {
+// Whether this email already owns Crux. Returns a plain boolean so callers can
+// branch server-side WITHOUT emitting a distinguishable response — a dedicated
+// 409 ALREADY_PAID here would be an email-enumeration oracle. Prior ownership is
+// only ever revealed to a caller that has proven inbox control via a valid OTP.
+const hasExistingPurchase = async (email: string): Promise<boolean> => {
   const [user, prepaid] = await Promise.all([
     prisma.user.findUnique({
       where: { email },
@@ -140,12 +141,44 @@ const rejectIfAlreadyPaid = async (
     }),
   ]);
 
-  if (user?.paidAt || prepaid?.status === 'paid' || prepaid?.status === 'claimed') {
-    reply.status(409).send({ code: 'ALREADY_PAID', message: 'This email already has a Crux purchase.' });
-    return true;
-  }
+  return Boolean(user?.paidAt || prepaid?.status === 'paid' || prepaid?.status === 'claimed');
+};
 
-  return false;
+// A status poll must be scoped to the caller that created the checkout, so
+// arbitrary order ids can't be probed via the unauthenticated /status route.
+// On successful OTP verification we mint a random, per-paymentId token, hand it
+// back to that caller only, and require it to read status. Reuses the
+// Verification table (reused, not consumed — polling needs it repeatedly).
+const STATUS_TOKEN_EXPIRY_MINUTES = 60;
+const statusTokenIdentifier = (paymentId: string): string =>
+  `landing-purchase-status:${paymentId}`;
+
+const issueStatusToken = async (paymentId: string): Promise<string> => {
+  const token = crypto.randomBytes(24).toString('hex');
+  await prisma.verification.deleteMany({
+    where: { identifier: statusTokenIdentifier(paymentId) },
+  });
+  await prisma.verification.create({
+    data: {
+      identifier: statusTokenIdentifier(paymentId),
+      value: sha256(token),
+      expiresAt: new Date(Date.now() + STATUS_TOKEN_EXPIRY_MINUTES * 60 * 1000),
+    },
+  });
+  return token;
+};
+
+const verifyStatusToken = async (paymentId: string, token: string): Promise<boolean> => {
+  const record = await prisma.verification.findFirst({
+    where: {
+      identifier: statusTokenIdentifier(paymentId),
+      expiresAt: { gt: new Date() },
+    },
+  });
+  if (!record) return false;
+  const expected = Buffer.from(record.value);
+  const actual = Buffer.from(sha256(token));
+  return expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
 };
 
 export const registerLandingPurchaseRoutes = (fastify: FastifyInstance): void => {
@@ -159,7 +192,9 @@ export const registerLandingPurchaseRoutes = (fastify: FastifyInstance): void =>
       }
 
       const email = normalizePurchaseEmail(rawEmail);
-      if (await rejectIfAlreadyPaid(email, reply)) return;
+      // No already-paid short-circuit here: every valid email gets an OTP and
+      // the same response, so /start reveals nothing about prior ownership.
+      // Ownership is enforced after OTP verification in /verify instead.
 
       try {
         await sendPurchaseCode(email);
@@ -185,11 +220,17 @@ export const registerLandingPurchaseRoutes = (fastify: FastifyInstance): void =>
       }
 
       const email = normalizePurchaseEmail(rawEmail);
-      if (await rejectIfAlreadyPaid(email, reply)) return;
 
       const verified = await consumePurchaseCode(email, rawOtp.trim());
       if (!verified) {
         return reply.status(400).send({ message: 'Invalid or expired verification code' });
+      }
+
+      // Ownership is checked only AFTER a valid OTP, so it can never act as an
+      // enumeration oracle for callers who don't control the inbox. The real
+      // owner gets a clear (idempotent) signal instead of a second checkout.
+      if (await hasExistingPurchase(email)) {
+        return reply.send({ paid: true, alreadyOwned: true });
       }
 
       if (!isDodoEnabled()) {
@@ -203,7 +244,8 @@ export const registerLandingPurchaseRoutes = (fastify: FastifyInstance): void =>
             rawEvent: { devStub: true, source: 'landing' },
           });
         });
-        reply.send({ devPaid: true, paid: true, paymentId });
+        const statusToken = await issueStatusToken(paymentId);
+        reply.send({ devPaid: true, paid: true, paymentId, statusToken });
         return;
       }
 
@@ -258,8 +300,9 @@ export const registerLandingPurchaseRoutes = (fastify: FastifyInstance): void =>
           },
         });
 
+        const statusToken = await issueStatusToken(session.paymentId);
         log.info(`Created landing checkout for ${email} (paymentId=${session.paymentId})`);
-        reply.send({ checkoutUrl: session.checkoutUrl, paymentId: session.paymentId });
+        reply.send({ checkoutUrl: session.checkoutUrl, paymentId: session.paymentId, statusToken });
       } catch (err) {
         log.error('Landing checkout creation failed:', (err as Error)?.message || err);
         reply.status(502).send({ error: 'Could not create checkout session' });
@@ -267,13 +310,26 @@ export const registerLandingPurchaseRoutes = (fastify: FastifyInstance): void =>
     },
   );
 
-  fastify.get<{ Querystring: { paymentId?: string; payment_id?: string } }>(
+  fastify.get<{ Querystring: { paymentId?: string; payment_id?: string; statusToken?: string; status_token?: string } }>(
     '/api/landing/purchase/status',
     { config: { rateLimit: rl('polling') } },
     async (request, reply) => {
       const paymentId = request.query.paymentId || request.query.payment_id;
       if (!paymentId || typeof paymentId !== 'string') {
         return reply.status(400).send({ message: 'paymentId is required' });
+      }
+
+      // Caller-scoped: only the OTP-verified caller that created this checkout
+      // holds the status token issued by /verify. Without a matching token we
+      // refuse to confirm the order even exists, so arbitrary/other order ids
+      // can't be probed for their paid/status.
+      const statusToken = request.query.statusToken || request.query.status_token;
+      if (
+        !statusToken ||
+        typeof statusToken !== 'string' ||
+        !(await verifyStatusToken(paymentId, statusToken))
+      ) {
+        return reply.status(404).send({ message: 'Not found' });
       }
 
       const [payment, prepaid] = await Promise.all([

@@ -48,10 +48,22 @@ export const registerAuthRoutes = (fastify: FastifyInstance): void => {
 
       const normalizedEmail = email.toLowerCase().trim();
 
+      // Generic response returned for every syntactically-valid email, whether
+      // or not an account already exists. Diverging here (e.g. 409
+      // USER_ALREADY_EXISTS) would turn this endpoint into an account
+      // enumeration oracle.
+      const genericResponse = {
+        email: normalizedEmail,
+        verificationRequired: true,
+        verificationMethod: 'otp' as const,
+      };
+
       const existingUser = await prisma.user.findUnique({ where: { email: normalizedEmail } });
 
+      // Already-verified account: do NOT start a new signup or reveal existence.
+      // Branch server-side and return the identical generic response.
       if (existingUser?.emailVerified) {
-        return reply.status(409).send({ code: 'USER_ALREADY_EXISTS', message: 'An account with this email already exists' });
+        return reply.status(200).send(genericResponse);
       }
 
       // Existing but unverified — remnant of the old "password-at-signup" flow.
@@ -69,11 +81,7 @@ export const registerAuthRoutes = (fastify: FastifyInstance): void => {
         return reply.status(500).send({ message: 'Failed to send verification email' });
       }
 
-      return reply.status(200).send({
-        email: normalizedEmail,
-        verificationRequired: true,
-        verificationMethod: 'otp',
-      });
+      return reply.status(200).send(genericResponse);
     }
   );
 
