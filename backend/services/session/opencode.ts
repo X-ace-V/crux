@@ -41,6 +41,10 @@ const KEEP_ALIVE_TIMEOUT_MS = 30_000;
 const KEEP_ALIVE_MAX_TIMEOUT_MS = 60_000;
 const UNIDICI_CONNECTION_COUNT = 20;
 const UNIDICI_PIPELINING = 1;
+// Large but bounded idle/stream cap for opencode client calls. Was previously
+// `false` (all timeouts disabled), which let a wedged stream hold a connection
+// forever. 10m comfortably covers long agent runs while still eventually freeing.
+const OPENCODE_STREAM_TIMEOUT_MS = 600_000;
 const WINDOWS_KILL_TIMEOUT_MS = 2000;
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -116,7 +120,7 @@ const sanitizeLogMessage = (logMessage: string): string => {
 // `<cwd>/.agents/` and bundle project-folder subagents into OPENCODE_CONFIG_CONTENT.
 // Without this, opencode's Task tool rejects those agents as invalid `subagent_type`
 // values even though they're discoverable via the live agent listing.
-const buildFullModeConfig = (cwd: string, username?: string | null) => ({
+const buildFullModeConfig = async (cwd: string, username?: string | null) => ({
   permission: {
     question: 'deny',
     websearch: 'allow',
@@ -136,13 +140,13 @@ const buildFullModeConfig = (cwd: string, username?: string | null) => ({
     external_directory: 'deny',
   },
   plugin: [CUSTOM_PLUGIN_URL, ...buildUserPluginUrls(username)],
-  mcp: buildMCPConfig(),
+  mcp: await buildMCPConfig(),
   provider: buildProviderModelConfig(username || undefined),
   agent: buildAgentConfig(cwd),
   experimental: { mcp_timeout: OPENCODE_EXPERIMENTAL_MCP_TIMEOUT_MS },
 });
 
-const buildSandboxModeConfig = (cwd: string, username?: string | null) => ({
+const buildSandboxModeConfig = async (cwd: string, username?: string | null) => ({
   permission: {
     question: 'deny',
     websearch: 'allow',
@@ -156,10 +160,14 @@ const buildSandboxModeConfig = (cwd: string, username?: string | null) => ({
     list: 'allow',
     patch: 'allow',
     notebook_edit: 'allow',
-    external_directory: 'allow',
+    // Sandbox mode: wall the agent off from anything outside its sandbox path.
+    // In-sandbox read/write/bash stay 'allow'; external_directory 'deny' blocks
+    // reads/writes/execution outside the workspace so prompt injection can't
+    // reach arbitrary host paths.
+    external_directory: 'deny',
   },
   plugin: [CUSTOM_PLUGIN_URL, ...buildUserPluginUrls(username)],
-  mcp: buildMCPConfig(),
+  mcp: await buildMCPConfig(),
   provider: buildProviderModelConfig(username || undefined),
   agent: buildAgentConfig(cwd),
   experimental: { mcp_timeout: OPENCODE_EXPERIMENTAL_MCP_TIMEOUT_MS },
@@ -171,12 +179,12 @@ const getSessionConfig = (sandboxMode: boolean, cwd: string, username?: string |
   return sandboxMode ? buildSandboxModeConfig(cwd, username) : buildFullModeConfig(cwd, username);
 };
 
-export const startOpencodeServer = (sessionState: SessionState, cwd: string, sandboxMode: boolean = false): Promise<string> => {
+export const startOpencodeServer = async (sessionState: SessionState, cwd: string, sandboxMode: boolean = false): Promise<string> => {
+  const sessionConfig = await getSessionConfig(sandboxMode, cwd, sessionState.username);
+
   return new Promise((resolve, reject) => {
     const port = sessionState.port;
     log.info(`Spawning ${OPENCODE_CMD} on port ${port}... (${sandboxMode ? 'SANDBOX' : 'FULL'} mode)`);
-
-    const sessionConfig = getSessionConfig(sandboxMode, cwd, sessionState.username);
 
     const childEnv: NodeJS.ProcessEnv = {
       ...process.env,
@@ -243,7 +251,10 @@ export const startOpencodeServer = (sessionState: SessionState, cwd: string, san
       if (isDev) {
         process.stdout.write(logMessage.endsWith('\n') ? logMessage : `${logMessage}\n`);
       }
-      if (logMessage.includes('http://') && !hasResolvedServerUrl) {
+      // Match opencode's actual startup banner ("opencode server listening on
+      // http://…") rather than a bare 'http://' substring — otherwise any log
+      // line that merely contains a URL resolves startup prematurely.
+      if (logMessage.includes('opencode server listening') && !hasResolvedServerUrl) {
         hasResolvedServerUrl = true;
         resolve(`http://127.0.0.1:${port}`);
       }
@@ -314,10 +325,24 @@ export const startOpencodeServer = (sessionState: SessionState, cwd: string, san
       }
     });
 
-    setTimeout(() => {
-      if (!hasResolvedServerUrl) {
-        hasResolvedServerUrl = true;
-        resolve(`http://127.0.0.1:${port}`);
+    setTimeout(async () => {
+      if (hasResolvedServerUrl) return;
+      // The listening banner never arrived in the window. Instead of optimistically
+      // handing back a URL for a possibly-dead server, probe the port: resolve only
+      // if it actually answers (any HTTP response, incl. 401/404, means it's up),
+      // otherwise reject so session creation fails loudly.
+      const serverUrl = `http://127.0.0.1:${port}`;
+      try {
+        await fetch(serverUrl, { method: 'GET' });
+        if (!hasResolvedServerUrl) {
+          hasResolvedServerUrl = true;
+          resolve(serverUrl);
+        }
+      } catch {
+        if (!hasResolvedServerUrl) {
+          hasResolvedServerUrl = true;
+          reject(new Error(`OpenCode server did not become ready within ${SERVER_READY_TIMEOUT_MS}ms`));
+        }
       }
     }, SERVER_READY_TIMEOUT_MS);
   });
@@ -332,7 +357,7 @@ function createPooledFetch() {
   });
 
   return (request: Request): Promise<Response> => {
-    (request as any).timeout = false;
+    (request as any).timeout = OPENCODE_STREAM_TIMEOUT_MS;
     return fetch(request, { dispatcher } as any);
   };
 }

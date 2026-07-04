@@ -12,6 +12,12 @@ const TOOL_INPUT_KEYS: Record<string, string[]> = {
   grep: ['pattern', 'path'],
 };
 
+// Replay caps — a long session must not blow the model's context window / token
+// budget. Keep only the most recent messages, and within that a byte budget,
+// dropping the OLDEST first so recent turns always survive.
+const MAX_REPLAY_MESSAGES = 40;
+const MAX_REPLAY_BYTES = 24_000;
+
 // ── Helpers ──
 
 function summarizeToolInput(toolName: string, toolInput: Record<string, unknown>): string {
@@ -66,31 +72,57 @@ function stripDuplicateUiCardMarkers(text: string | undefined): string {
 export function buildConversationReplay(messages: Message[]): string {
   if (messages.length === 0) return '';
 
-  const replayLines: string[] = [
-    '## PREVIOUS CONVERSATION IN THIS SESSION',
-    'You are resuming a conversation. Below is the full history of what happened:',
-    '',
-  ];
+  // Cap to the most recent messages first, then build a text block per message.
+  const recentMessages = messages.length > MAX_REPLAY_MESSAGES
+    ? messages.slice(-MAX_REPLAY_MESSAGES)
+    : messages;
 
-  for (const message of messages) {
+  const messageBlocks: string[] = [];
+  for (const message of recentMessages) {
     if (isEmptyAssistantMessage(message)) continue;
 
+    const blockLines: string[] = [];
     if (message.role === 'user') {
-      replayLines.push(`[USER]: ${message.content || ''}`);
+      blockLines.push(`[USER]: ${message.content || ''}`);
     } else {
-      replayLines.push(`[ASSISTANT]: ${stripDuplicateUiCardMarkers(message.finalText)}`);
+      blockLines.push(`[ASSISTANT]: ${stripDuplicateUiCardMarkers(message.finalText)}`);
 
       if (message.parts) {
         for (const messagePart of message.parts) {
           if (messagePart.type === 'tool') {
-            replayLines.push(formatToolCall(messagePart as StoredToolCallPart));
+            blockLines.push(formatToolCall(messagePart as StoredToolCallPart));
           } else if (messagePart.type === 'file_diff') {
-            replayLines.push(formatFileDiff(messagePart as StoredFileDiffPart));
+            blockLines.push(formatFileDiff(messagePart as StoredFileDiffPart));
           }
         }
       }
     }
 
+    messageBlocks.push(blockLines.join('\n'));
+  }
+
+  // Enforce the byte budget by dropping the oldest blocks until the rest fit,
+  // always keeping at least the single most recent block.
+  let usedBytes = 0;
+  const keptBlocks: string[] = [];
+  for (let i = messageBlocks.length - 1; i >= 0; i--) {
+    usedBytes += Buffer.byteLength(messageBlocks[i]);
+    if (usedBytes > MAX_REPLAY_BYTES && keptBlocks.length > 0) break;
+    keptBlocks.unshift(messageBlocks[i]);
+  }
+
+  const truncated = keptBlocks.length < messageBlocks.length || recentMessages.length < messages.length;
+
+  const replayLines: string[] = [
+    '## PREVIOUS CONVERSATION IN THIS SESSION',
+    truncated
+      ? 'You are resuming a conversation. Below is the recent history (older turns omitted):'
+      : 'You are resuming a conversation. Below is the full history of what happened:',
+    '',
+  ];
+
+  for (const block of keptBlocks) {
+    replayLines.push(block);
     replayLines.push('');
   }
 

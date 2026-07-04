@@ -178,7 +178,18 @@ interface FencedLoopArgs {
  */
 export const runFencedAgentLoop = async (args: FencedLoopArgs): Promise<void> => {
   const { sessionState, baseUrl, model, numCtx, systemPrompt, conversationReplay, userText, sessionId, assistantMessageId } = args;
-  const cwd = sessionState.sandboxPath || process.cwd();
+
+  // Model-emitted shell runs with full backend privileges, so it MUST be confined
+  // to the session sandbox. Never fall back to process.cwd() (the backend root) —
+  // refuse to run when no sandbox directory exists.
+  const cwd = sessionState.sandboxPath;
+  if (!cwd) {
+    log.error(`Refusing to run fenced loop for session ${sessionId}: no sandbox directory`);
+    sendSSE('error', { sessionId, message: 'This session has no sandbox directory, so commands cannot be run safely.' });
+    sessionState.pendingMessageIds.clear();
+    sendSSE('session_idle', { idle: true, sessionId });
+    return;
+  }
 
   const messages: OllamaMessage[] = [
     { role: 'system', content: `${systemPrompt}\n\n${FENCED_SYSTEM_PROMPT}` },
@@ -256,7 +267,9 @@ export const runFencedAgentLoop = async (args: FencedLoopArgs): Promise<void> =>
       ? `Lost connection to the local model server at ${baseUrl}. Make sure it's still running, then try again.`
       : 'Local model run failed. Is the model server still up?';
     sendSSE('error', { sessionId, message });
-    await updateAssistantMessage(sessionId, assistantMessageId, finalText || displayedText).catch(() => {});
+    await updateAssistantMessage(sessionId, assistantMessageId, finalText || displayedText).catch((persistErr) => {
+      log.error(`Failed to persist assistant message ${assistantMessageId} for session ${sessionId}:`, persistErr);
+    });
   } finally {
     sessionState.pendingMessageIds.clear();
     sendSSE('session_idle', { idle: true, sessionId });
