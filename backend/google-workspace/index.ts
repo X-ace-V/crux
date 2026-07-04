@@ -58,8 +58,9 @@ oauth2Client.on('tokens', (tokens) => {
   const updated = { ...credentials, ...tokens };
   try {
     fs.writeFileSync(credentialsPath, JSON.stringify(updated, null, 2));
-  } catch {
-    // Non-fatal — next launch will still have refresh_token
+  } catch (err) {
+    // Non-fatal — next launch will still have refresh_token — but log it.
+    log.warn(`Failed to persist refreshed Google tokens: ${err instanceof Error ? err.message : String(err)}`);
   }
 });
 
@@ -143,7 +144,10 @@ const friendlyError = (toolName: string, err: any): string => {
     }
     return `${label} returned 403. Tell the user to open Settings → Connections → Google → Re-check to fix.`;
   }
-  return `${label} error: ${apiMsg}`;
+  // Don't leak raw upstream error text to the model/user — log it server-side
+  // and return a generic message.
+  log.warn(`${label} error (tool ${toolName}, status ${status ?? 'unknown'}): ${apiMsg}`);
+  return `${label} encountered an unexpected error. Tell the user to try again, or open Settings → Connections → Google → Re-check if it persists.`;
 };
 
 server.setRequestHandler(CallToolRequestSchema, async (request) => {

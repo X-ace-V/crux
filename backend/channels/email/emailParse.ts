@@ -129,12 +129,13 @@ export const isAutomated = (parsed: ParsedMail): boolean => {
 // Light inbound authenticity gate. We read from the OWNER's own mailbox over
 // IMAP, so the provider already authenticated delivery and stamped an
 // Authentication-Results header. We reject on an EXPLICIT dkim/spf/dmarc=fail
-// (catches a spoofed From of the owner's own address); a missing header is
-// allowed because the primary gate — From === owner's verified address — has
-// already passed by the time this is called.
+// (catches a spoofed From of the owner's own address). A MISSING header is
+// treated as NOT authenticated (suspicious) rather than a pass — otherwise
+// spoofed owner-From mail that carries no Authentication-Results header would
+// slip through the gate.
 export const passesAuthResults = (parsed: ParsedMail): boolean => {
   const ar = header(parsed, 'authentication-results').toLowerCase();
-  if (!ar) return true;
+  if (!ar) return false;
   if (/dmarc=fail/.test(ar)) return false;
   // Fail only when BOTH alignment mechanisms explicitly fail — a single
   // spf=fail with dkim=pass (common on forwarded mail) is not spoofing.

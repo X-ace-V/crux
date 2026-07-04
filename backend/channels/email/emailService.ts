@@ -98,6 +98,9 @@ export class EmailService implements ChannelAdapter {
       host: this.account.smtpHost,
       port: this.account.smtpPort,
       secure: this.account.smtpPort === 465,
+      // Require TLS regardless of port: on 587/other, force STARTTLS so
+      // credentials are never negotiated down to a plaintext connection.
+      requireTLS: true,
       auth: { user: this.account.agentAddress, pass: this.account.secret },
     });
     await this.connectImap();
@@ -107,6 +110,8 @@ export class EmailService implements ChannelAdapter {
     const client = new ImapFlow({
       host: this.account.imapHost,
       port: this.account.imapPort,
+      // secure=true on 993 (implicit TLS); on other ports ImapFlow upgrades
+      // via STARTTLS automatically when the server advertises it.
       secure: this.account.imapPort === 993,
       auth: { user: this.account.agentAddress, pass: this.account.secret },
       logger: false,
