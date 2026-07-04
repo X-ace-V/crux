@@ -25,6 +25,20 @@ import type { FastifyRequest, FastifyReply } from 'fastify';
 const escapeHtml = (s: string): string =>
   s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 
+// Serialize a value for safe interpolation into an inline <script> block.
+// JSON.stringify alone does NOT neutralize the sequence </script> (nor the
+// line terminators U+2028/U+2029, which break JS string literals), so a raw
+// ?token=</script><script>… would break out of the script context. Escaping
+// <, >, & and the line separators to their \uXXXX forms keeps the output valid
+// JSON while making </script> injection impossible.
+const safeJson = (v: unknown): string =>
+  JSON.stringify(v)
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e')
+    .replace(/&/g, '\\u0026')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
+
 // Inlined Crux mark — kept in sync with frontend src/assets/logo-black.svg.
 // Inlined (vs static asset) so this single-file route has no public/static
 // dependency and renders the same on bare API origins.
@@ -117,7 +131,7 @@ const renderPage = (p: CallbackParams): string => {
   // the crux:// custom protocol so the user finishes set-password in-app.
   // Mirrors AuthCallbackPage.tsx's `buildDeepLink(token)` behavior.
   const signupHandoffScript = (p.type === 'signup-continue' && isSuccess && p.token)
-    ? `setTimeout(function(){ window.location.href = 'crux://set-password?token=' + encodeURIComponent(${JSON.stringify(p.token)}); }, 600);`
+    ? `setTimeout(function(){ window.location.href = 'crux://set-password?token=' + encodeURIComponent(${safeJson(p.token)}); }, 600);`
     : '';
 
   // telegram-deeplink: user clicked a Telegram bot link in their browser, has
@@ -126,7 +140,7 @@ const renderPage = (p: CallbackParams): string => {
   // the React TelegramAuthPage in the Electron app picks it up and completes
   // the link via the local backend's authenticated session.
   const telegramDeeplinkScript = (p.type === 'telegram-deeplink' && p.token)
-    ? `setTimeout(function(){ window.location.href = 'crux://telegram-auth/' + encodeURIComponent(${JSON.stringify(p.token)}); }, 400);`
+    ? `setTimeout(function(){ window.location.href = 'crux://telegram-auth/' + encodeURIComponent(${safeJson(p.token)}); }, 400);`
     : '';
 
   // signin: Google OAuth completed in the user's default browser. Hand the
@@ -135,7 +149,7 @@ const renderPage = (p: CallbackParams): string => {
   // /api/auth/bridge/exchange so the desktop webview rehydrates a full
   // better-auth session.
   const signinHandoffScript = (p.type === 'signin' && isSuccess && p.bridge)
-    ? `setTimeout(function(){ window.location.href = 'crux://signin?bridge=' + encodeURIComponent(${JSON.stringify(p.bridge)}); }, 600);`
+    ? `setTimeout(function(){ window.location.href = 'crux://signin?bridge=' + encodeURIComponent(${safeJson(p.bridge)}); }, 600);`
     : '';
 
   // payment success: Dodo redirected the user's default browser here after
@@ -145,7 +159,7 @@ const renderPage = (p: CallbackParams): string => {
   const paymentHandoffScript = (p.type === 'payment' && isSuccess)
     ? `setTimeout(function(){
          var u = 'crux://billing-return?status=succeeded';
-         ${p.paymentId ? `u += '&payment_id=' + encodeURIComponent(${JSON.stringify(p.paymentId)});` : ''}
+         ${p.paymentId ? `u += '&payment_id=' + encodeURIComponent(${safeJson(p.paymentId)});` : ''}
          window.location.href = u;
        }, 600);`
     : '';
