@@ -11,6 +11,7 @@ const log = createLogger('FORGOT-PASSWORD');
 const OTP_LENGTH = 6;
 const OTP_EXPIRY_MINUTES = 10;
 const RESET_TOKEN_EXPIRY_MINUTES = 15;
+const MAX_OTP_ATTEMPTS = 5;
 
 const generateOtp = (): string => {
   const bytes = crypto.randomBytes(4);
@@ -55,12 +56,13 @@ export const registerForgotPasswordRoutes = (fastify: FastifyInstance): void => 
       const otp = generateOtp();
       const expiresAt = new Date(Date.now() + OTP_EXPIRY_MINUTES * 60 * 1000);
 
-      // Store OTP hashed so DB compromise doesn't leak codes
+      // Store OTP hashed so DB compromise doesn't leak codes. `attempts` counts
+      // wrong guesses so the code self-invalidates after MAX_OTP_ATTEMPTS.
       const hashedOtp = crypto.createHash('sha256').update(otp).digest('hex');
       await prisma.verification.create({
         data: {
           identifier: `otp:${normalizedEmail}`,
-          value: hashedOtp,
+          value: JSON.stringify({ hash: hashedOtp, attempts: 0 }),
           expiresAt,
         },
       });
@@ -88,12 +90,33 @@ export const registerForgotPasswordRoutes = (fastify: FastifyInstance): void => 
       const record = await prisma.verification.findFirst({
         where: {
           identifier: `otp:${normalizedEmail}`,
-          value: hashedOtp,
           expiresAt: { gt: new Date() },
         },
       });
 
       if (!record) {
+        return reply.status(400).send({ message: 'Invalid or expired code' });
+      }
+
+      let stored: { hash: string; attempts?: number };
+      try {
+        stored = JSON.parse(record.value);
+      } catch {
+        return reply.status(400).send({ message: 'Invalid or expired code' });
+      }
+
+      if (stored.hash !== hashedOtp) {
+        // Wrong guess — bump the per-code attempt counter and invalidate the
+        // code once too many wrong guesses land within its validity window.
+        const attempts = (stored.attempts ?? 0) + 1;
+        if (attempts >= MAX_OTP_ATTEMPTS) {
+          await prisma.verification.delete({ where: { id: record.id } });
+        } else {
+          await prisma.verification.update({
+            where: { id: record.id },
+            data: { value: JSON.stringify({ ...stored, attempts }) },
+          });
+        }
         return reply.status(400).send({ message: 'Invalid or expired code' });
       }
 

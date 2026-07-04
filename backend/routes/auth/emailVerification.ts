@@ -13,6 +13,7 @@ const VERIFICATION_EXPIRY_MINUTES = 5;
 const COMPLETION_EXPIRY_MINUTES = 15;
 const RESEND_COOLDOWN_SECONDS = 60;
 const SIGNUP_OTP_LENGTH = 6;
+const MAX_OTP_ATTEMPTS = 5;
 
 // ── Identifier prefixes ──
 // pending-signup: user has submitted {name, email}, awaiting email click
@@ -37,6 +38,8 @@ interface PendingSignupPayload {
   tokenHash?: string;
   otpHash?: string;
   name: string;
+  // Wrong-guess counter for OTP records; the code is dropped after MAX_OTP_ATTEMPTS.
+  attempts?: number;
 }
 
 /**
@@ -58,7 +61,7 @@ export const startPendingSignup = async (email: string, name: string): Promise<v
   });
 
   const otp = generateSignupOtp();
-  const payload: PendingSignupPayload = { otpHash: sha256(otp), name };
+  const payload: PendingSignupPayload = { otpHash: sha256(otp), name, attempts: 0 };
   const expiresAt = new Date(Date.now() + VERIFICATION_EXPIRY_MINUTES * 60 * 1000);
 
   await prisma.verification.create({
@@ -166,7 +169,22 @@ const consumeSignupOtp = async (
     return null;
   }
 
-  if (!payload.otpHash || payload.otpHash !== hashedOtp) return null;
+  if (!payload.otpHash) return null;
+
+  if (payload.otpHash !== hashedOtp) {
+    // Wrong code — count the failed guess and drop the pending record once it
+    // exceeds MAX_OTP_ATTEMPTS so codes can't be brute-forced within the window.
+    const attempts = (payload.attempts ?? 0) + 1;
+    if (attempts >= MAX_OTP_ATTEMPTS) {
+      await prisma.verification.deleteMany({ where: { id: record.id } });
+    } else {
+      await prisma.verification.update({
+        where: { id: record.id },
+        data: { value: JSON.stringify({ ...payload, attempts }) },
+      });
+    }
+    return null;
+  }
 
   const deleted = await prisma.verification.deleteMany({ where: { id: record.id } });
   if (deleted.count === 0) return null;

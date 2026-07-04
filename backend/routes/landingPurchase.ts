@@ -15,6 +15,7 @@ const log = createLogger('LANDING-PURCHASE');
 const LANDING_PURCHASE_PREFIX = 'landing-purchase:';
 const OTP_EXPIRY_MINUTES = 5;
 const OTP_LENGTH = 6;
+const MAX_OTP_ATTEMPTS = 5;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 const sha256 = (input: string): string =>
@@ -78,7 +79,9 @@ const sendPurchaseCode = async (email: string): Promise<void> => {
   await prisma.verification.create({
     data: {
       identifier: verificationIdentifier(email),
-      value: sha256(otp),
+      // `attempts` counts wrong guesses so the code self-invalidates after
+      // MAX_OTP_ATTEMPTS rather than relying on the IP rate limit alone.
+      value: JSON.stringify({ hash: sha256(otp), attempts: 0 }),
       expiresAt: new Date(Date.now() + OTP_EXPIRY_MINUTES * 60 * 1000),
     },
   });
@@ -94,7 +97,29 @@ const consumePurchaseCode = async (email: string, otp: string): Promise<boolean>
     },
   });
 
-  if (!record || record.value !== sha256(otp)) return false;
+  if (!record) return false;
+
+  let stored: { hash: string; attempts?: number };
+  try {
+    stored = JSON.parse(record.value);
+  } catch {
+    return false;
+  }
+
+  if (stored.hash !== sha256(otp)) {
+    // Wrong guess — count it and invalidate the code after too many, so the
+    // IP rate limit isn't the only defense against code brute-forcing.
+    const attempts = (stored.attempts ?? 0) + 1;
+    if (attempts >= MAX_OTP_ATTEMPTS) {
+      await prisma.verification.deleteMany({ where: { id: record.id } });
+    } else {
+      await prisma.verification.update({
+        where: { id: record.id },
+        data: { value: JSON.stringify({ ...stored, attempts }) },
+      });
+    }
+    return false;
+  }
 
   const deleted = await prisma.verification.deleteMany({ where: { id: record.id } });
   return deleted.count > 0;
