@@ -7,6 +7,7 @@ import type { FastifyRequest, FastifyReply } from 'fastify';
 import { setBootstrapToken, getBootstrapToken } from '../auth/localTokenValidator.js';
 import { verifyLocalToken } from '../auth/jwtKeys.js';
 import { HOSTED_URL } from '../config/hostedUrl.js';
+import { INTERNAL_API_SECRET } from '../config/env.js';
 import { createLogger } from '../utils/logger.js';
 import { getSessionBySpawnId } from '../services/session/sessionManager.js';
 import { getConnectedMCPList } from '../services/mcp/mcp.js';
@@ -25,7 +26,15 @@ const log = createLogger('INTERNAL');
 // interface we 403 instead of leaking the no-auth behavior.
 const isLoopback = (req: FastifyRequest): boolean => {
   const ip = req.ip;
-  return ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1';
+  const ipIsLoopback = ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1';
+  if (!ipIsLoopback) return false;
+  // A same-host reverse proxy can make req.ip read as loopback, so when
+  // INTERNAL_API_SECRET is configured we additionally require a matching
+  // x-internal-secret header. Left unset in local dev, where loopback suffices.
+  if (INTERNAL_API_SECRET && req.headers['x-internal-secret'] !== INTERNAL_API_SECRET) {
+    return false;
+  }
+  return true;
 };
 
 // POST /api/internal/set-token

@@ -3,6 +3,7 @@ import { betterAuth, type BetterAuthOptions } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
 import { prisma } from "../lib/prisma.js";
 import { getCorsOrigins } from "../utils/corsOrigins.js";
+import { ALLOWED_EXTENSION_IDS } from "../config.js";
 
 const MIN_PASSWORD_LENGTH = 8;
 const MAX_PASSWORD_LENGTH = 128;
@@ -16,7 +17,10 @@ const SESSION_REFRESH_INTERVAL_SECONDS = 60 * 60 * 24;
 const COOKIE_CACHE_MAX_AGE_SECONDS = 15 * 60;
 const DEFAULT_AUTH_BASE_URL = "http://localhost:3000";
 const AUTH_BASE_PATH = "/api/auth";
-// chrome-extension://* — the browser extension.
+// chrome-extension://<id> — the pinned Crux browser extension(s), derived from
+// ALLOWED_EXTENSION_IDS so this matches the CORS allow-list exactly (config.ts).
+// A bare wildcard here would trust every installed extension, contradicting that
+// pinned allow-list.
 // https://api.crux.org.in — synthetic same-origin value forged by the
 // packaged Electron app's main process (electron/main.js webRequest handler)
 // so better-auth stops rejecting renderer requests as "Missing or null
@@ -26,7 +30,7 @@ const AUTH_BASE_PATH = "/api/auth";
 // trusted host or better-auth rejects with INVALID_CALLBACKURL, and the
 // deployed frontend (e.g. https://crux.org.in) lives there.
 const TRUSTED_ORIGINS = [
-  "chrome-extension://*",
+  ...[...ALLOWED_EXTENSION_IDS].map((id) => `chrome-extension://${id}`),
   "https://api.crux.org.in",
   ...getCorsOrigins(),
 ];

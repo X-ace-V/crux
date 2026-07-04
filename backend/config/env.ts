@@ -105,7 +105,7 @@ export const APP_VERSION = process.env.npm_package_version || '0.0.0';
 // ANALYTICS_DATABASE_URL is required in hosted prod; optional everywhere else
 // (writes become no-ops). DISCORD_ERROR_WEBHOOK is optional everywhere.
 const isLocalRuntime = process.env.CRUX_RUNTIME === 'local';
-const REQUIRED_SECRETS: string[] = isLocalRuntime ? [] : ['BETTER_AUTH_SECRET'];
+const REQUIRED_SECRETS: string[] = isLocalRuntime ? [] : ['BETTER_AUTH_SECRET', 'DATABASE_URL'];
 if (isProd && !isLocalRuntime) {
   REQUIRED_SECRETS.push('ANALYTICS_DATABASE_URL');
 }
@@ -122,3 +122,8 @@ if (missingSecrets.length > 0) {
 
 export const ANALYTICS_DATABASE_URL = process.env.ANALYTICS_DATABASE_URL || '';
 export const DISCORD_ERROR_WEBHOOK = process.env.DISCORD_ERROR_WEBHOOK || '';
+
+// Optional shared secret for /api/internal/* (defense in depth behind the
+// loopback guard). Only enforced when set — empty in local dev so loopback
+// alone still admits the opencode plugin subprocess.
+export const INTERNAL_API_SECRET = process.env.INTERNAL_API_SECRET || '';
