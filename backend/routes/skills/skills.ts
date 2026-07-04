@@ -4,7 +4,7 @@ import type { FastifyRequest, FastifyReply } from 'fastify';
 import AdmZip from 'adm-zip';
 import path from 'path';
 import fs from 'fs';
-import { state } from '../../state.js';
+import { globalState } from '../../state.js';
 import { getUserPaths } from '../../config.js';
 import { loadAllSkills, loadSkill } from '../../services/skills/skills.js';
 import {
@@ -22,6 +22,19 @@ import { getRegisteredProjects } from '../../services/skills/projectRegistry.js'
 import { createLogger } from '../../utils/logger.js';
 
 const log = createLogger('SKILLS');
+
+// Resolve the deploy target from the CALLER'S OWN session, not the legacy
+// global proxy (which returns an arbitrary tenant's session on hosted and would
+// deploy one user's skill into another user's folder).
+const resolveCallerFolderPath = (username?: string): string | null => {
+  if (!username) return null;
+  for (const [, sessionState] of globalState.sessions) {
+    if (sessionState.username === username && sessionState.folderPath) {
+      return sessionState.folderPath;
+    }
+  }
+  return null;
+};
 
 // POST /api/skills/custom — upload a skill
 
@@ -119,8 +132,9 @@ export const addCustomSkillRoute = async (
     // Name is derived from SKILL.md frontmatter, not the filename
     const config = addCustomSkill({ scope, projects, files: skillFiles, userId: username });
 
-    if (state.currentFolderPath) {
-      await deploySkillsToProject(state.currentFolderPath, username);
+    const folderPath = resolveCallerFolderPath(username);
+    if (folderPath) {
+      await deploySkillsToProject(folderPath, username);
     }
 
     return { success: true, skill: config };
@@ -199,8 +213,9 @@ export const updateCustomSkillRoute = async (
     return reply.code(500).send({ error: 'Failed to update custom skill' });
   }
 
-  if (state.currentFolderPath) {
-    await deploySkillsToProject(state.currentFolderPath, username);
+  const folderPath = resolveCallerFolderPath(username);
+  if (folderPath) {
+    await deploySkillsToProject(folderPath, username);
   }
 
   return { success: true, skill: updated };
@@ -248,8 +263,9 @@ export const updateSkillContentRoute = async (
     const username = (req as any).authUser?.slug;
     const updated = updateSkillContent(id, content, username);
 
-    if (state.currentFolderPath) {
-      await deploySkillsToProject(state.currentFolderPath, username);
+    const folderPath = resolveCallerFolderPath(username);
+    if (folderPath) {
+      await deploySkillsToProject(folderPath, username);
     }
 
     return { success: true, skill: updated };

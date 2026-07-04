@@ -79,7 +79,20 @@ const readSkillFromDirectory = (
 };
 
 const resolveBundledSkillDirectory = (skillName: string): string | null => {
-  const bundledSkillDirectory = path.join(BUNDLED_SKILLS_DIRECTORY, skillName);
+  // Guard against path traversal: `skillName` reaches here from
+  // GET /api/skills/:name/content, so reject separators / `..` and confirm the
+  // resolved path stays inside BUNDLED_SKILLS_DIRECTORY before touching disk.
+  if (!skillName || skillName.includes('/') || skillName.includes('\\') || skillName.includes('\0')) {
+    return null;
+  }
+
+  const bundledSkillDirectory = path.resolve(BUNDLED_SKILLS_DIRECTORY, skillName);
+  const skillsRoot = path.resolve(BUNDLED_SKILLS_DIRECTORY);
+  if (bundledSkillDirectory !== path.join(skillsRoot, skillName) ||
+      !(bundledSkillDirectory + path.sep).startsWith(skillsRoot + path.sep)) {
+    return null;
+  }
+
   const bundledSkillPath = path.join(bundledSkillDirectory, SKILL_MARKDOWN_FILE);
 
   if (!fs.existsSync(bundledSkillPath)) {

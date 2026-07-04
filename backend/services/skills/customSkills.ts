@@ -64,9 +64,23 @@ const ensureDirectory = (directoryPath: string): void => {
 
 const writeSkillFiles = (skillDirectory: string, files: Record<string, Buffer>): boolean => {
   let hasScripts = false;
+  const skillDirectoryRoot = path.resolve(skillDirectory);
 
   for (const [relativePath, fileBuffer] of Object.entries(files)) {
-    const targetFilePath = path.join(skillDirectory, relativePath);
+    // Zip Slip guard: reject absolute entry names and any path that escapes the
+    // skill directory (e.g. via ../ segments) before writing.
+    if (path.isAbsolute(relativePath)) {
+      log.warn(`Skipping skill file with absolute path: ${relativePath}`);
+      continue;
+    }
+
+    const targetFilePath = path.resolve(skillDirectoryRoot, relativePath);
+    const relativeToRoot = path.relative(skillDirectoryRoot, targetFilePath);
+    if (relativeToRoot.startsWith('..') || path.isAbsolute(relativeToRoot)) {
+      log.warn(`Skipping skill file outside skill directory: ${relativePath}`);
+      continue;
+    }
+
     ensureDirectory(path.dirname(targetFilePath));
     fs.writeFileSync(targetFilePath, fileBuffer);
 
