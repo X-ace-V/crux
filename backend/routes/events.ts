@@ -6,7 +6,8 @@ import { getOwnedAdapter, LOCAL_OWNER } from '../channels/channelRouter.js';
 import { createLogger } from '../utils/logger.js';
 import { acquireSSESlot, releaseSSESlot } from '../middleware/rateLimit.js';
 import { stopSession } from '../services/session/sessionManager.js';
-import { getPrimaryCorsOrigin } from '../utils/corsOrigins.js';
+import { getPrimaryCorsOrigin, getCorsOrigins } from '../utils/corsOrigins.js';
+import { isAllowedExtensionOrigin } from '../config.js';
 
 const log = createLogger('SSE');
 
@@ -31,14 +32,24 @@ export const eventsRoute = (req: FastifyRequest, reply: FastifyReply): void => {
 
   const { raw } = reply;
 
-  const origin = req.headers.origin || getPrimaryCorsOrigin();
-  raw.writeHead(200, {
+  // Only reflect the Origin into ACAO if it passes the CORS allowlist (same
+  // check the HTTP layer uses in server-hosted.ts). Never echo an arbitrary
+  // origin alongside Allow-Credentials — that would defeat the allowlist.
+  const requestOrigin = req.headers.origin;
+  const originAllowed = requestOrigin
+    ? (getCorsOrigins().includes(requestOrigin) || isAllowedExtensionOrigin(requestOrigin))
+    : true;
+  const responseHeaders: Record<string, string> = {
     'Content-Type': 'text/event-stream',
     'Cache-Control': 'no-cache',
     'Connection': 'keep-alive',
-    'Access-Control-Allow-Origin': origin,
-    'Access-Control-Allow-Credentials': 'true',
-  });
+  };
+  if (originAllowed) {
+    // Absent Origin (same-origin EventSource) falls back to the primary origin.
+    responseHeaders['Access-Control-Allow-Origin'] = requestOrigin || getPrimaryCorsOrigin();
+    responseHeaders['Access-Control-Allow-Credentials'] = 'true';
+  }
+  raw.writeHead(200, responseHeaders);
 
   // A new SSE client connected — cancel any pending cleanup grace timer
   if (disconnectGraceTimer) {
@@ -46,6 +57,50 @@ export const eventsRoute = (req: FastifyRequest, reply: FastifyReply): void => {
     disconnectGraceTimer = null;
     log.info('SSE reconnect detected, cancelled session cleanup grace timer');
   }
+
+  // ── Per-user event scoping ──
+  // globalState.sseClients is process-global and sendSSE() broadcasts every
+  // event to every client, so on hosted multi-tenant a client would otherwise
+  // receive (and, on reconnect, replay) other tenants' streams. Wrap this
+  // client's write so it only ever emits events belonging to the authed user:
+  // an event is owned by whoever owns its session (SSE payloads carry
+  // sessionId), matched against the caller's slug/id — the same identity
+  // convention used by the ownership checks in routes/sessions/*. This filter
+  // covers both live broadcasts and buffer replay (replayEventsAfter also
+  // writes through this client), so the shared eventBuffer is effectively
+  // scoped per user without changing the global buffer.
+  const clientSlug = (req as any).authUser?.slug as string | undefined;
+  const clientId = (req as any).authUser?.id as string | undefined;
+
+  const eventBelongsToClient = (payload: unknown): boolean => {
+    // No resolved identity (should not happen post-auth) → don't filter.
+    if (!clientSlug && !clientId) return true;
+    if (typeof payload !== 'string') return true;
+    const match = /\ndata: (.+)\n\n$/.exec(payload);
+    if (!match) return true; // heartbeats / comment frames carry no data
+    let data: any;
+    try { data = JSON.parse(match[1]); } catch { return true; }
+    if (!data || typeof data !== 'object') return true;
+    const sid = data.sessionId;
+    if (typeof sid === 'string') {
+      const owner = globalState.sessions.get(sid);
+      // Unknown session (torn down / not yet registered) → deliver, so the
+      // owner never loses teardown events; a known session must match.
+      if (!owner) return true;
+      return owner.username === clientSlug || owner.userId === clientId;
+    }
+    // Per-user channel/status events carry an explicit owner id.
+    const ownerId = data.ownerCruxUserId;
+    if (typeof ownerId === 'string') return ownerId === clientId;
+    // Global/system events (backend connected, logs) → everyone.
+    return true;
+  };
+
+  const originalWrite = raw.write.bind(raw);
+  (raw as any).write = (chunk: any, ...rest: any[]): boolean => {
+    if (!eventBelongsToClient(chunk)) return true;
+    return (originalWrite as any)(chunk, ...rest);
+  };
 
   // Add to the set of active SSE clients (supports multiple browser windows)
   globalState.sseClients.add(raw);

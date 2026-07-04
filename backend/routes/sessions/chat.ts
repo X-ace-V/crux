@@ -221,6 +221,12 @@ export const cancelRoute = async (req: FastifyRequest<{ Body: CancelBody }>, rep
     return reply.code(404).send({ error: 'No active session found' });
   }
 
+  // Ownership guard: only the session's owner may abort its turn.
+  const cancelUserId = (req as any).authUser?.id;
+  if (sessionState.userId && cancelUserId && sessionState.userId !== cancelUserId) {
+    return reply.code(403).send({ error: 'Access denied' });
+  }
+
   try {
     sessionState.wasCancelled = true;
     await sessionState.client.session.abort({
@@ -257,6 +263,12 @@ export const compactRoute = async (req: FastifyRequest<{ Body: CompactBody }>, r
   if (!sessionState || !sessionState.client || !sessionState.opencodeSession?.id) {
     log.debug(`Compact 404 - sessionId=${sessionId}, found=${!!sessionState}, client=${!!sessionState?.client}, opcId=${sessionState?.opencodeSession?.id || 'null'}`);
     return reply.code(404).send({ error: 'No active session found' });
+  }
+
+  // Ownership guard: only the session's owner may summarize/compact it.
+  const compactUserId = (req as any).authUser?.id;
+  if (sessionState.userId && compactUserId && sessionState.userId !== compactUserId) {
+    return reply.code(403).send({ error: 'Access denied' });
   }
 
   const provider = providerID || sessionState.currentProvider;
@@ -414,6 +426,16 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
 
   // ── Session Resolution ──
   let activeState = smGetSession(sessionId);
+
+  // Ownership guard: a live session resolved from the process-global map must
+  // belong to the caller. Without this a tenant could hijack another tenant's
+  // running session by supplying its id — adopting its activeState below and
+  // reassigning userId to themselves. Unowned (boot/pre-warm) sessions have no
+  // userId yet and fall through to be claimed normally.
+  const callerId = (req as any).authUser?.id;
+  if (activeState && activeState.userId && callerId && activeState.userId !== callerId) {
+    return reply.code(403).send({ error: 'Access denied' });
+  }
 
   if (!activeState) {
     // No running server for this sessionId. Two cases:

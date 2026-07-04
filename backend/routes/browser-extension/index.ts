@@ -71,7 +71,7 @@ export const registerBrowserExtensionRoutes = (fastify: FastifyInstance): void =
   fastify.get('/agent/chat/:projectId/messages', { config: { rateLimit: rl('read') } }, messagesRoute);
 
   // ── SSE Stream ──
-  fastify.get('/agent/chat/:sessionId/stream', streamRoute);
+  fastify.get('/agent/chat/:sessionId/stream', { config: { rateLimit: rl('read') } }, streamRoute);
 
   // ── Projects ──
   fastify.get('/agent/projects', { config: { rateLimit: rl('read') } }, listProjectsRoute);

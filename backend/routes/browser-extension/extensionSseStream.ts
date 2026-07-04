@@ -1,6 +1,7 @@
 // routes/browser-extension/extensionSseStream.ts
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import { extensionState, getSessionForUser, type ExtensionSession } from '../../services/browser-extension/extensionState.js';
+import { isAllowedExtensionOrigin } from '../../config.js';
 import { createLogger } from '../../utils/logger.js';
 
 const log = createLogger('EXT-STREAM');
@@ -23,15 +24,31 @@ export const streamRoute = (
     raw.end('Authentication required');
     return;
   }
-  const origin = req.headers.origin || '*';
 
-  raw.writeHead(200, {
+  // Ownership guard: never attach to or overwrite a session owned by another
+  // user. getSessionForUser hides foreign sessions, so check the raw map here
+  // before the placeholder .set() below can clobber a victim's live session.
+  const existingSession = extensionState.sessions.get(sessionId);
+  if (existingSession && existingSession.username !== username) {
+    raw.writeHead(403, { 'Content-Type': 'text/plain' });
+    raw.end('Forbidden');
+    return;
+  }
+
+  // Only echo the request origin if it's an allowed extension origin; otherwise
+  // omit ACAO rather than reflecting an arbitrary origin.
+  const origin = req.headers.origin;
+  const sseHeaders: Record<string, string> = {
     'Content-Type': 'text/event-stream',
     'Cache-Control': 'no-cache',
     'Connection': 'keep-alive',
-    'Access-Control-Allow-Origin': origin,
     'Access-Control-Allow-Credentials': 'true',
-  });
+  };
+  if (origin && isAllowedExtensionOrigin(origin)) {
+    sseHeaders['Access-Control-Allow-Origin'] = origin;
+  }
+
+  raw.writeHead(200, sseHeaders);
 
   let extensionSession = getSessionForUser(sessionId, username);
   if (!extensionSession) {
