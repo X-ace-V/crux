@@ -67,7 +67,7 @@ import { getCorsOrigins } from './utils/corsOrigins.js';
 const log = createLogger('SERVER');
 const httpLog = createLogger('HTTP');
 
-const fastify = Fastify({ logger: false });
+const fastify = Fastify({ logger: false, trustProxy: true });
 
 // ── Limits ──
 const MAX_UPLOAD_SIZE_BYTES = 30 * 1024 * 1024;
@@ -423,6 +423,21 @@ const shutdownAllAdapters = async (): Promise<void> => {
     try { await adapter.shutdown(); } catch {}
   }
 };
+
+// Dodo's webhook HMAC is computed over the exact raw request bytes it sent.
+// Fastify's default parser discards those bytes, so re-serializing req.body
+// (JSON.stringify) can differ by whitespace/key-order/unicode and break
+// verification. Wrap the default (secure) JSON parser so every other route
+// keeps identical behaviour, but stash the raw string on the webhook request
+// so payments/webhook.ts can verify against exactly what Dodo signed.
+const defaultJsonParser = fastify.getDefaultJsonParser('ignore', 'ignore');
+fastify.addContentTypeParser('application/json', { parseAs: 'string' }, (req, body, done) => {
+  if (typeof req.url === 'string' && req.url.startsWith('/api/billing/webhooks/dodo')) {
+    (req as unknown as { rawBody?: string }).rawBody =
+      typeof body === 'string' ? body : (body as Buffer).toString('utf8');
+  }
+  defaultJsonParser(req, body as string, done);
+});
 
 await fastify.register(cors, {
   origin: (origin, cb) => {

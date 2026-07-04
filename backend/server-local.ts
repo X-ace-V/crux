@@ -79,7 +79,7 @@ const DEFAULT_LOCAL_PORT = 47561;
 const MAX_UPLOAD_SIZE_BYTES = 30 * 1024 * 1024;
 const RATE_LIMIT_FALLBACK_TTL_MS = 60000;
 
-const fastify = Fastify({ logger: false });
+const fastify = Fastify({ logger: false, trustProxy: true });
 
 const PORT = parseInt(process.env.CRUX_BACKEND_PORT || String(DEFAULT_LOCAL_PORT), 10);
 

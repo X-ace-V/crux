@@ -70,10 +70,18 @@ export const billingWebhookRoute = async (
     return;
   }
 
-  // Fastify parses JSON bodies by default — we need the raw bytes for HMAC.
-  // We re-stringify req.body; since we know Dodo sends canonical JSON with
-  // no surprising whitespace this round-trips byte-for-byte.
-  const rawBody = typeof req.body === 'string' ? req.body : JSON.stringify(req.body);
+  // HMAC must be verified against the exact bytes Dodo signed, not a
+  // re-serialization of the parsed body (whitespace/key-order/unicode drift
+  // would break verification). server-hosted.ts stashes the raw request
+  // string on `req.rawBody` for this route; fall back to re-stringifying only
+  // if the capture is somehow absent.
+  const capturedRaw = (req as unknown as { rawBody?: string }).rawBody;
+  const rawBody =
+    typeof capturedRaw === 'string'
+      ? capturedRaw
+      : typeof req.body === 'string'
+        ? req.body
+        : JSON.stringify(req.body);
 
   const ok = verifyDodoWebhookSignature({
     id: webhookId,
