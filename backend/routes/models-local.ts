@@ -140,6 +140,7 @@ export const refreshLocalEndpointRoute = async (
   req: FastifyRequest<{ Params: EndpointParams }>,
   reply: FastifyReply,
 ) => {
+  if (!requireLocalRuntime(reply)) return;
   const username = requireUsername(req, reply);
   if (!username) return;
 

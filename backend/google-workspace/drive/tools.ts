@@ -714,6 +714,9 @@ async function importToGoogleDoc(drive: drive_v3.Drive, args: Args): Promise<str
     await assertSafeRemoteUrl(fileUrl!);
     const resp = await axios.get(fileUrl!, {
       responseType: 'arraybuffer',
+      // Do not follow redirects: assertSafeRemoteUrl validated only the initial
+      // host, so a 30x into 169.254.x/127.0.0.1/RFC1918 would bypass the guard.
+      maxRedirects: 0,
       timeout: REMOTE_FETCH_TIMEOUT_MS,
       maxContentLength: REMOTE_FETCH_MAX_BYTES,
       maxBodyLength: REMOTE_FETCH_MAX_BYTES,
@@ -825,6 +828,9 @@ async function createDriveFile(drive: drive_v3.Drive, args: Args): Promise<strin
 
     const resp = await axios.get(fileUrl, {
       responseType: 'arraybuffer',
+      // Do not follow redirects: assertSafeRemoteUrl validated only the initial
+      // host, so a 30x into 169.254.x/127.0.0.1/RFC1918 would bypass the guard.
+      maxRedirects: 0,
       timeout: REMOTE_FETCH_TIMEOUT_MS,
       maxContentLength: REMOTE_FETCH_MAX_BYTES,
       maxBodyLength: REMOTE_FETCH_MAX_BYTES,
