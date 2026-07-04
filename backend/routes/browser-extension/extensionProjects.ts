@@ -7,6 +7,21 @@ import { extensionState, getUserProjects, getUserSessions, type ExtensionProject
 import { warmExtensionSession } from '../../services/browser-extension/extensionSessionManager.js';
 import { getAllProviderKeys } from '../../services/storage/apiKeys.js';
 import { getDefaultModelForProvider } from '../../config/modelConfig.js';
+import { getUserPaths } from '../../config.js';
+
+// The browser-agent spawn cwd is always getUserPaths(username).browserAgentDir,
+// so a project's rootPath must resolve to a location inside that per-user dir.
+// Treat the client value as a path relative to browserAgentDir and reject
+// anything that escapes it (absolute paths, `..` traversal). Returns undefined
+// for an invalid value so the caller can fall back to the default.
+const sanitizeRootPath = (username: string, rootPath?: string): string | undefined => {
+  if (rootPath == null || rootPath === '') return undefined;
+  const base = getUserPaths(username).browserAgentDir;
+  const resolved = path.resolve(base, rootPath);
+  const rel = path.relative(base, resolved);
+  if (rel !== '' && (rel.startsWith('..') || path.isAbsolute(rel))) return undefined;
+  return resolved;
+};
 
 // GET /agent/projects
 export const listProjectsRoute = async (req: FastifyRequest, reply: FastifyReply) => {
@@ -50,16 +65,20 @@ export const createProjectRoute = async (
 ) => {
   const username = (req as any).authUser?.slug;
   if (!username) return reply.code(401).send({ error: 'Authentication required' });
+  // Whitelist only the fields a client is allowed to set; ignore anything else
+  // in the body. rootPath is additionally validated below.
   const { id, name, rootPath, preferredCli, selectedModel, useCcr, enableChromeMcp } = req.body;
 
   const projectId = id || `proj-${Date.now()}`;
   const mapKey = `${username}:${projectId}`;
   const existingProject = extensionState.projects.get(mapKey);
 
+  const safeRootPath = sanitizeRootPath(username, rootPath);
+
   const project: ExtensionProject = {
     id: projectId,
     name: name || existingProject?.name || 'Browser Agent',
-    rootPath: rootPath || existingProject?.rootPath || path.join(os.homedir(), 'CruxBrowser'),
+    rootPath: safeRootPath || existingProject?.rootPath || getUserPaths(username).browserAgentDir,
     preferredCli: preferredCli ?? existingProject?.preferredCli,
     selectedModel: selectedModel ?? existingProject?.selectedModel,
     useCcr: useCcr ?? existingProject?.useCcr,
@@ -96,9 +115,13 @@ export const defaultRootRoute = async (
   req: FastifyRequest<{ Body: { projectName?: string } }>,
   reply: FastifyReply,
 ) => {
+  const username = (req as any).authUser?.slug;
+  if (!username) return reply.code(401).send({ error: 'Authentication required' });
   const { projectName } = req.body;
-  const name = projectName || 'CruxBrowser';
-  return { path: path.join(os.homedir(), name) };
+  // Return the per-user browser-agent dir (or a subfolder for a named project)
+  // instead of the server process home directory.
+  const base = getUserPaths(username).browserAgentDir;
+  return { path: projectName ? path.join(base, projectName) : base };
 };
 
 // GET /agent/projects/:projectId/sessions

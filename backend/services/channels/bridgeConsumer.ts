@@ -176,7 +176,9 @@ const consumeStream = async (token: string): Promise<void> => {
           // Desktop → cloud chat prompt — only the cloud device runs it.
           if (isCloudDevice()) {
             try {
-              void handleRemoteChatOnCloud(JSON.parse(data));
+              handleRemoteChatOnCloud(JSON.parse(data)).catch((err) => {
+                log.error(`failed to handle remote_chat event: ${errMsg(err)}`);
+              });
             } catch (err) {
               log.error(`failed to handle remote_chat event: ${errMsg(err)}`);
             }
@@ -185,7 +187,9 @@ const consumeStream = async (token: string): Promise<void> => {
           // Cloud → desktop reply — only the desktop renders it.
           if (!isCloudDevice()) {
             try {
-              void handleRemoteChatReplyOnDesktop(JSON.parse(data));
+              handleRemoteChatReplyOnDesktop(JSON.parse(data)).catch((err) => {
+                log.error(`failed to handle remote_chat_reply event: ${errMsg(err)}`);
+              });
             } catch (err) {
               log.error(`failed to handle remote_chat_reply event: ${errMsg(err)}`);
             }
@@ -204,7 +208,9 @@ const consumeStream = async (token: string): Promise<void> => {
           // Desktop → cloud session query (list/detail/delete) — cloud answers.
           if (isCloudDevice()) {
             try {
-              void handleRemoteQueryOnCloud(JSON.parse(data));
+              handleRemoteQueryOnCloud(JSON.parse(data)).catch((err) => {
+                log.error(`failed to handle remote_query event: ${errMsg(err)}`);
+              });
             } catch (err) {
               log.error(`failed to handle remote_query event: ${errMsg(err)}`);
             }
