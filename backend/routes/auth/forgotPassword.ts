@@ -98,24 +98,36 @@ export const registerForgotPasswordRoutes = (fastify: FastifyInstance): void => 
         return reply.status(400).send({ message: 'Invalid or expired code' });
       }
 
-      let stored: { hash: string; attempts?: number };
+      // Records created before the {hash, attempts} format change stored the
+      // OTP as a bare sha256 hex string. Tolerate those legacy values so codes
+      // issued in the minutes before a deploy still verify after restart.
+      let stored: { hash: string; attempts?: number } | null = null;
       try {
-        stored = JSON.parse(record.value);
+        const parsed = JSON.parse(record.value);
+        if (parsed && typeof parsed === 'object' && typeof parsed.hash === 'string') {
+          stored = parsed;
+        }
       } catch {
-        return reply.status(400).send({ message: 'Invalid or expired code' });
+        // Legacy bare-hash value — handled via the record.value comparison below.
       }
 
-      if (stored.hash !== hashedOtp) {
+      const hashMatches = stored ? stored.hash === hashedOtp : record.value === hashedOtp;
+
+      if (!hashMatches) {
         // Wrong guess — bump the per-code attempt counter and invalidate the
         // code once too many wrong guesses land within its validity window.
-        const attempts = (stored.attempts ?? 0) + 1;
-        if (attempts >= MAX_OTP_ATTEMPTS) {
-          await prisma.verification.delete({ where: { id: record.id } });
-        } else {
-          await prisma.verification.update({
-            where: { id: record.id },
-            data: { value: JSON.stringify({ ...stored, attempts }) },
-          });
+        // Legacy bare-hash records carry no attempts counter (they expire within
+        // minutes), so the cap only applies to the new format.
+        if (stored) {
+          const attempts = (stored.attempts ?? 0) + 1;
+          if (attempts >= MAX_OTP_ATTEMPTS) {
+            await prisma.verification.delete({ where: { id: record.id } });
+          } else {
+            await prisma.verification.update({
+              where: { id: record.id },
+              data: { value: JSON.stringify({ ...stored, attempts }) },
+            });
+          }
         }
         return reply.status(400).send({ message: 'Invalid or expired code' });
       }

@@ -99,24 +99,36 @@ const consumePurchaseCode = async (email: string, otp: string): Promise<boolean>
 
   if (!record) return false;
 
-  let stored: { hash: string; attempts?: number };
+  // Records created before the {hash, attempts} format change stored the OTP as
+  // a bare sha256 hex string. Tolerate those legacy values so codes issued in
+  // the minutes before a deploy still verify after restart.
+  let stored: { hash: string; attempts?: number } | null = null;
   try {
-    stored = JSON.parse(record.value);
+    const parsed = JSON.parse(record.value);
+    if (parsed && typeof parsed === 'object' && typeof parsed.hash === 'string') {
+      stored = parsed;
+    }
   } catch {
-    return false;
+    // Legacy bare-hash value — handled via the record.value comparison below.
   }
 
-  if (stored.hash !== sha256(otp)) {
+  const hashMatches = stored ? stored.hash === sha256(otp) : record.value === sha256(otp);
+
+  if (!hashMatches) {
     // Wrong guess — count it and invalidate the code after too many, so the
-    // IP rate limit isn't the only defense against code brute-forcing.
-    const attempts = (stored.attempts ?? 0) + 1;
-    if (attempts >= MAX_OTP_ATTEMPTS) {
-      await prisma.verification.deleteMany({ where: { id: record.id } });
-    } else {
-      await prisma.verification.update({
-        where: { id: record.id },
-        data: { value: JSON.stringify({ ...stored, attempts }) },
-      });
+    // IP rate limit isn't the only defense against code brute-forcing. Legacy
+    // bare-hash records carry no attempts counter (they expire within minutes),
+    // so the cap only applies to the new format.
+    if (stored) {
+      const attempts = (stored.attempts ?? 0) + 1;
+      if (attempts >= MAX_OTP_ATTEMPTS) {
+        await prisma.verification.deleteMany({ where: { id: record.id } });
+      } else {
+        await prisma.verification.update({
+          where: { id: record.id },
+          data: { value: JSON.stringify({ ...stored, attempts }) },
+        });
+      }
     }
     return false;
   }
