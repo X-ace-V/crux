@@ -81,7 +81,11 @@ export const safeReadJSON = <T>(filePath: string, defaultValue: T): T => {
 export const safeWriteJSON = (filePath: string, data: any): void => {
   try {
     ensureParentDir(filePath);
-    fs.writeFileSync(filePath, JSON.stringify(data, null, 2));
+    // Write to a temp file in the same directory, then atomically rename over
+    // the target so a crash mid-write can never leave a partial file.
+    const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+    fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2));
+    fs.renameSync(tmpPath, filePath);
   } catch (err) {
     log.error(`Failed to write ${filePath}:`, err);
   }

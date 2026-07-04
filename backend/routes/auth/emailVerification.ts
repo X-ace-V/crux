@@ -121,6 +121,8 @@ const consumePendingSignup = async (
       identifier: { startsWith: PENDING_SIGNUP_PREFIX },
       expiresAt: { gt: now },
     },
+    orderBy: { createdAt: 'desc' },
+    take: 200,
   });
 
   for (const record of candidates) {
@@ -234,6 +236,8 @@ export const consumeCompletionToken = async (
       identifier: { startsWith: SIGNUP_COMPLETE_PREFIX },
       expiresAt: { gt: now },
     },
+    orderBy: { createdAt: 'desc' },
+    take: 200,
   });
 
   for (const record of candidates) {
