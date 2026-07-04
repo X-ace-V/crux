@@ -280,10 +280,21 @@ export const getBootSession = (): SessionState | undefined => {
 };
 
 /** Atomically grab and clear the boot session pointer.
- *  Prevents concurrent requests from racing to adopt the same boot server. */
-export const claimBootSession = (): SessionState | undefined => {
+ *  Prevents concurrent requests from racing to adopt the same boot server.
+ *
+ *  Cross-tenant guard: the boot server was pre-warmed with the starter user's
+ *  provider config, API keys / subscription OAuth tokens (in its auth.json), and
+ *  a sandbox path under that user's dir. When a `callerId` is supplied (the chat
+ *  adoption path), only the owning user — or an unowned boot server — may adopt
+ *  it. On mismatch we leave the pointer INTACT and return undefined so the caller
+ *  spawns their own fresh server and the rightful owner can still claim it.
+ *  Callers that pass no `callerId` (teardown paths) claim unconditionally. */
+export const claimBootSession = (callerId?: string): SessionState | undefined => {
   if (!globalState.bootSessionId) return undefined;
   const session = globalState.sessions.get(globalState.bootSessionId);
+  if (session && session.userId && callerId && session.userId !== callerId) {
+    return undefined;
+  }
   globalState.bootSessionId = null;
   return session;
 };

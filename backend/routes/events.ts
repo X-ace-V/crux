@@ -84,9 +84,11 @@ export const eventsRoute = (req: FastifyRequest, reply: FastifyReply): void => {
     const sid = data.sessionId;
     if (typeof sid === 'string') {
       const owner = globalState.sessions.get(sid);
-      // Unknown session (torn down / not yet registered) → deliver, so the
-      // owner never loses teardown events; a known session must match.
-      if (!owner) return true;
+      // Unknown session (torn down, or its events still in the shared 2-min
+      // replay buffer after stopSession removed it): we can no longer attribute
+      // it to a user, so DROP rather than deliver — broadcasting another
+      // tenant's buffered chat content on reconnect is the leak we're closing.
+      if (!owner) return false;
       return owner.username === clientSlug || owner.userId === clientId;
     }
     // Per-user channel/status events carry an explicit owner id.

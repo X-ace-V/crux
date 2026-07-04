@@ -462,7 +462,11 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
     // started before the user added a plugin would never expose its tools. A
     // fresh spawn rebuilds the config and includes them.
     const userHasPlugins = hasCustomPlugins(chatSlug);
-    const bootSession = (priorSandbox || localEndpoint || userHasPlugins) ? null : claimBootSession();
+    // Pass callerId so a boot server pre-warmed for a DIFFERENT tenant is not
+    // adopted here (it carries that tenant's provider keys/OAuth + sandbox);
+    // claimBootSession returns undefined on owner mismatch and we fall through
+    // to spawn a fresh server for the caller (Case 2 below).
+    const bootSession = (priorSandbox || localEndpoint || userHasPlugins) ? null : claimBootSession(callerId);
 
     if (bootSession) {
       const bootHasDb = await getSession(bootSession.sessionId);

@@ -430,7 +430,9 @@ const shutdownAllAdapters = async (): Promise<void> => {
 // verification. Wrap the default (secure) JSON parser so every other route
 // keeps identical behaviour, but stash the raw string on the webhook request
 // so payments/webhook.ts can verify against exactly what Dodo signed.
-const defaultJsonParser = fastify.getDefaultJsonParser('ignore', 'ignore');
+// Keep Fastify's default prototype/constructor-poisoning protection ('error');
+// only reason for a custom parser here is to also capture the raw webhook body.
+const defaultJsonParser = fastify.getDefaultJsonParser('error', 'error');
 fastify.addContentTypeParser('application/json', { parseAs: 'string' }, (req, body, done) => {
   if (typeof req.url === 'string' && req.url.startsWith('/api/billing/webhooks/dodo')) {
     (req as unknown as { rawBody?: string }).rawBody =
