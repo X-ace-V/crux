@@ -17,7 +17,9 @@
     "start": "cross-env NODE_ENV=production node dist/server-hosted.js",
     "start:dev-local": "cross-env NODE_ENV=development node dist/server-hosted.js",
     "admin:set-password": "tsx scripts/setAdminPassword.ts",
-    "download:opencode": "node scripts/download-opencode.cjs"
+    "download:opencode": "node scripts/download-opencode.cjs",
+    "test": "tsx scripts/smoke-bridge-routing.ts",
+    "lint": "tsc --noEmit"
   },
   "keywords": [],
   "author": "",
