@@ -108,8 +108,10 @@ const PROVIDER_VALIDATION: Record<string, {
   body?: (key: string) => string;
 }> = {
   google: {
-    url: (key) => `https://generativelanguage.googleapis.com/v1beta/models?key=${key}`,
-    headers: () => ({}),
+    // Send the key via the x-goog-api-key header rather than `?key=` in the URL
+    // so it can't leak into logs (the URL is logged elsewhere on error).
+    url: () => 'https://generativelanguage.googleapis.com/v1beta/models',
+    headers: (key) => ({ 'x-goog-api-key': key }),
   },
   openai: {
     url: () => 'https://api.openai.com/v1/models',
@@ -183,7 +185,9 @@ async function validateProviderKey(providerId: string, apiKey: string): Promise<
       return `${providerName} rate limit reached. Try again in a moment.`;
     }
 
-    log.warn(`${providerName} key validation returned ${res.status}:`, res.data);
+    // Log only the status, never res.data: a provider that echoes the key in
+    // its error body would otherwise leak the API key into logs.
+    log.warn(`${providerName} key validation returned ${res.status}`);
     return `Invalid API key for ${providerName}`;
   } catch (err) {
     const errMsg = (err as Error).message || '';

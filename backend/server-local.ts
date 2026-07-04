@@ -144,7 +144,10 @@ const logHttpResponse = (requestMethod: string, requestUrl: string, statusCode: 
   // MCP remote servers reject the optional GET SSE channel with 405; our proxy
   // forwards that verbatim. Expected, so keep it out of the access log.
   if (statusCode === 405 && requestMethod === 'GET' && requestUrl.startsWith('/api/mcp-proxy/')) return;
-  const logLine = `${requestMethod} ${requestUrl} ${statusCode} ${elapsedMs}ms`;
+  // Strip the query string before logging: the local JWT can ride as `?token=`
+  // on GET requests, and logging the raw URL would write bearer tokens to logs.
+  const loggedPath = requestUrl.split('?')[0];
+  const logLine = `${requestMethod} ${loggedPath} ${statusCode} ${elapsedMs}ms`;
   if (statusCode >= 500) httpLog.error(logLine);
   else if (statusCode >= 400) httpLog.warn(logLine);
   else httpLog.debug(logLine);
