@@ -395,14 +395,32 @@ export const getDefaultModelForProvider = (providerId: string): string | null =>
   return models[0];
 };
 
-// Returns undefined for both fields when no API keys are configured — callers must handle that.
+// Is this provider usable for chat (i.e. it has models in PROVIDER_MODEL_MAP)?
+// Keys like `deepgram` (speech-to-text) are stored for transcription, not chat,
+// and must never be picked as a chat default.
+export const isChatProvider = (providerId: string | undefined | null): boolean =>
+  !!providerId && (PROVIDER_MODEL_MAP[providerId]?.length ?? 0) > 0;
+
+// Returns undefined for both fields when no CHAT-capable API key is configured —
+// callers must handle that. Skips non-chat keys (e.g. deepgram) so a user who
+// only has, say, google + deepgram gets google, not a provider with no model.
 export const getDynamicDefaults = (
   getConfiguredProviders: () => { id: string }[],
 ): { provider: string | undefined; model: string | undefined } => {
   const keys = getConfiguredProviders();
-  if (keys.length === 0) return { provider: undefined, model: undefined };
+  const chatKey = keys.find((k) => isChatProvider(k.id));
+  if (!chatKey) return { provider: undefined, model: undefined };
 
-  const provider = keys[0].id;
+  const provider = chatKey.id;
   const model = getDefaultModelForProvider(provider) ?? undefined;
   return { provider, model };
 };
+
+// Guidance shown when no chat provider/model can be resolved. Multi-line so the
+// user knows the concrete next steps instead of a dead-end "set up a key".
+export const NO_CHAT_PROVIDER_HELP =
+  'No AI chat provider is set up for this chat yet.\n\n' +
+  'To start chatting:\n' +
+  '• Add a provider key (Google, Anthropic, OpenAI…) in the Crux desktop or web app\n' +
+  '• Then send /provider here to pick it\n' +
+  '• /help — list all commands';
