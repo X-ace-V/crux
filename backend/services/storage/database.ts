@@ -364,6 +364,22 @@ const createTablesOn = (database: Database.Database) => {
     // Column already exists — ignore
   }
 
+  // Migration: remember the last provider/model a session used, so resuming it
+  // (e.g. /continue from a channel) restores that chat's provider/model instead
+  // of falling back to the account default. NULL for sessions that never resolved one.
+  try {
+    database.exec(`ALTER TABLE sessions ADD COLUMN provider TEXT`);
+    log.info('Added provider column to sessions table');
+  } catch {
+    // Column already exists — ignore
+  }
+  try {
+    database.exec(`ALTER TABLE sessions ADD COLUMN model TEXT`);
+    log.info('Added model column to sessions table');
+  } catch {
+    // Column already exists — ignore
+  }
+
   // Index on user_id (must come after ALTER in case column was just added)
   database.exec(`CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON sessions(user_id);`);
 
@@ -583,6 +599,8 @@ const rowToSession = (row: any, messages: Message[]): ChatSession => ({
   opencodeProjectId: row.opencode_project_id,
   originChannel: row.origin_channel ?? null,
   runtime: row.runtime ?? 'local',
+  provider: row.provider ?? null,
+  model: row.model ?? null,
   createdAt: row.created_at,
   updatedAt: row.updated_at,
   messages,
@@ -787,7 +805,7 @@ export const getSessionsPaginated = async (
 
 export const updateSession = async (
   id: string,
-  updates: Partial<Pick<ChatSession, 'title' | 'opencodeSessionId' | 'opencodeProjectId' | 'folderPath' | 'mode' | 'sandboxPath'>>
+  updates: Partial<Pick<ChatSession, 'title' | 'opencodeSessionId' | 'opencodeProjectId' | 'folderPath' | 'mode' | 'sandboxPath' | 'provider' | 'model'>>
 ): Promise<ChatSession | null> => {
   const { db, stmts } = active();
   const row = stmts.getSession.get(id) as any;
@@ -803,6 +821,8 @@ export const updateSession = async (
   if (updates.folderPath !== undefined) { setClauses.push('folder_path = @folderPath'); params.folderPath = updates.folderPath; }
   if (updates.mode !== undefined) { setClauses.push('mode = @mode'); params.mode = updates.mode; }
   if (updates.sandboxPath !== undefined) { setClauses.push('sandbox_path = @sandboxPath'); params.sandboxPath = updates.sandboxPath; }
+  if (updates.provider !== undefined) { setClauses.push('provider = @provider'); params.provider = updates.provider; }
+  if (updates.model !== undefined) { setClauses.push('model = @model'); params.model = updates.model; }
 
   db.prepare(`UPDATE sessions SET ${setClauses.join(', ')} WHERE id = @id`).run(params);
 

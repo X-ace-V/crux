@@ -23,7 +23,7 @@ import {
   updateSession,
 } from '../services/storage/database.js';
 import { getProviderKeysForChannel } from '../services/storage/apiKeys.js';
-import { getDynamicDefaults, getDefaultModelForProvider, PROVIDER_MODEL_MAP } from '../config/modelConfig.js';
+import { getDynamicDefaults, getDefaultModelForProvider, PROVIDER_MODEL_MAP, isChatProvider, NO_CHAT_PROVIDER_HELP } from '../config/modelConfig.js';
 import { generateSystemPrompt } from '../services/session/systemPrompt.js';
 import { parseCommand, matchProjectCommand, matchProjectByName, unescapeCommandName, generateStartText, generateStatusText } from './commandParser.js';
 import { getUser, bindSession } from './pairingStore.js';
@@ -222,10 +222,12 @@ const handleProviderCommand = async (
     return;
   }
   const storedKeys = getProviderKeysForChannel(resolvedUsername);
-  const configuredProviders = storedKeys.map(k => k.id);
+  // Only chat-capable providers can be switched to — a stored deepgram
+  // (speech-to-text) key is not a valid chat provider and must not be offered.
+  const configuredProviders = storedKeys.map(k => k.id).filter(isChatProvider);
 
   if (configuredProviders.length === 0) {
-    await adapter.sendTextMessage(msg.channelUserId, 'No AI providers configured. Please set up API keys in the web interface.');
+    await adapter.sendTextMessage(msg.channelUserId, NO_CHAT_PROVIDER_HELP);
     return;
   }
 
@@ -282,7 +284,10 @@ const handleModelCommand = async (
   }
 
   if (models.length === 0) {
-    await adapter.sendTextMessage(msg.channelUserId, `No models configured for ${currentProvider}.`);
+    await adapter.sendTextMessage(
+      msg.channelUserId,
+      `"${currentProvider}" has no chat models.\nSend /provider to switch to a chat provider (e.g. google, anthropic).`,
+    );
     return;
   }
 
@@ -303,7 +308,7 @@ const switchProvider = async (
 ): Promise<void> => {
   const defaultModel = getDefaultModelForProvider(providerId);
   if (!defaultModel) {
-    await adapter.sendTextMessage(msg.channelUserId, `No models available for ${providerId}.`);
+    await adapter.sendTextMessage(msg.channelUserId, `"${providerId}" is not a chat provider (no models). Pick a chat provider like google or anthropic.`);
     return;
   }
 
@@ -320,6 +325,8 @@ const switchProvider = async (
   }
   sessionState.currentProvider = providerId;
   sessionState.currentModel = defaultModel;
+  // Remember the switch so /continue resumes this chat with this provider/model.
+  updateSession(sessionState.sessionId, { provider: providerId, model: defaultModel }).catch(() => {});
 
   await adapter.sendTextMessage(msg.channelUserId, `Switched to *${providerId}* / *${defaultModel}*`);
 };
@@ -336,6 +343,7 @@ const switchModel = async (
   }
 
   sessionState.currentModel = modelId;
+  updateSession(sessionState.sessionId, { model: modelId }).catch(() => {});
   await adapter.sendTextMessage(msg.channelUserId, `Switched to model: *${modelId}*`);
 };
 
@@ -544,10 +552,23 @@ const handleContinueCommand = async (
     await bindSession(msg.channelType, msg.channelUserId, sessionId);
 
     const storedKeys = getProviderKeysForChannel(continueSlug);
-    const { provider, model } = getDynamicDefaults(() => storedKeys);
+    // Restore the provider/model this chat last used, as long as the key still
+    // exists and is chat-capable; otherwise fall back to the account default.
+    let provider: string | undefined;
+    let model: string | undefined;
+    if (
+      match.provider && match.model &&
+      isChatProvider(match.provider) &&
+      storedKeys.some((k) => k.id === match.provider)
+    ) {
+      provider = match.provider;
+      model = match.model;
+    } else {
+      ({ provider, model } = getDynamicDefaults(() => storedKeys));
+    }
 
     if (!provider || !model) {
-      await adapter.sendTextMessage(msg.channelUserId, 'No AI provider configured. Please set up an API key in the web interface.');
+      await adapter.sendTextMessage(msg.channelUserId, NO_CHAT_PROVIDER_HELP);
       return;
     }
 

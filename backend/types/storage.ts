@@ -109,6 +109,10 @@ export interface ChatSession {
   // Where the session executes: 'local' (this device) or 'cloud' (paired VPS).
   // Immutable; chosen when the chat's first message is sent.
   runtime: 'local' | 'cloud';
+  // Last provider/model this chat used, so resuming it restores that choice
+  // instead of the account default. NULL until the session resolves one.
+  provider?: string | null;
+  model?: string | null;
   createdAt: string;
   updatedAt: string;
   messages: Message[];

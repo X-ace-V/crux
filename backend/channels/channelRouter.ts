@@ -22,7 +22,7 @@ import {
   updateSession,
 } from '../services/storage/database.js';
 import { getProviderKeysForChannel } from '../services/storage/apiKeys.js';
-import { getDynamicDefaults } from '../config/modelConfig.js';
+import { getDynamicDefaults, NO_CHAT_PROVIDER_HELP } from '../config/modelConfig.js';
 import { generateSandboxSystemPrompt } from '../services/session/systemPrompt.js';
 import { buildMarkdownMemoryPrompt, ensureMarkdownMemoryFiles } from '../services/memory/markdownMemory.js';
 import { buildConversationReplay } from '../services/session/contextReplay.js';
@@ -719,7 +719,7 @@ const firePrompt = async (
   if (!provider || !model) {
     log.error(`${tag} firePrompt: no provider/model resolved (storedKeys=${storedKeys.length}, current=${sessionState.currentProvider}/${sessionState.currentModel})`);
     busySessions.delete(sessionState.sessionId);
-    await adapter.sendTextMessage(msg.channelUserId, 'No AI provider configured. Please set up an API key in the web interface.');
+    await adapter.sendTextMessage(msg.channelUserId, NO_CHAT_PROVIDER_HELP);
     return;
   }
   log.info(`${tag} firePrompt: provider=${provider} model=${model}`);
@@ -736,6 +736,10 @@ const firePrompt = async (
 
   sessionState.currentProvider = provider;
   sessionState.currentModel = model;
+  // Persist the chat's provider/model so a later /continue resumes with this
+  // choice instead of the account default. (Channel messages are human-paced,
+  // so this extra cheap UPDATE per message is negligible.)
+  updateSession(sessionState.sessionId, { provider, model }).catch(() => {});
   ensureMarkdownMemoryFiles(sessionState.username);
 
   const userMessageId = `user-${Date.now()}`;
