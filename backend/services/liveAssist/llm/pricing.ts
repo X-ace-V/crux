@@ -27,6 +27,7 @@ const PRICES_PER_M_TOKENS: Record<string, { input: number; output: number }> = {
 
   // Anthropic
   'claude-haiku-4-5':   { input: 1.00, output: 5.00 },
+  'claude-fable-5':     { input: 25.00, output: 125.00 },
   'claude-sonnet-5':    { input: 3.00, output: 15.00 },
   'claude-sonnet-4-5':  { input: 3.00, output: 15.00 },
   'claude-opus-4-7':    { input: 5.00, output: 25.00 },
@@ -55,6 +56,7 @@ const PRICES_PER_M_TOKENS: Record<string, { input: number; output: number }> = {
   'google/gemini-3.1-flash-lite':    { input: 0.11, output: 0.42 },
   'google/gemini-3-flash-preview':   { input: 0.53, output: 3.18 },
   'anthropic/claude-haiku-4.5':      { input: 1.06, output: 5.30 },
+  'anthropic/claude-fable-5':        { input: 26.50, output: 132.50 },
   'anthropic/claude-sonnet-5':       { input: 3.18, output: 15.90 },
   'anthropic/claude-sonnet-4.5':     { input: 3.18, output: 15.90 },
   'anthropic/claude-opus-4.7':       { input: 5.30, output: 26.50 },

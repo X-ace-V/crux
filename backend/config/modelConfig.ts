@@ -109,6 +109,27 @@ const MODEL_CONFIGS: Record<string, ModelConfig> = {
     temperature: false,
     limit: { context: 1048576, output: 65536 },
   },
+  // Claude Fable 5 — Anthropic's newest flagship (Mythos-class, a tier above Opus).
+  // Brand new, so not in the bundled opencode's built-in catalog; declare it
+  // explicitly (native + OpenRouter) to avoid ProviderModelNotFoundError. Same
+  // 1M-context / 64k-output surface as Opus 4.8; adaptive-thinking only and rejects
+  // sampling params (same request surface as Opus 4.7/4.8), so temperature is disabled.
+  'claude-fable-5': {
+    options: {},
+    tool_call: true,
+    reasoning: true,
+    attachment: true,
+    temperature: false,
+    limit: { context: 1048576, output: 65536 },
+  },
+  'anthropic/claude-fable-5': {
+    options: {},
+    tool_call: true,
+    reasoning: true,
+    attachment: true,
+    temperature: false,
+    limit: { context: 1048576, output: 65536 },
+  },
   // Claude Sonnet 5 (launched Jun 30 2026) — brand-new flagship Sonnet, may not
   // yet be in the bundled opencode's built-in catalog, so declare it explicitly
   // (native + OpenRouter) to avoid ProviderModelNotFoundError. 1M context, 128k
@@ -234,6 +255,7 @@ export const PROVIDER_MODEL_MAP: Record<string, string[]> = {
     'gemini-3.1-pro-preview', 'gemini-3-flash-preview', 'gemini-3.1-flash-lite',
   ],
   anthropic: [
+    'claude-fable-5',
     'claude-opus-4-8',
     'claude-sonnet-5',
     'claude-opus-4-7',
@@ -277,6 +299,7 @@ export const PROVIDER_MODEL_MAP: Record<string, string[]> = {
     'openai/gpt-5', 'openai/gpt-5-mini', 'openai/gpt-5-nano',
     'google/gemini-3.5-flash',
     'google/gemini-3.1-flash-lite', 'google/gemini-3.1-pro-preview', 'google/gemini-3-flash-preview',
+    'anthropic/claude-fable-5',
     'anthropic/claude-opus-4.8', 'anthropic/claude-opus-4.8-fast',
     'anthropic/claude-sonnet-5',
     'anthropic/claude-opus-4.7', 'anthropic/claude-opus-4.7-fast',
