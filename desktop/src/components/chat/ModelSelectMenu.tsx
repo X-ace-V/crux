@@ -62,6 +62,7 @@ export const MODEL_PROVIDERS: ModelProvider[] = [
   {
     id: 'anthropic', name: 'Anthropic', darkIcon: Claude, lightIcon: Claude,
     models: [
+      'claude-fable-5',
       'claude-opus-4-8',
       'claude-sonnet-5',
       'claude-opus-4-7',
@@ -98,6 +99,7 @@ export const MODEL_PROVIDERS: ModelProvider[] = [
       'openai/gpt-5', 'openai/gpt-5-mini', 'openai/gpt-5-nano',
       'google/gemini-3.5-flash',
       'google/gemini-3.1-flash-lite', 'google/gemini-3.1-pro-preview', 'google/gemini-3-flash-preview',
+      'anthropic/claude-fable-5',
       'anthropic/claude-opus-4.8', 'anthropic/claude-opus-4.8-fast',
       'anthropic/claude-sonnet-5',
       'anthropic/claude-opus-4.7', 'anthropic/claude-opus-4.7-fast',
@@ -222,6 +224,7 @@ export const MODEL_CAPABILITIES: Record<string, { reasoning?: true; vision?: tru
   'gpt-5-mini': { reasoning: true, vision: true },
   'gpt-5-nano': { reasoning: true, vision: true },
   // Anthropic — all Claude 4.x support extended thinking + vision (Fable 5 / 4.8 / 4.7 use adaptive thinking only)
+  'claude-fable-5': { reasoning: true, vision: true },
   'claude-opus-4-8': { reasoning: true, vision: true },
   'claude-sonnet-5': { reasoning: true, vision: true },
   'claude-opus-4-7': { reasoning: true, vision: true },
@@ -280,6 +283,7 @@ export const MODEL_CAPABILITIES: Record<string, { reasoning?: true; vision?: tru
   'google/gemini-3.1-flash-lite': { reasoning: true, vision: true },
   'google/gemini-3-flash-preview': { reasoning: true, vision: true },
   // OpenRouter — Anthropic (-fast = OpenRouter priority/throughput routing, same capabilities)
+  'anthropic/claude-fable-5': { reasoning: true, vision: true },
   'anthropic/claude-opus-4.8': { reasoning: true, vision: true },
   'anthropic/claude-opus-4.8-fast': { reasoning: true, vision: true },
   'anthropic/claude-sonnet-5': { reasoning: true, vision: true },
@@ -391,6 +395,7 @@ export const MODEL_REASONING_EFFORTS: Record<string, ReasoningEffortConfig> = {
   // ── Anthropic (direct) ── (effort values per models.dev. Opus 4.5–4.8 expose an effort
   // enum; 4.5-era Sonnet/Haiku and the 4.0/4.1 models reason via budget_tokens only — no
   // effort enum, so they keep the reasoning badge but get no effort selector.)
+  'claude-fable-5':      { levels: ['low', 'medium', 'high', 'xhigh', 'max'], default: 'high' },
   'claude-opus-4-8':     { levels: ['low', 'medium', 'high', 'xhigh', 'max'], default: 'high' },
   'claude-sonnet-5':     { levels: ['low', 'medium', 'high', 'xhigh', 'max'], default: 'high' },
   'claude-opus-4-7':     { levels: ['low', 'medium', 'high', 'xhigh', 'max'], default: 'high' },
@@ -422,6 +427,7 @@ export const MODEL_REASONING_EFFORTS: Record<string, ReasoningEffortConfig> = {
   'openai/gpt-5-nano':        { levels: ['minimal', 'low', 'medium', 'high'], default: 'minimal' },
 
   // ── OpenRouter — Anthropic ── (claude-sonnet-4.5 / claude-haiku-4.5 reason via budget_tokens only → no effort)
+  'anthropic/claude-fable-5':       { levels: ['low', 'medium', 'high', 'xhigh', 'max'], default: 'high' },
   'anthropic/claude-opus-4.8':      { levels: ['low', 'medium', 'high', 'xhigh', 'max'], default: 'high' },
   'anthropic/claude-opus-4.8-fast': { levels: ['low', 'medium', 'high', 'xhigh', 'max'], default: 'high' },
   'anthropic/claude-sonnet-5':      { levels: ['low', 'medium', 'high', 'xhigh', 'max'], default: 'high' },
