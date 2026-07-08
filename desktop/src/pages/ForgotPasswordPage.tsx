@@ -41,6 +41,7 @@ const ForgotPasswordPage = () => {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState(false);
+  const [barFilled, setBarFilled] = useState(false);
 
   const clearError = () => setError('');
 
@@ -93,6 +94,9 @@ const ForgotPasswordPage = () => {
     try {
       await resetPassword(email, resetToken, newPassword);
       setSuccess(true);
+      // Kick the progress hairline on the next frame so it fills from empty to
+      // full over the ~2s before we redirect to sign in.
+      requestAnimationFrame(() => requestAnimationFrame(() => setBarFilled(true)));
       setTimeout(() => navigate('/auth/login', { replace: true }), 2000);
     } catch (err: unknown) {
       setError(extractErrorMessage(err, 'Failed to reset password'));
@@ -128,47 +132,59 @@ const ForgotPasswordPage = () => {
         )}
 
         <div className={`flex-1 relative flex items-center justify-center overflow-y-auto ${isMobile ? 'px-5 py-8' : 'px-8'}`}>
-          <div className={`absolute ${isMobile ? 'top-4 right-5' : 'top-5 right-8'}`}>
-            <span className="text-sm text-[#525252] font-family-satoshi">
-              Remember your password?{' '}
-              <button
-                onClick={() => navigate('/auth/login')}
-                className="text-black font-semibold cursor-pointer hover:underline"
-              >
-                Sign in
-              </button>
-            </span>
-          </div>
+          {!success && (
+            <div className={`absolute ${isMobile ? 'top-4 right-5' : 'top-5 right-8'}`}>
+              <span className="text-sm text-[#525252] font-family-satoshi">
+                Remember your password?{' '}
+                <button
+                  onClick={() => navigate('/auth/login')}
+                  className="text-black font-semibold cursor-pointer hover:underline"
+                >
+                  Sign in
+                </button>
+              </span>
+            </div>
+          )}
 
           <div className="w-full max-w-md">
-            <h1 className={`font-bold text-black mb-3 font-family-satoshi ${isMobile ? 'text-3xl' : 'text-5xl'}`}>
-              {stepTitles[step]}
-            </h1>
-            <p className="text-sm text-[#525252] mb-8 font-family-satoshi">
-              {stepDescriptions[step]}
-            </p>
+            {!success && (
+              <>
+                <h1 className={`font-bold text-black mb-3 font-family-satoshi ${isMobile ? 'text-3xl' : 'text-5xl'}`}>
+                  {stepTitles[step]}
+                </h1>
+                <p className="text-sm text-[#525252] mb-8 font-family-satoshi">
+                  {stepDescriptions[step]}
+                </p>
 
-            {/* Step indicators */}
-            <div className="flex gap-2 mb-8">
-              {(['email', 'otp', 'reset'] as Step[]).map((s, i) => (
-                <div
-                  key={s}
-                  className={`h-1 flex-1 rounded-full transition-colors ${
-                    i <= ['email', 'otp', 'reset'].indexOf(step) ? 'bg-black' : 'bg-[#e0dcd6]'
-                  }`}
-                />
-              ))}
-            </div>
+                {/* Step indicators */}
+                <div className="flex gap-2 mb-8">
+                  {(['email', 'otp', 'reset'] as Step[]).map((s, i) => (
+                    <div
+                      key={s}
+                      className={`h-1 flex-1 rounded-full transition-colors ${
+                        i <= ['email', 'otp', 'reset'].indexOf(step) ? 'bg-black' : 'bg-[#e0dcd6]'
+                      }`}
+                    />
+                  ))}
+                </div>
+              </>
+            )}
 
             {success ? (
-              <div className="text-center py-8">
-                <div className="w-16 h-16 rounded-full bg-green-100 flex items-center justify-center mx-auto mb-4">
-                  <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#22c55e" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M20 6L9 17l-5-5" />
-                  </svg>
+              <div className="flex flex-col">
+                <h1 className={`font-extrabold text-black font-family-satoshi tracking-[-0.035em] leading-[1.04] [text-wrap:balance] ${isMobile ? 'text-[34px]' : 'text-[46px]'}`}>
+                  Password updated.
+                </h1>
+                <p className="text-base text-[#525252] font-family-satoshi mt-4 leading-relaxed max-w-[34ch]">
+                  Your password has been changed. We're taking you back to sign in.
+                </p>
+                <div className="flex items-center gap-2 mt-7">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#6B655C] animate-pulse" />
+                  <span className="text-sm text-[#525252] font-family-satoshi">Redirecting to sign in</span>
                 </div>
-                <p className="text-lg font-semibold text-black font-family-satoshi mb-2">Password Reset!</p>
-                <p className="text-sm text-[#525252] font-family-satoshi">Redirecting to sign in...</p>
+                <div className="mt-3.5 h-[2px] w-[210px] rounded-full bg-[#E6E1D6] overflow-hidden">
+                  <div className={`h-full w-full bg-black origin-left transition-transform ease-out duration-[1900ms] ${barFilled ? 'scale-x-100' : 'scale-x-0'}`} />
+                </div>
               </div>
             ) : (
               <>

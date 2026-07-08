@@ -42,6 +42,8 @@ const SetPasswordPage = () => {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState(false);
+  const [firstName, setFirstName] = useState('');
+  const [barFilled, setBarFilled] = useState(false);
 
   const clearError = () => setError('');
   const allRulesPass = passwordRules.every((r) => r.test(password));
@@ -74,8 +76,15 @@ const SetPasswordPage = () => {
     submittingRef.current = true;
     setLoading(true);
     try {
-      await completeSignup(token, password, confirmPassword);
+      const res = await completeSignup(token, password, confirmPassword);
+      // Greet by first name (the success screen is name-forward). Falls back to
+      // a name-less headline if the response somehow carries no name.
+      const fullName = ((res as { user?: { name?: string } } | undefined)?.user?.name || '').trim();
+      setFirstName(fullName ? fullName.split(/\s+/)[0] : '');
       setSuccess(true);
+      // Kick the progress hairline on the next frame so it animates from empty
+      // to full over the ~1.2s before we navigate into the app.
+      requestAnimationFrame(() => requestAnimationFrame(() => setBarFilled(true)));
       // Bridge JWT to the local backend if we're in Electron, then enter the app
       await ensureLocalToken();
       setTimeout(() => navigate('/', { replace: true }), 1200);
@@ -106,22 +115,36 @@ const SetPasswordPage = () => {
 
         <div className={`flex-1 relative flex items-center justify-center overflow-y-auto ${isMobile ? 'px-5 py-8' : 'px-8'}`}>
           <div className="w-full max-w-md">
-            <h1 className={`font-bold text-black mb-3 font-family-satoshi ${isMobile ? 'text-3xl' : 'text-5xl'}`}>
-              Set Your Password
-            </h1>
-            <p className="text-sm text-[#525252] mb-8 font-family-satoshi">
-              Your email is verified. Choose a password to finish creating your account.
-            </p>
+            {!success && (
+              <>
+                <h1 className={`font-bold text-black mb-3 font-family-satoshi ${isMobile ? 'text-3xl' : 'text-5xl'}`}>
+                  Set Your Password
+                </h1>
+                <p className="text-sm text-[#525252] mb-8 font-family-satoshi">
+                  Your email is verified. Choose a password to finish creating your account.
+                </p>
+              </>
+            )}
 
             {success ? (
-              <div className="text-center py-8">
-                <div className="w-16 h-16 rounded-full bg-green-100 flex items-center justify-center mx-auto mb-4">
-                  <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#22c55e" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M20 6L9 17l-5-5" />
-                  </svg>
+              <div className="flex flex-col">
+                <h1
+                  className={`font-extrabold text-black font-family-satoshi tracking-[-0.035em] leading-[1.04] [text-wrap:balance] ${isMobile ? 'text-[34px]' : 'text-[46px]'}`}
+                >
+                  {firstName ? `You're in, ${firstName}.` : `You're in.`}
+                </h1>
+                <p className="text-base text-[#525252] font-family-satoshi mt-4 leading-relaxed max-w-[34ch]">
+                  Your account is ready. We're taking you to your workspace now.
+                </p>
+                <div className="flex items-center gap-2 mt-7">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#6B655C] animate-pulse" />
+                  <span className="text-sm text-[#525252] font-family-satoshi">Signing you in</span>
                 </div>
-                <p className="text-lg font-semibold text-black font-family-satoshi mb-2">Account Created!</p>
-                <p className="text-sm text-[#525252] font-family-satoshi">Signing you in...</p>
+                <div className="mt-3.5 h-[2px] w-[210px] rounded-full bg-[#E6E1D6] overflow-hidden">
+                  <div
+                    className={`h-full w-full bg-black origin-left transition-transform ease-out duration-[1100ms] ${barFilled ? 'scale-x-100' : 'scale-x-0'}`}
+                  />
+                </div>
               </div>
             ) : missingToken ? (
               <div className="text-center py-8">
