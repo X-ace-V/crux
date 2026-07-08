@@ -151,10 +151,16 @@ export const verifySignupOtp = async (
   }
 };
 
+// Password-valid sign-ins no longer return a session directly — the backend
+// withholds it until the emailed login code is verified via verifyLoginOtp.
+export interface SignInResponse {
+  status?: 'LOGIN_OTP_REQUIRED';
+}
+
 export const signIn = async (
   email: string,
   password: string
-): Promise<SessionResponse> => {
+): Promise<SignInResponse> => {
   try {
     const { data } = await authClient.post('/sign-in/email', { email, password });
     return data;
@@ -163,6 +169,34 @@ export const signIn = async (
     const error = new Error(authError.message);
     (error as any).code = authError.code;
     throw error;
+  }
+};
+
+export const verifyLoginOtp = async (
+  email: string,
+  password: string,
+  otp: string
+): Promise<SessionResponse> => {
+  try {
+    const { data } = await authClient.post('/verify-login-otp', { email, password, otp });
+    return data;
+  } catch (err: any) {
+    const authError = toAuthError(err, 'Invalid or expired verification code');
+    const error = new Error(authError.message);
+    (error as any).code = authError.code;
+    throw error;
+  }
+};
+
+export const resendLoginOtp = async (
+  email: string,
+  password: string
+): Promise<{ message: string }> => {
+  try {
+    const { data } = await authClient.post('/resend-login-otp', { email, password });
+    return data;
+  } catch (err: unknown) {
+    throw new Error(pickStringMessage(err, 'Failed to resend the verification code'));
   }
 };
 
