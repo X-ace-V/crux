@@ -102,23 +102,29 @@ export const buildModelMenuProviders = (
   // opencode Zen/Go — up to three groups: "Free" (always, keyless cost-0 models),
   // "Zen" (only with a saved account key — paid models are unusable without it),
   // and "Go" (when the Go provider is present and keyed). Free sends as the real `opencode`.
+  // Cloud-gated (same treatment as the Ollama block above): opencode Zen/Go/Free
+  // execute via the LOCAL opencode runtime, which the hosted server never provisions
+  // — so on a cloud session these groups would offer a selection that can never
+  // respond. Skip building them entirely off-local so the picker can't surface them.
   const opencodeGroups: ModelProvider[] = [];
-  const zen = avail.find((p) => p.id === 'opencode');
-  const go = avail.find((p) => p.id === 'opencode-go');
-  if (zen) {
-    const free = zen.freeModels ?? [];
-    if (free.length) {
-      opencodeGroups.push({ id: 'opencode-free', name: 'opencode (Free)', darkIcon: OpencodeBlack, lightIcon: OpencodeWhite, models: free, capabilities: zen.modelCapabilities });
+  if (runtime !== 'cloud') {
+    const zen = avail.find((p) => p.id === 'opencode');
+    const go = avail.find((p) => p.id === 'opencode-go');
+    if (zen) {
+      const free = zen.freeModels ?? [];
+      if (free.length) {
+        opencodeGroups.push({ id: 'opencode-free', name: 'opencode (Free)', darkIcon: OpencodeBlack, lightIcon: OpencodeWhite, models: free, capabilities: zen.modelCapabilities });
+      }
+      const paid = (zen.models ?? []).filter((m) => !free.includes(m));
+      if (zen.hasKey && paid.length > 0) {
+        // Sort free models first so the Free/Paid section headers stay contiguous.
+        const sorted = [...(zen.models ?? [])].sort((a, b) => (free.includes(b) ? 1 : 0) - (free.includes(a) ? 1 : 0));
+        opencodeGroups.push({ id: 'opencode', name: 'opencode (Zen)', darkIcon: OpencodeBlack, lightIcon: OpencodeWhite, models: sorted, freeModels: free, capabilities: zen.modelCapabilities });
+      }
     }
-    const paid = (zen.models ?? []).filter((m) => !free.includes(m));
-    if (zen.hasKey && paid.length > 0) {
-      // Sort free models first so the Free/Paid section headers stay contiguous.
-      const sorted = [...(zen.models ?? [])].sort((a, b) => (free.includes(b) ? 1 : 0) - (free.includes(a) ? 1 : 0));
-      opencodeGroups.push({ id: 'opencode', name: 'opencode (Zen)', darkIcon: OpencodeBlack, lightIcon: OpencodeWhite, models: sorted, freeModels: free, capabilities: zen.modelCapabilities });
+    if (go && go.hasKey && (go.models?.length ?? 0) > 0) {
+      opencodeGroups.push({ id: 'opencode-go', name: 'opencode (Go)', darkIcon: OpencodeBlack, lightIcon: OpencodeWhite, models: go.models, capabilities: go.modelCapabilities });
     }
-  }
-  if (go && go.hasKey && (go.models?.length ?? 0) > 0) {
-    opencodeGroups.push({ id: 'opencode-go', name: 'opencode (Go)', darkIcon: OpencodeBlack, lightIcon: OpencodeWhite, models: go.models, capabilities: go.modelCapabilities });
   }
 
   // Long-tail providers connected via the "Connect a provider" catalog: they

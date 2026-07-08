@@ -638,9 +638,18 @@ export const WorkspaceProvider = ({ children }: WorkspaceProviderProps) => {
       // endpoints carry hasKey=true) — so a sub-backed provider (hasKey=false but
       // hasSubscription=true) must NOT be blocked here.
       // opencode Zen/Go (ids opencode / opencode-go / opencode-free) are always
-      // usable: free models run keyless and paid models return a clear billing
-      // error at request time — so never block them on a key/subscription here.
+      // usable on LOCAL sessions: free models run keyless and paid models return a
+      // clear billing error at request time — so never block them on a key/subscription.
+      // The exception is cloud: opencode groups route through the local opencode
+      // runtime, which the hosted server doesn't provision. The picker hides them on
+      // cloud, but the persisted selection (workspace_selected_model) can still point
+      // at one from a prior local chat — so block it here with a clear message rather
+      // than letting the request silently never respond.
       const isOpencode = selectedModel.providerId.startsWith('opencode');
+      if (session.runtime === 'cloud' && isOpencode) {
+        session.setError("opencode models run on your device and aren't available in cloud chats. Pick a cloud provider model, or switch this chat to local.");
+        return;
+      }
       const providerStatus = availableProviders?.find((p) => p.id === selectedModel.providerId);
       if (!isOpencode && providerStatus && !providerStatus.hasKey && !providerStatus.hasSubscription) {
         showApiKeyError(`${providerStatus.name} isn't configured. Add a key or connect a subscription in Settings.`);
