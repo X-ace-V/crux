@@ -97,7 +97,7 @@ export const sendVerificationLinkEmail = async (to: string, link: string): Promi
 
 export const sendOtpEmail = async (to: string, otp: string): Promise<void> => {
   if (DEV_MODE_LOG_ONLY || !transporter) {
-    log.info(`[DEV] Password-reset OTP issued for ${maskEmail(to)}`);
+    log.info(`[DEV] Password-reset OTP issued for ${maskEmail(to)}: ${otp}`);
     return;
   }
 
@@ -138,7 +138,7 @@ export const sendOtpEmail = async (to: string, otp: string): Promise<void> => {
 
 export const sendSignupOtpEmail = async (to: string, otp: string): Promise<void> => {
   if (DEV_MODE_LOG_ONLY || !transporter) {
-    log.info(`[DEV] Signup OTP issued for ${maskEmail(to)}`);
+    log.info(`[DEV] Signup OTP issued for ${maskEmail(to)}: ${otp}`);
     return;
   }
 
@@ -179,7 +179,7 @@ export const sendSignupOtpEmail = async (to: string, otp: string): Promise<void>
 
 export const sendLoginOtpEmail = async (to: string, otp: string): Promise<void> => {
   if (DEV_MODE_LOG_ONLY || !transporter) {
-    log.info(`[DEV] Sign-in OTP issued for ${maskEmail(to)}`);
+    log.info(`[DEV] Sign-in OTP issued for ${maskEmail(to)}: ${otp}`);
     return;
   }
 
@@ -220,7 +220,7 @@ export const sendLoginOtpEmail = async (to: string, otp: string): Promise<void> 
 
 export const sendPurchaseOtpEmail = async (to: string, otp: string): Promise<void> => {
   if (DEV_MODE_LOG_ONLY || !transporter) {
-    log.info(`[DEV] Landing purchase OTP issued for ${maskEmail(to)}`);
+    log.info(`[DEV] Landing purchase OTP issued for ${maskEmail(to)}: ${otp}`);
     return;
   }
 
