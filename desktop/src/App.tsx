@@ -29,6 +29,7 @@ import { resolveSessionState, hasStoredToken, ensureLocalToken } from './api/aut
 import { useOverlayShortcut } from './hooks/useOverlayShortcut';
 import { useTabs } from './context/TabContext';
 import { consumePendingOverlaySettings } from './lib/pendingOverlaySettings';
+import { fetchVersionPolicy, isVersionBelow } from './lib/versionPolicy';
 import IntroVideo from './components/IntroVideo';
 
 const SERVICE_UNAVAILABLE_RETRY_MS = 5000;
@@ -131,6 +132,9 @@ function DeepLinkRouter() {
   return null;
 }
 
+// Once per app load — AppShell can remount, the outdated-version warning shouldn't repeat.
+let versionPolicyChecked = false;
+
 function AppShell() {
   const { setOverlayMode, isOverlayMode } = useEnvironment();
   const { sessionId, isAgentWorking, showWorkspaceToast } = useWorkspace();
@@ -168,6 +172,28 @@ function AppShell() {
         showWorkspaceToast('connected', `Crux updated to v${info.version}`, 6000);
       }
     }).catch(() => { /* bridge unavailable (web/dev) — nothing to show */ });
+  }, [showWorkspaceToast]);
+
+  // Boot-time minimum-version check against the hosted policy. Advisory only —
+  // silent on web/dev (no bridge), fetch failure, or no minimum set. Declared
+  // after the post-update effect so its one-shot getAppUpdateInfo read wins.
+  useEffect(() => {
+    if (versionPolicyChecked) return;
+    versionPolicyChecked = true;
+    (async () => {
+      const api = window.electronAPI;
+      if (!api?.getHostedUrl || !api.getAppUpdateInfo) return;
+      const [hostedUrl, info] = await Promise.all([api.getHostedUrl(), api.getAppUpdateInfo()]);
+      if (!hostedUrl || !info?.version) return;
+      const policy = await fetchVersionPolicy(hostedUrl);
+      if (policy?.minimumVersion && isVersionBelow(info.version, policy.minimumVersion)) {
+        showWorkspaceToast(
+          'disconnected',
+          'Your Crux version is outdated and may not work correctly. It will update automatically — or check Settings > General.',
+          12000,
+        );
+      }
+    })().catch(() => { /* advisory only */ });
   }, [showWorkspaceToast]);
 
   // Ctrl+Shift+Space (Cmd on macOS) toggles overlay mode. Pressing it while
