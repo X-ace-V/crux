@@ -1963,6 +1963,52 @@ ipcMain.on('current-session:update', (_, sessionId) => {
 // first paint. If the backend fails to start the user gets an error dialog
 // instead of an opaque blank window.
 const bootApp = async () => {
+  // DMG-launch self-relocation (macOS LetsMove pattern). When Crux is opened
+  // straight from the mounted .dmg — or the user launches the copy still sitting
+  // on the disk image after dragging it across — the app is running from
+  // /Volumes/… instead of /Applications. Move ourselves into /Applications and
+  // relaunch from the real install location. This sits at the VERY TOP of the
+  // boot flow on purpose: a successful move quits THIS instance and relaunches
+  // the moved copy, so spawning the backend or creating a window here would just
+  // be work thrown away when this doomed instance dies moments later. Packaged +
+  // macOS only; unpackaged dev runs and non-mac platforms never relocate. The
+  // single-instance lock is acquired at module top level, so this is the
+  // earliest point in the boot flow we can hook without restructuring it.
+  if (process.platform === 'darwin' && app.isPackaged && !app.isInApplicationsFolder()) {
+    try {
+      const moved = app.moveToApplicationsFolder({
+        conflictHandler: (conflictType) => {
+          // A stale Crux already sits in /Applications but isn't running —
+          // replace it so the user ends up with this (freshly-launched) copy.
+          if (conflictType === 'exists') return true;
+          // A copy in /Applications is already running: we can't overwrite a
+          // live app, so tell the user to quit it first and abort the move.
+          // This launch simply keeps running from the DMG for now.
+          if (conflictType === 'existsAndRunning') {
+            dialog.showMessageBoxSync({
+              type: 'info',
+              title: 'Crux is already running',
+              message: 'Another copy of Crux is already running from your Applications folder.',
+              detail: 'Quit the running copy first, then open Crux from the disk image again to move it into Applications.',
+              buttons: ['OK'],
+            });
+            return false;
+          }
+          return false;
+        },
+      });
+      // A successful move quits + relaunches the moved copy for us — bail out of
+      // the boot flow immediately so this about-to-die instance never spawns the
+      // backend or a window.
+      if (moved) return;
+    } catch (err) {
+      // moveToApplicationsFolder can throw on filesystem/permission edge cases.
+      // This must never brick a launch — log it and boot normally from wherever
+      // the app currently lives.
+      console.warn('[main] move to /Applications failed:', err?.message || err);
+    }
+  }
+
   // Load any persisted JWT so the backend boots already-authenticated and
   // SSE / session-init calls don't 401 before the renderer gets a chance
   // to call /api/internal/set-token. Safe to read at this point — safeStorage
