@@ -350,7 +350,24 @@ export const handleRemoteChatOnCloud = async (data: {
     });
     if (!res.ok) {
       pendingCloud.delete(data.sessionId);
-      await relayReplyToDesktop({ requestId: data.requestId, sessionId: data.sessionId, status: 'error', error: `chat start failed (${res.status})` });
+      // Surface the loopback error body so failures are diagnosable instead of a
+      // bare status code. Read/parse defensively — this must never throw out of
+      // the handler (the catch below is for the fetch, not for logging cleanup).
+      let detail = '';
+      try {
+        const raw = await res.text();
+        try {
+          const parsed = JSON.parse(raw);
+          const msg = typeof parsed?.message === 'string' ? parsed.message : '';
+          const errStr = typeof parsed?.error === 'string' ? parsed.error : '';
+          detail = msg || errStr || raw;
+        } catch {
+          detail = raw;
+        }
+      } catch { /* body unreadable — fall back to status-only */ }
+      detail = (detail || '').trim().slice(0, 200);
+      const error = detail ? `chat start failed (${res.status}): ${detail}` : `chat start failed (${res.status})`;
+      await relayReplyToDesktop({ requestId: data.requestId, sessionId: data.sessionId, status: 'error', error });
     }
   } catch (err) {
     pendingCloud.delete(data.sessionId);

@@ -378,6 +378,20 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
         sendSSE('session_idle', { idle: true, sessionId, ...(chatOwnerId && { ownerCruxUserId: chatOwnerId }) });
         return reply.send({ status: 'local_model_on_cloud' });
       }
+      // The opencode family (opencode / opencode-go / the synthetic opencode-free)
+      // runs through the local opencode runtime — cloud devices don't provision
+      // the opencode Zen/Go/Free gateway. Reject rather than relay a turn that
+      // would fail with an opaque 400 on the cloud side. startsWith so any
+      // un-remapped synthetic id is covered too (old clients can still send these).
+      if (provider.startsWith('opencode')) {
+        sendSSE('error', {
+          sessionId,
+          message: `opencode models run on your device and aren't available in cloud chats. Pick a cloud provider model, or switch this chat to local.`,
+          ...(chatOwnerId && { ownerCruxUserId: chatOwnerId }),
+        });
+        sendSSE('session_idle', { idle: true, sessionId, ...(chatOwnerId && { ownerCruxUserId: chatOwnerId }) });
+        return reply.send({ status: 'opencode_on_cloud' });
+      }
       if (!existingForRuntime) {
         try {
           await createSession(sessionId, 'sandbox', null, null, chatSlug || null, null, 'cloud');
