@@ -27,6 +27,7 @@ import { registerBillingRoutes } from './billing.js';
 import { registerLandingPurchaseRoutes } from './landingPurchase.js';
 import { telegramAuthEntryRoute } from './telegramAuthEntry.js';
 import { authCallbackPageRoute } from './authCallbackPage.js';
+import { versionPolicyRoute } from './versionPolicy.js';
 import { rl } from '../middleware/rateLimit.js';
 
 export const registerHostedRoutes = (fastify: FastifyInstance): void => {
@@ -38,6 +39,9 @@ export const registerHostedRoutes = (fastify: FastifyInstance): void => {
 
   // ── Extension ↔ desktop pairing bridge (see routes/pair.ts) ──
   registerPairRoutes(fastify);
+
+  // ── Version policy — public boot poll, no JWT; client compares semver itself ──
+  fastify.get('/api/version-policy', { config: { rateLimit: rl('unauthenticated') } }, versionPolicyRoute);
 
   // ── MCP OAuth callbacks — public URLs registered with GitHub/Google, use client secrets ──
   fastify.get('/api/mcp/oauth/callback', { config: { rateLimit: rl('unauthenticated') } }, mcpOAuthCallbackRoute);

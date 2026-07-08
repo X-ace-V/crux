@@ -81,6 +81,7 @@ const isChromeMcpProxyRoute = (requestUrl: string): boolean => requestUrl.starts
 const isAdminRoute = (requestUrl: string): boolean => requestUrl.startsWith('/admin/');
 const isHealthRoute = (requestUrl: string): boolean => requestUrl === '/api/health' || requestUrl.startsWith('/api/health?');
 const isSessionStateRoute = (requestUrl: string): boolean => requestUrl === '/api/session-state' || requestUrl.startsWith('/api/session-state?');
+const isVersionPolicyRoute = (requestUrl: string): boolean => requestUrl === '/api/version-policy' || requestUrl.startsWith('/api/version-policy?');
 
 const isMcpOauthCallbackRoute = (requestUrl: string): boolean => {
   return requestUrl.startsWith('/api/mcp/oauth/callback')
@@ -164,6 +165,7 @@ const shouldRequireApiAuth = (requestUrl: string): boolean => {
   if (isInternalRoute(requestUrl)) return false;     // localhost-only, called by opencode plugin subprocess
   if (isHealthRoute(requestUrl)) return false;       // liveness probe (Electron spawner + hosted uptime)
   if (isSessionStateRoute(requestUrl)) return false; // public auth probe — computes its own auth/DB verdict
+  if (isVersionPolicyRoute(requestUrl)) return false; // public boot version poll — read-only, no auth
   if (isPairBootstrapRoute(requestUrl)) return false; // pairing start/poll - gated by pairingId, not auth
   if (isBillingWebhookRoute(requestUrl)) return false; // Dodo webhook - HMAC-authenticated inside handler
   if (isLandingPurchaseRoute(requestUrl)) return false; // public landing purchase flow - OTP/payment gated
