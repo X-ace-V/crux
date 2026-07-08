@@ -62,3 +62,14 @@ export const setIntroSeen = (seen) => {
   const next = { ...readAll(), introSeen: !!seen };
   return writeAll(next);
 };
+
+// Version stamp of the previous run, used to detect "this launch is the first
+// one after an update" (main.js compares it to app.getVersion() at boot and
+// surfaces a post-update toast + update-log entry on mismatch). Null on a
+// fresh install or any build that predates the stamp.
+export const getLastRunVersion = () => readAll().lastRunVersion || null;
+
+export const setLastRunVersion = (version) => {
+  const next = { ...readAll(), lastRunVersion: String(version) };
+  return writeAll(next);
+};

@@ -14,15 +14,31 @@ const TitleBar = ({ showTabs = true, forceLight = false }: { showTabs?: boolean;
   const handleMaximize = () => window.electronAPI?.maximizeWindow();
   const handleClose = () => window.electronAPI?.closeWindow();
 
-  // Update pill — main process forwards electron-updater's `update-downloaded`
-  // event here. The pill stays visible until the user clicks it (which forces
-  // quitAndInstall) or the app is restarted some other way.
-  const [updateReady, setUpdateReady] = useState(false);
+  // Update pill — tracks the full electron-updater lifecycle forwarded by the
+  // main process. Appears as a passive "Update · N%" chip the moment a new
+  // version is detected (update-available), fills in with download progress,
+  // and becomes the clickable "Update" button once the installer is on disk
+  // (update-downloaded). Click forces quitAndInstall.
+  const [update, setUpdate] = useState<
+    | { phase: 'downloading'; percent: number }
+    | { phase: 'ready' }
+    | null
+  >(null);
   useEffect(() => {
-    const cleanup = window.electronAPI?.onUpdateDownloaded?.(() => {
-      setUpdateReady(true);
-    });
-    return () => cleanup?.();
+    const cleanups = [
+      window.electronAPI?.onUpdateAvailable?.(() => {
+        setUpdate((prev) => (prev?.phase === 'ready' ? prev : { phase: 'downloading', percent: 0 }));
+      }),
+      window.electronAPI?.onUpdateDownloadProgress?.(({ percent }) => {
+        setUpdate((prev) =>
+          prev?.phase === 'ready' ? prev : { phase: 'downloading', percent: percent ?? 0 },
+        );
+      }),
+      window.electronAPI?.onUpdateDownloaded?.(() => {
+        setUpdate({ phase: 'ready' });
+      }),
+    ];
+    return () => cleanups.forEach((cleanup) => cleanup?.());
   }, []);
   const handleRestartToUpdate = () => window.electronAPI?.restartToUpdate?.();
 
@@ -94,21 +110,34 @@ const TitleBar = ({ showTabs = true, forceLight = false }: { showTabs?: boolean;
       {/* Draggable spacer fills remaining width */}
       <div className="flex-1" />
 
-      {/* Restart-to-update pill — only renders when an update has been
-          downloaded. Click forces quitAndInstall (works even with the app
-          tray-resident). */}
-      {updateReady && (
+      {/* Update pill. Downloading: passive progress chip so the user knows an
+          update is on its way the moment it's detected. Ready: clickable —
+          forces quitAndInstall (works even with the app tray-resident). */}
+      {update && (
         <div
           className="pr-2 shrink-0"
           style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
         >
-          <button
-            onClick={handleRestartToUpdate}
-            className="px-2.5 h-6 text-xs font-medium rounded bg-blue-400 hover:bg-blue-300 text-white transition-colors"
-            title="Restart Crux to install the latest update"
-          >
-            Update
-          </button>
+          {update.phase === 'downloading' ? (
+            <span
+              className={`px-2.5 h-6 inline-flex items-center text-xs font-medium rounded ${
+                forceLight
+                  ? 'bg-black/8 text-light-text-primary/70'
+                  : 'bg-black/8 text-light-text-primary/70 dark:bg-white/10 dark:text-white/70'
+              }`}
+              title="A new version of Crux is downloading in the background"
+            >
+              Update · {Math.floor(update.percent)}%
+            </span>
+          ) : (
+            <button
+              onClick={handleRestartToUpdate}
+              className="px-2.5 h-6 text-xs font-medium rounded bg-blue-400 hover:bg-blue-300 text-white transition-colors"
+              title="Restart Crux to install the latest update"
+            >
+              Update
+            </button>
+          )}
         </div>
       )}
 

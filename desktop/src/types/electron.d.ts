@@ -38,6 +38,7 @@ interface ElectronAPI {
   onUpdateDownloadProgress?: (callback: (progress: { percent: number }) => void) => () => void;
   onUpdateDownloaded?: (callback: (info: { version: string | null }) => void) => () => void;
   restartToUpdate?: () => void;
+  getAppUpdateInfo?: () => Promise<{ version: string; updatedFrom: string | null }>;
   checkComputerUsePermissions?: () => Promise<ComputerUsePermissions>;
   requestAccessibility?: () => Promise<{ accessibility: TccPermissionStatus }>;
   openComputerUsePermission?: (which: 'accessibility' | 'screen-recording') => void;

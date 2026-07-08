@@ -137,6 +137,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
     return () => ipcRenderer.removeListener('update-downloaded', handler);
   },
   restartToUpdate: () => ipcRenderer.send('restart-to-update'),
+  // One-shot post-update info: { version, updatedFrom }. `updatedFrom` is
+  // non-null only on the first call after an install — the renderer uses it
+  // to show a "Crux updated to vX" toast exactly once.
+  getAppUpdateInfo: () => ipcRenderer.invoke('app:get-update-info'),
 
   // Computer Use (nut.js MCP) macOS permission onboarding
   checkComputerUsePermissions: () => ipcRenderer.invoke('computer-use:check-permissions'),

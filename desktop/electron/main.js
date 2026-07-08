@@ -99,7 +99,8 @@ import {
   teardown as teardownBackgroundMode,
   wasLaunchedHidden,
 } from './background-mode.js';
-import { getBackgroundMode, setBackgroundMode, getIntroSeen, setIntroSeen } from './preferences.js';
+import { getBackgroundMode, setBackgroundMode, getIntroSeen, setIntroSeen, getLastRunVersion, setLastRunVersion } from './preferences.js';
+import { appendUpdateLog } from './update-log.js';
 import { registerTerminalIpc } from './terminal-manager.js';
 
 // Live-assist: system-audio loopback. We don't use the electron-audio-loopback
@@ -1890,6 +1891,21 @@ ipcMain.on('restart-to-update', () => {
   quitAndInstallNow();
 });
 
+// Set at boot when the running version differs from the previous run's stamp
+// (first launch after an update). Consumed one-shot by app:get-update-info so
+// the post-update toast shows exactly once per install, surviving renderer
+// remounts and reloads.
+let pendingUpdatedFrom = null;
+
+// Renderer pulls this on mount: current version plus, on the first call after
+// an update, the version we came from. Pull (vs push) avoids racing a
+// webContents that isn't listening yet.
+ipcMain.handle('app:get-update-info', () => {
+  const updatedFrom = pendingUpdatedFrom;
+  pendingUpdatedFrom = null;
+  return { version: app.getVersion(), updatedFrom };
+});
+
 // --- Overlay Mode ---
 ipcMain.on('set-overlay-mode', (_, enabled, payload) => {
   if (enabled) {
@@ -2018,9 +2034,27 @@ const bootApp = async () => {
     });
   }
 
+  // Post-update detection — if the version we're running differs from the one
+  // stamped on the previous run, this launch is the first after an install
+  // (pill click OR silent install-on-quit). Journal it and hold the old
+  // version so the renderer can show a "Crux updated to vX" toast when it
+  // asks via app:get-update-info. Packaged-only: dev version bumps shouldn't
+  // toast. The stamp is refreshed every boot either way.
+  if (app.isPackaged) {
+    const lastRun = getLastRunVersion();
+    const current = app.getVersion();
+    if (lastRun && lastRun !== current) {
+      pendingUpdatedFrom = lastRun;
+      appendUpdateLog('updated', { from: lastRun, to: current });
+      console.log(`[main] first launch after update: ${lastRun} → ${current}`);
+    }
+    setLastRunVersion(current);
+  }
+
   // Auto-update — checks GitHub Releases in the background. When a new
-  // version is downloaded, the renderer shows a "Restart to update" pill
-  // (TitleBar). Click → quitAndInstallNow(). Falls back to install-on-quit.
+  // version is downloaded, the renderer shows a "Downloading update… N%" →
+  // "Restart to update" pill (TitleBar). Click → quitAndInstallNow(). Falls
+  // back to install-on-quit. Every step lands in userData/update-log.jsonl.
   // No-op in dev mode.
   startAutoUpdater({ getMainWindow: () => mainWindow });
 

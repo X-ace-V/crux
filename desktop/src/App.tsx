@@ -158,6 +158,18 @@ function AppShell() {
     return () => window.removeEventListener(TELEGRAM_LINK_RESULT_EVENT, handler);
   }, [showWorkspaceToast]);
 
+  // Post-update confirmation. Main stamps the running version each boot; when
+  // a launch follows an install (pill click or silent install-on-quit) it
+  // returns the previous version exactly once here — so the toast fires once
+  // per update, no matter how the install happened or how often we remount.
+  useEffect(() => {
+    window.electronAPI?.getAppUpdateInfo?.().then((info) => {
+      if (info?.updatedFrom) {
+        showWorkspaceToast('connected', `Crux updated to v${info.version}`, 6000);
+      }
+    }).catch(() => { /* bridge unavailable (web/dev) — nothing to show */ });
+  }, [showWorkspaceToast]);
+
   // Ctrl+Shift+Space (Cmd on macOS) toggles overlay mode. Pressing it while
   // the overlay is up returns to the main window — same combo, both ways —
   // so the user never has to reach for a different key to bail out. Open
