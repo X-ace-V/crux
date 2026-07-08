@@ -193,7 +193,7 @@ const SettingsPage = () => {
 
         <nav className="flex flex-col w-48 shrink-0 gap-1">
           {tabs.map((tab) => {
-            const isLocked = lockNonBillingTabs && tab.key !== "billing";
+            const isLocked = lockNonBillingTabs && !isUnlockedTab(tab.key);
             return (
               <button
                 key={tab.key}

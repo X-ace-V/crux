@@ -1,6 +1,7 @@
 import { useRef, useCallback, useEffect, useState, memo } from 'react';
 import ChromeTab from './ChromeTab';
 import { useTabs } from '../../context/TabContext';
+import { useBilling } from '../../context/BillingContext';
 import plusWhite from '../../assets/plus-white.svg';
 import {
   SESSION_BUSY_CHANGED_EVENT,
@@ -9,6 +10,8 @@ import {
 
 const TabStrip = () => {
   const { tabs, activeTabId, addTab, closeTab, switchTab } = useTabs();
+  const { isPaid, isLoading: isBillingLoading } = useBilling();
+  const isUnpaid = !isBillingLoading && !isPaid;
   const scrollRef = useRef<HTMLDivElement>(null);
   const [busyBySessionId, setBusyBySessionId] = useState<Record<string, boolean>>({});
 
@@ -78,18 +81,20 @@ const TabStrip = () => {
         ))}
       </div>
 
-      <button
-        className="crx-newtab"
-        onClick={handleNewTab}
-        title="New tab"
-        aria-label="New tab"
-      >
-        <img
-          src={plusWhite}
-          alt=""
-          className="w-3.5 h-3.5 opacity-50 invert dark:invert-0"
-        />
-      </button>
+      {!isUnpaid && (
+        <button
+          className="crx-newtab"
+          onClick={handleNewTab}
+          title="New tab"
+          aria-label="New tab"
+        >
+          <img
+            src={plusWhite}
+            alt=""
+            className="w-3.5 h-3.5 opacity-50 invert dark:invert-0"
+          />
+        </button>
+      )}
     </div>
   );
 };
