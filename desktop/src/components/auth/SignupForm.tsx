@@ -1,8 +1,9 @@
-import { useState, useEffect, useCallback, useRef, memo } from 'react';
+import { useState, useEffect, useCallback, memo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { signUp, resendVerification, verifySignupOtp } from '../../api/authApi';
 import { extractErrorMessage } from '../../utils/errors';
 import { validateEmail } from '../../utils/validateEmail';
+import OtpCodeInput from './otp/OtpCodeInput';
 import profileIcon from '../../assets/profile-black.svg';
 import emailIcon from '../../assets/email.svg';
 
@@ -19,7 +20,6 @@ const emptyOtp = () => Array<string>(OTP_LENGTH).fill('');
 
 const SignupForm = ({ onSuccess, onFail }: SignupFormProps) => {
   const navigate = useNavigate();
-  const otpInputRefs = useRef<Array<HTMLInputElement | null>>([]);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [otp, setOtp] = useState<string[]>(emptyOtp);
@@ -50,40 +50,6 @@ const SignupForm = ({ onSuccess, onFail }: SignupFormProps) => {
     if (!emailSuggestion) return;
     setEmail(emailSuggestion);
     clearError();
-  };
-
-  const updateOtpAt = (index: number, value: string) => {
-    const digit = value.replace(/\D/g, '').slice(-1);
-    const nextOtp = [...otp];
-    nextOtp[index] = digit;
-    setOtp(nextOtp);
-    clearError();
-    if (digit && index < OTP_LENGTH - 1) {
-      otpInputRefs.current[index + 1]?.focus();
-    }
-  };
-
-  const handleOtpKeyDown = (index: number, e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key !== 'Backspace') return;
-    if (otp[index]) return;
-    if (index > 0) {
-      e.preventDefault();
-      otpInputRefs.current[index - 1]?.focus();
-    }
-  };
-
-  const handleOtpPaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
-    e.preventDefault();
-    const pastedOtp = e.clipboardData.getData('text').replace(/\D/g, '').slice(0, OTP_LENGTH);
-    if (!pastedOtp) return;
-    const nextOtp = emptyOtp();
-    pastedOtp.split('').forEach((digit, index) => {
-      nextOtp[index] = digit;
-    });
-    setOtp(nextOtp);
-    clearError();
-    const focusIndex = Math.min(pastedOtp.length, OTP_LENGTH - 1);
-    requestAnimationFrame(() => otpInputRefs.current[focusIndex]?.focus());
   };
 
   const handleResend = useCallback(async () => {
@@ -187,27 +153,15 @@ const SignupForm = ({ onSuccess, onFail }: SignupFormProps) => {
         <p className="text-sm font-semibold text-black font-family-satoshi mb-6">
           {email}
         </p>
-        <div className="grid grid-cols-6 gap-1.5 mb-3" aria-label="Verification code">
-          {Array.from({ length: OTP_LENGTH }).map((_, index) => (
-            <input
-              key={index}
-              ref={(el) => { otpInputRefs.current[index] = el; }}
-              type="text"
-              inputMode="numeric"
-              autoComplete={index === 0 ? 'one-time-code' : 'off'}
-              pattern="[0-9]*"
-              maxLength={1}
-              value={otp[index]}
-              onChange={(e) => updateOtpAt(index, e.target.value)}
-              onKeyDown={(e) => handleOtpKeyDown(index, e)}
-              onPaste={handleOtpPaste}
-              autoFocus={index === 0}
-              aria-label={`Digit ${index + 1}`}
-              className="w-10 h-10 rounded-lg border border-light-sidebar bg-white text-center text-lg font-semibold text-black font-family-satoshi outline-none focus:border-black focus:ring-2 focus:ring-black/10 shadow-[0px_2px_6px_0px_rgba(0,0,0,0.06)] transition-colors"
-              style={{ WebkitTextSecurity: otp[index] ? 'disc' : 'none' } as React.CSSProperties}
-            />
-          ))}
-        </div>
+        <OtpCodeInput
+          value={otp}
+          onChange={(next) => { setOtp(next); clearError(); }}
+          length={OTP_LENGTH}
+          containerClassName="grid grid-cols-6 gap-1.5 mb-3"
+          inputClassName="w-10 h-10 rounded-lg border border-light-sidebar bg-white text-center text-lg font-semibold text-black font-family-satoshi outline-none focus:border-black focus:ring-2 focus:ring-black/10 shadow-[0px_2px_6px_0px_rgba(0,0,0,0.06)] transition-colors"
+          oneTimeCode
+          maskFilled
+        />
         {error && (
           <p className="text-red-500 text-xs font-family-satoshi mb-3">{error}</p>
         )}

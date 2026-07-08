@@ -7,6 +7,7 @@ import passwordIcon from '../assets/password.svg';
 import openEye from '../assets/open-eye.svg';
 import closedEye from '../assets/closed-eye.svg';
 import AuthVisualPanel from '../components/auth/AuthVisualPanel';
+import OtpCodeInput from '../components/auth/otp/OtpCodeInput';
 import { requestPasswordReset, verifyOtp, resetPassword } from '../api/authApi';
 import { extractErrorMessage } from '../utils/errors';
 
@@ -202,50 +203,15 @@ const ForgotPasswordPage = () => {
                 {/* ── Step 2: OTP ── */}
                 {step === 'otp' && (
                   <form onSubmit={handleVerifyOtp} className="flex flex-col w-full">
-                    <div className="flex justify-center gap-3 mb-6">
-                      {Array.from({ length: 6 }).map((_, i) => (
-                        <input
-                          key={i}
-                          type="text"
-                          inputMode="numeric"
-                          maxLength={1}
-                          value={otp[i] || ''}
-                          autoFocus={i === 0}
-                          onChange={(e) => {
-                            const val = e.target.value.replace(/\D/, '');
-                            const newOtp = otp.split('');
-                            newOtp[i] = val;
-                            setOtp(newOtp.join(''));
-                            clearError();
-                            // Auto-focus next input
-                            if (val && i < 5) {
-                              const next = e.target.parentElement?.children[i + 1] as HTMLInputElement;
-                              next?.focus();
-                            }
-                          }}
-                          onKeyDown={(e) => {
-                            // Backspace: clear and move to previous
-                            if (e.key === 'Backspace' && !otp[i] && i > 0) {
-                              const prev = (e.target as HTMLElement).parentElement?.children[i - 1] as HTMLInputElement;
-                              prev?.focus();
-                            }
-                          }}
-                          onPaste={(e) => {
-                            e.preventDefault();
-                            const pasted = e.clipboardData.getData('text').replace(/\D/g, '').slice(0, 6);
-                            setOtp(pasted);
-                            clearError();
-                            // Focus the last filled input or the next empty one
-                            const targetIdx = Math.min(pasted.length, 5);
-                            const target = (e.target as HTMLElement).parentElement?.children[targetIdx] as HTMLInputElement;
-                            target?.focus();
-                          }}
-                          className={`w-12 h-14 text-center text-xl font-semibold rounded-xl border bg-white text-black font-family-satoshi outline-none transition-colors shadow-[0px_2px_6px_0px_rgba(0,0,0,0.06)] ${
-                            error ? borderError : 'border-light-sidebar-stroke focus:border-[#999]'
-                          }`}
-                        />
-                      ))}
-                    </div>
+                    <OtpCodeInput
+                      value={otp.split('')}
+                      onChange={(next) => { setOtp(next.join('')); clearError(); }}
+                      containerClassName="flex justify-center gap-3 mb-6"
+                      inputClassName={`w-12 h-14 text-center text-xl font-semibold rounded-xl border bg-white text-black font-family-satoshi outline-none transition-colors shadow-[0px_2px_6px_0px_rgba(0,0,0,0.06)] ${
+                        error ? borderError : 'border-light-sidebar-stroke focus:border-[#999]'
+                      }`}
+                      clearOnEmptyPaste
+                    />
 
                     {error && <p className="text-red-500 text-xs font-family-satoshi mb-3 text-center">{error}</p>}
 
