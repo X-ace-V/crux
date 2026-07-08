@@ -172,3 +172,19 @@ jobs:
           APPLE_TEAM_ID: ${{ matrix.os == 'macos-latest' && secrets.APPLE_TEAM_ID || '' }}
           # Windows stays unsigned (no Windows cert yet); macOS signs via CSC_LINK.
           CSC_IDENTITY_AUTO_DISCOVERY: ${{ matrix.os == 'windows-latest' && 'false' || 'true' }}
+
+  # Drafts publish only when both platform builds succeed.
+  promote:
+    needs: release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Flip draft to published
+        # gh release edit can't find drafts by tag (the by-tag API endpoint omits drafts).
+        # List all releases (includes drafts) to get the ID, then PATCH draft=false.
+        run: |
+          RELEASE_ID=$(gh api "repos/X-ace-V/crux-releases/releases" \
+            --jq ".[] | select(.tag_name == \"${{ github.ref_name }}\") | .id")
+          gh api --method PATCH "repos/X-ace-V/crux-releases/releases/$RELEASE_ID" \
+            -F draft=false -f make_latest=true
+        env:
+          GH_TOKEN: ${{ secrets.GH_TOKEN }}

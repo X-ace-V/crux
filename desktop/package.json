@@ -259,7 +259,7 @@
       "provider": "github",
       "owner": "X-ace-V",
       "repo": "crux-releases",
-      "releaseType": "release"
+      "releaseType": "draft"
     }
   },
   "dependencies": {
