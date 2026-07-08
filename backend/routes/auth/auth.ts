@@ -11,7 +11,9 @@ import { createLogger } from '../../utils/logger.js';
 import { event } from '../../services/analytics/index.js';
 import { registerForgotPasswordRoutes } from './forgotPassword.js';
 import { registerEmailVerificationRoutes, startPendingSignup } from './emailVerification.js';
-import { registerCompleteSignupRoute } from './completeSignup.js';
+import { registerCompleteSignupRoute, buildBetterAuthRequest } from './completeSignup.js';
+import { storeOtp, verifyOtp } from '../../services/otp/verification.js';
+import { sendLoginOtpEmail } from '../../services/email/mailer.js';
 import { prisma } from '../../lib/prisma.js';
 import { primeUserSlugCache, resolveUserSlug } from '../../lib/userSlug.js';
 import { warmMostRecentSessionForUser } from '../../services/browser-extension/extensionSessionManager.js';
@@ -21,6 +23,47 @@ import { getPublicBackendUrl } from '../../utils/publicBackendUrl.js';
 import { claimPrepaidPurchaseForUser } from '../../payments/prepaidPurchase.js';
 
 const log = createLogger('AUTH');
+
+// ── Login OTP: every email/password login needs an emailed code before a
+// session is issued. Google OAuth is exempt (carries its own second factor). ──
+const LOGIN_OTP_PREFIX = 'login-otp:';
+const LOGIN_OTP_EXPIRY_MINUTES = 5;
+const LOGIN_OTP_MAX_ATTEMPTS = 5;
+const LOGIN_OTP_RESEND_COOLDOWN_SECONDS = 60;
+
+const EMAIL_NOT_VERIFIED_RESPONSE = {
+  code: 'EMAIL_NOT_VERIFIED',
+  message: 'Please verify your email address before signing in. Check your inbox for the verification link.',
+} as const;
+
+// Runs better-auth's email sign-in internally and parses the JSON body.
+const betterAuthSignIn = async (
+  email: string,
+  password: string,
+  incomingHeaders: Parameters<typeof buildBetterAuthRequest>[2],
+): Promise<{ response: Response; json: any }> => {
+  const req = buildBetterAuthRequest('/api/auth/sign-in/email', { email, password }, incomingHeaders);
+  const response = await auth.handler(req);
+  const text = response.body ? await response.text() : null;
+  let json: any = null;
+  if (text) {
+    try {
+      json = JSON.parse(text);
+    } catch {
+      // Non-JSON body — callers treat as failure
+    }
+  }
+  return { response, json };
+};
+
+// Drops the session a credential check just created so its cookie is never usable.
+const discardValidationSession = async (json: any): Promise<void> => {
+  if (json?.token) {
+    await prisma.session.deleteMany({ where: { token: json.token } });
+  } else if (json?.user?.id) {
+    await prisma.session.deleteMany({ where: { userId: json.user.id } });
+  }
+};
 
 export const registerAuthRoutes = (fastify: FastifyInstance): void => {
   registerForgotPasswordRoutes(fastify);
@@ -110,10 +153,7 @@ export const registerAuthRoutes = (fastify: FastifyInstance): void => {
           });
           perfLog('email-verified pre-check query');
           if (user && !user.emailVerified) {
-            return reply.status(403).send({
-              code: 'EMAIL_NOT_VERIFIED',
-              message: 'Please verify your email address before signing in. Check your inbox for the verification link.',
-            });
+            return reply.status(403).send(EMAIL_NOT_VERIFIED_RESPONSE);
           }
         }
       }
@@ -137,6 +177,38 @@ export const registerAuthRoutes = (fastify: FastifyInstance): void => {
       const response = await auth.handler(req);
       perfLog('better-auth handler (incl. scrypt + DB lookups)');
       const responseText = response.body ? await response.text() : null;
+
+      // ── Login OTP gate: password proved, but the session is withheld until
+      // the emailed code is verified via /api/auth/verify-login-otp. Failure
+      // responses fall through untouched. ──
+      if (isSignin && response.status < 400 && responseText) {
+        let json: any = null;
+        try {
+          json = JSON.parse(responseText);
+        } catch {
+          // Non-JSON — fall through to normal handling
+        }
+        if (json?.user?.id) {
+          // The cookie in this response is never forwarded; drop its session row too.
+          await discardValidationSession(json);
+
+          const bodyEmail = (request.body as any)?.email;
+          const otpEmail = String(
+            typeof bodyEmail === 'string' && bodyEmail ? bodyEmail : json.user.email,
+          ).toLowerCase().trim();
+
+          try {
+            const loginOtp = await storeOtp(`${LOGIN_OTP_PREFIX}${otpEmail}`, LOGIN_OTP_EXPIRY_MINUTES);
+            await sendLoginOtpEmail(otpEmail, loginOtp);
+          } catch (err: any) {
+            log.error(`Failed to send login OTP to ${otpEmail}:`, err?.message || err);
+            return reply.status(500).send({ message: 'Failed to send verification code' });
+          }
+
+          perfLog('login OTP stored + emailed');
+          return reply.status(200).send({ status: 'LOGIN_OTP_REQUIRED' });
+        }
+      }
 
       // ── Normal response ──
       reply.status(response.status);
@@ -183,6 +255,133 @@ export const registerAuthRoutes = (fastify: FastifyInstance): void => {
       }
     },
   });
+
+  // ── Login OTP step 2: code + password → real session ──
+  // The frontend holds the password in form state through the OTP step (same
+  // pattern as complete-signup receiving the password at its final step).
+  fastify.post<{ Body: { email?: string; password?: string; otp?: string } }>(
+    '/api/auth/verify-login-otp',
+    { config: { rateLimit: rl('auth') } },
+    async (request, reply) => {
+      const { email, password, otp } = request.body || {};
+      if (
+        !email || typeof email !== 'string' ||
+        !password || typeof password !== 'string' ||
+        !otp || typeof otp !== 'string'
+      ) {
+        return reply.status(400).send({ message: 'Email, password, and verification code are required' });
+      }
+
+      const normalizedEmail = email.toLowerCase().trim();
+      const normalizedOtp = otp.trim();
+      if (!/^\d{6}$/.test(normalizedOtp)) {
+        return reply.status(400).send({ code: 'INVALID_LOGIN_OTP', message: 'Invalid or expired verification code' });
+      }
+
+      // Same gate as the sign-in pre-check — this route must not become a bypass.
+      const gate = await prisma.user.findUnique({
+        where: { email: normalizedEmail },
+        select: { emailVerified: true },
+      });
+      if (gate && !gate.emailVerified) {
+        return reply.status(403).send(EMAIL_NOT_VERIFIED_RESPONSE);
+      }
+
+      const verified = await verifyOtp(
+        `${LOGIN_OTP_PREFIX}${normalizedEmail}`,
+        normalizedOtp,
+        LOGIN_OTP_MAX_ATTEMPTS,
+        true,
+      );
+      if (!verified) {
+        return reply.status(400).send({ code: 'INVALID_LOGIN_OTP', message: 'Invalid or expired verification code' });
+      }
+
+      // OTP proven — perform the real sign-in and return the session like the
+      // old sign-in success path did.
+      const { response, json } = await betterAuthSignIn(normalizedEmail, password, request.headers);
+      if (response.status >= 400 || !json?.user?.id) {
+        event.record('user.sign_in_failed', { status: response.status }, { level: 'warn' });
+        return reply
+          .status(response.status >= 400 ? response.status : 500)
+          .send(json ?? { message: 'Sign in failed' });
+      }
+
+      reply.status(200);
+      response.headers.forEach((value, key) => {
+        reply.header(key, value);
+      });
+
+      if (json.user) json.user = sanitizeUser(json.user);
+      if (json.session) json.session = sanitizeAuthSession(json.session);
+      if (json.token) delete json.token;
+
+      event.record('user.signed_in', { method: 'email' }, { user_id: json.user.id });
+      if (json.user.slug) {
+        const { id: userId, slug } = json.user;
+        primeUserSlugCache(userId, slug);
+        setImmediate(() => {
+          warmMostRecentSessionForUser(slug, userId).catch(() => {});
+        });
+      }
+
+      log.info(`Login OTP verified — session issued for ${normalizedEmail}`);
+      return reply.send(JSON.stringify(json));
+    },
+  );
+
+  // ── Login OTP resend — password re-checked so codes never go out on an email alone ──
+  fastify.post<{ Body: { email?: string; password?: string } }>(
+    '/api/auth/resend-login-otp',
+    { config: { rateLimit: rl('auth') } },
+    async (request, reply) => {
+      const { email, password } = request.body || {};
+      if (!email || typeof email !== 'string' || !password || typeof password !== 'string') {
+        return reply.status(400).send({ message: 'Email and password are required' });
+      }
+
+      const normalizedEmail = email.toLowerCase().trim();
+
+      const gate = await prisma.user.findUnique({
+        where: { email: normalizedEmail },
+        select: { emailVerified: true },
+      });
+      if (gate && !gate.emailVerified) {
+        return reply.status(403).send(EMAIL_NOT_VERIFIED_RESPONSE);
+      }
+
+      const { response, json } = await betterAuthSignIn(normalizedEmail, password, request.headers);
+      if (response.status >= 400 || !json?.user?.id) {
+        return reply
+          .status(response.status >= 400 ? response.status : 500)
+          .send(json ?? { message: 'Sign in failed' });
+      }
+      await discardValidationSession(json);
+
+      // 60s server-side cooldown, mirroring the signup resend.
+      const existing = await prisma.verification.findFirst({
+        where: { identifier: `${LOGIN_OTP_PREFIX}${normalizedEmail}` },
+        orderBy: { createdAt: 'desc' },
+      });
+      if (existing) {
+        const elapsedMs = Date.now() - existing.createdAt.getTime();
+        if (elapsedMs < LOGIN_OTP_RESEND_COOLDOWN_SECONDS * 1000) {
+          const waitSeconds = Math.ceil((LOGIN_OTP_RESEND_COOLDOWN_SECONDS * 1000 - elapsedMs) / 1000);
+          return reply.status(429).send({ message: `Please wait ${waitSeconds} seconds before requesting another code` });
+        }
+      }
+
+      try {
+        const loginOtp = await storeOtp(`${LOGIN_OTP_PREFIX}${normalizedEmail}`, LOGIN_OTP_EXPIRY_MINUTES);
+        await sendLoginOtpEmail(normalizedEmail, loginOtp);
+      } catch (err: any) {
+        log.error(`Failed to resend login OTP to ${normalizedEmail}:`, err?.message || err);
+        return reply.status(500).send({ message: 'Failed to send verification code' });
+      }
+
+      return reply.send({ message: 'Verification code sent' });
+    },
+  );
 
   // Serves a browser page that POSTs to Better Auth client-side — required so cookies land in the browser context.
   // Anchored on getPublicBackendUrl() (this same backend) — the desktop

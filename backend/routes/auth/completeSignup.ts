@@ -22,7 +22,7 @@ interface CompleteSignupBody {
 // Builds an internal Better-Auth request that mirrors the incoming fastify
 // request's headers (so IP/user-agent/origin checks line up) while forcing
 // JSON content-type.
-const buildBetterAuthRequest = (
+export const buildBetterAuthRequest = (
   path: string,
   body: Record<string, unknown>,
   incoming: FastifyRequest['headers'],
