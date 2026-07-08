@@ -142,6 +142,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     return () => ipcRenderer.removeListener('update-error', handler);
   },
   restartToUpdate: () => ipcRenderer.send('restart-to-update'),
+  checkForUpdatesNow: () => ipcRenderer.invoke('updates:check-now'),
   // One-shot post-update info: { version, updatedFrom }. `updatedFrom` is
   // non-null only on the first call after an install — the renderer uses it
   // to show a "Crux updated to vX" toast exactly once.

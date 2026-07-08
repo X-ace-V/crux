@@ -90,7 +90,7 @@ import { startBackend, stopBackend, getBackendPort } from './backend-spawner.js'
 import { readJwt, writeJwt, clearJwt } from './jwt-store.js';
 import { getOrCreateEncryptionKey } from './encryption-key.js';
 import { getOrCreateOpencodeServerPassword } from './opencode-password.js';
-import { startAutoUpdater, stopAutoUpdater, quitAndInstallNow } from './auto-updater.js';
+import { startAutoUpdater, stopAutoUpdater, quitAndInstallNow, checkForUpdatesNow } from './auto-updater.js';
 import { maybePromptAutoLaunch } from './autolaunch-consent.js';
 import {
   configure as configureBackgroundMode,
@@ -1890,6 +1890,9 @@ ipcMain.on('set-agent-working', (_, working) => {
 ipcMain.on('restart-to-update', () => {
   quitAndInstallNow();
 });
+
+// Manual "Check for updates" from Settings.
+ipcMain.handle('updates:check-now', () => checkForUpdatesNow());
 
 // Set at boot when the running version differs from the previous run's stamp
 // (first launch after an update). Consumed one-shot by app:get-update-info so

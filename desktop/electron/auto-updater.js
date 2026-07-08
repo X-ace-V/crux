@@ -101,6 +101,21 @@ export const startAutoUpdater = ({ getMainWindow } = {}) => {
   }, FOUR_HOURS_MS);
 };
 
+/** Manual check from Settings. Always resolves with a status object; never throws. */
+export const checkForUpdatesNow = async () => {
+  if (!app.isPackaged) return { status: 'dev' };
+  try {
+    const result = await autoUpdater.checkForUpdates();
+    // v6 sets isUpdateAvailable via semver compare — updateInfo alone is present even when current.
+    if (result?.isUpdateAvailable) {
+      return { status: 'update-available', version: result.updateInfo?.version || null };
+    }
+    return { status: 'up-to-date' };
+  } catch (err) {
+    return { status: 'error', message: err?.message || String(err) };
+  }
+};
+
 export const stopAutoUpdater = () => {
   if (intervalHandle) {
     clearInterval(intervalHandle);

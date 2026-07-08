@@ -172,6 +172,12 @@ const GeneralSettings = () => {
   // state on first paint. Undefined when the API isn't exposed (dev web build).
   const [launchAtLogin, setLaunchAtLogin] = useState<boolean | null>(null);
   const [backgroundMode, setBackgroundModeState] = useState<boolean | null>(null);
+  // null hides the About section (web build has no Electron bridge).
+  const [appVersion, setAppVersion] = useState<string | null>(null);
+  const [updateCheck, setUpdateCheck] = useState<
+    "idle" | "checking" | "dev" | "up-to-date" | "update-available" | "error"
+  >("idle");
+  const [updateCheckError, setUpdateCheckError] = useState("");
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   // Seed the editable fields from the cached profile when it arrives. Seed only
@@ -247,6 +253,21 @@ const GeneralSettings = () => {
       api.getLoginItemEnabled().then((v) => setLaunchAtLogin(!!v)).catch(() => {});
     }
   }, [backgroundMode]);
+
+  useEffect(() => {
+    window.electronAPI?.getAppUpdateInfo?.().then((info) => setAppVersion(info.version)).catch(() => {});
+  }, []);
+
+  const handleCheckForUpdates = useCallback(async () => {
+    const api = window.electronAPI;
+    if (!api?.checkForUpdatesNow) return;
+    setUpdateCheck("checking");
+    const result = await api
+      .checkForUpdatesNow()
+      .catch(() => ({ status: "error" as const, message: "Check failed" }));
+    setUpdateCheckError(result.status === "error" ? result.message : "");
+    setUpdateCheck(result.status);
+  }, []);
 
   const handleLogout = async () => {
     setLoggingOut(true);
@@ -498,6 +519,46 @@ const GeneralSettings = () => {
           </button>
         </div>
       </div>
+
+      {appVersion !== null && (
+        <div className="mt-8 pt-6 border-t border-[#e0e0e0] dark:border-dark-sidebar-stroke">
+          <div className="flex items-center justify-between">
+            <div className="pr-4">
+              <h3 className="text-sm font-medium text-light-text-primary dark:text-white font-family-satoshi">
+                About
+              </h3>
+              <p className="text-xs text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi mt-0.5">
+                Crux v{appVersion}
+              </p>
+            </div>
+            <div className="flex items-center gap-3 shrink-0">
+              {updateCheck === "up-to-date" && (
+                <span className="text-xs text-green-500 font-family-satoshi">Up to date</span>
+              )}
+              {updateCheck === "update-available" && (
+                <span className="text-xs text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi">
+                  Update available — downloading in the background
+                </span>
+              )}
+              {updateCheck === "dev" && (
+                <span className="text-xs text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi">
+                  Updates are disabled in dev builds
+                </span>
+              )}
+              {updateCheck === "error" && (
+                <span className="text-xs text-red-500 font-family-satoshi">{updateCheckError || "Check failed"}</span>
+              )}
+              <button
+                onClick={handleCheckForUpdates}
+                disabled={updateCheck === "checking"}
+                className="px-5 py-1.5 rounded-lg text-xs font-medium font-family-satoshi cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed border border-light-sidebar-stroke dark:border-dark-sidebar-stroke text-light-text-primary dark:text-white hover:bg-[#e0e0e0] dark:hover:bg-[#2a2a2a]"
+              >
+                {updateCheck === "checking" ? <span className="shimmer-text">Checking</span> : "Check for updates"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
