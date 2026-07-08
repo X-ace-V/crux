@@ -48,13 +48,9 @@ const WorkspaceToast = ({ kind, message, onClose }: WorkspaceToastProps) => {
           WebkitBackdropFilter: blur,
         }}
       >
-        {isInProgress ? null : (
+        {isInProgress || isSuccess ? null : (
           <svg className="w-4.5 h-4.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-            {isSuccess ? (
-              <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-            ) : (
-              <path strokeLinecap="round" strokeLinejoin="round" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-7l-2-2H5a2 2 0 00-2 2z" />
-            )}
+            <path strokeLinecap="round" strokeLinejoin="round" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-7l-2-2H5a2 2 0 00-2 2z" />
           </svg>
         )}
         <FadeClip className="flex-1 min-w-0">
