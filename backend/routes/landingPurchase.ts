@@ -3,6 +3,8 @@ import crypto from 'node:crypto';
 import { prisma } from '../lib/prisma.js';
 import { rl } from '../middleware/rateLimit.js';
 import { sendPurchaseOtpEmail } from '../services/email/mailer.js';
+import { sha256 } from '../services/otp/core.js';
+import { storeOtp, verifyOtp } from '../services/otp/verification.js';
 import { createDodoCheckoutSession, isDodoEnabled } from '../payments/dodoClient.js';
 import {
   applyLandingPaymentSucceeded,
@@ -14,18 +16,8 @@ const log = createLogger('LANDING-PURCHASE');
 
 const LANDING_PURCHASE_PREFIX = 'landing-purchase:';
 const OTP_EXPIRY_MINUTES = 5;
-const OTP_LENGTH = 6;
 const MAX_OTP_ATTEMPTS = 5;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
-
-const sha256 = (input: string): string =>
-  crypto.createHash('sha256').update(input).digest('hex');
-
-const generateOtp = (): string => {
-  const bytes = crypto.randomBytes(4);
-  const num = bytes.readUInt32BE(0) % 1_000_000;
-  return num.toString().padStart(OTP_LENGTH, '0');
-};
 
 const firstHeaderValue = (value: string | string[] | undefined): string | undefined => {
   if (Array.isArray(value)) return value[0];
@@ -71,71 +63,12 @@ const getLandingPageUrl = (): string => {
 const verificationIdentifier = (email: string): string => `${LANDING_PURCHASE_PREFIX}${email}`;
 
 const sendPurchaseCode = async (email: string): Promise<void> => {
-  await prisma.verification.deleteMany({
-    where: { identifier: verificationIdentifier(email) },
-  });
-
-  const otp = generateOtp();
-  await prisma.verification.create({
-    data: {
-      identifier: verificationIdentifier(email),
-      // `attempts` counts wrong guesses so the code self-invalidates after
-      // MAX_OTP_ATTEMPTS rather than relying on the IP rate limit alone.
-      value: JSON.stringify({ hash: sha256(otp), attempts: 0 }),
-      expiresAt: new Date(Date.now() + OTP_EXPIRY_MINUTES * 60 * 1000),
-    },
-  });
-
+  const otp = await storeOtp(verificationIdentifier(email), OTP_EXPIRY_MINUTES);
   await sendPurchaseOtpEmail(email, otp);
 };
 
-const consumePurchaseCode = async (email: string, otp: string): Promise<boolean> => {
-  const record = await prisma.verification.findFirst({
-    where: {
-      identifier: verificationIdentifier(email),
-      expiresAt: { gt: new Date() },
-    },
-  });
-
-  if (!record) return false;
-
-  // Records created before the {hash, attempts} format change stored the OTP as
-  // a bare sha256 hex string. Tolerate those legacy values so codes issued in
-  // the minutes before a deploy still verify after restart.
-  let stored: { hash: string; attempts?: number } | null = null;
-  try {
-    const parsed = JSON.parse(record.value);
-    if (parsed && typeof parsed === 'object' && typeof parsed.hash === 'string') {
-      stored = parsed;
-    }
-  } catch {
-    // Legacy bare-hash value — handled via the record.value comparison below.
-  }
-
-  const hashMatches = stored ? stored.hash === sha256(otp) : record.value === sha256(otp);
-
-  if (!hashMatches) {
-    // Wrong guess — count it and invalidate the code after too many, so the
-    // IP rate limit isn't the only defense against code brute-forcing. Legacy
-    // bare-hash records carry no attempts counter (they expire within minutes),
-    // so the cap only applies to the new format.
-    if (stored) {
-      const attempts = (stored.attempts ?? 0) + 1;
-      if (attempts >= MAX_OTP_ATTEMPTS) {
-        await prisma.verification.deleteMany({ where: { id: record.id } });
-      } else {
-        await prisma.verification.update({
-          where: { id: record.id },
-          data: { value: JSON.stringify({ ...stored, attempts }) },
-        });
-      }
-    }
-    return false;
-  }
-
-  const deleted = await prisma.verification.deleteMany({ where: { id: record.id } });
-  return deleted.count > 0;
-};
+const consumePurchaseCode = (email: string, otp: string): Promise<boolean> =>
+  verifyOtp(verificationIdentifier(email), otp, MAX_OTP_ATTEMPTS, true);
 
 // Whether this email already owns Crux. Returns a plain boolean so callers can
 // branch server-side WITHOUT emitting a distinguishable response — a dedicated

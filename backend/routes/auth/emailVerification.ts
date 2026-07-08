@@ -1,9 +1,9 @@
 // routes/auth/emailVerification.ts
 import type { FastifyInstance } from 'fastify';
-import crypto from 'crypto';
 import { prisma } from '../../lib/prisma.js';
 import { rl } from '../../middleware/rateLimit.js';
 import { sendSignupOtpEmail, sendVerificationLinkEmail } from '../../services/email/mailer.js';
+import { generateOtp, generateToken, sha256 } from '../../services/otp/core.js';
 import { createLogger } from '../../utils/logger.js';
 import { authErrorRedirect, authSuccessRedirect } from '../../utils/authPages.js';
 
@@ -12,7 +12,6 @@ const log = createLogger('EMAIL-VERIFY');
 const VERIFICATION_EXPIRY_MINUTES = 5;
 const COMPLETION_EXPIRY_MINUTES = 15;
 const RESEND_COOLDOWN_SECONDS = 60;
-const SIGNUP_OTP_LENGTH = 6;
 const MAX_OTP_ATTEMPTS = 5;
 
 // ── Identifier prefixes ──
@@ -22,17 +21,6 @@ const MAX_OTP_ATTEMPTS = 5;
 const PENDING_SIGNUP_PREFIX = 'pending-signup:';
 const SIGNUP_COMPLETE_PREFIX = 'signup-complete:';
 const LEGACY_EMAIL_VERIFY_PREFIX = 'email-verify:';
-
-const sha256 = (input: string): string =>
-  crypto.createHash('sha256').update(input).digest('hex');
-
-const generateToken = (): string => crypto.randomBytes(32).toString('hex');
-
-const generateSignupOtp = (): string => {
-  const bytes = crypto.randomBytes(4);
-  const num = bytes.readUInt32BE(0) % 1_000_000;
-  return num.toString().padStart(SIGNUP_OTP_LENGTH, '0');
-};
 
 interface PendingSignupPayload {
   tokenHash?: string;
@@ -60,7 +48,7 @@ export const startPendingSignup = async (email: string, name: string): Promise<v
     },
   });
 
-  const otp = generateSignupOtp();
+  const otp = generateOtp();
   const payload: PendingSignupPayload = { otpHash: sha256(otp), name, attempts: 0 };
   const expiresAt = new Date(Date.now() + VERIFICATION_EXPIRY_MINUTES * 60 * 1000);
 
