@@ -37,6 +37,7 @@ interface ElectronAPI {
   onUpdateAvailable?: (callback: (info: { version: string | null }) => void) => () => void;
   onUpdateDownloadProgress?: (callback: (progress: { percent: number }) => void) => () => void;
   onUpdateDownloaded?: (callback: (info: { version: string | null }) => void) => () => void;
+  onUpdateError?: (callback: () => void) => () => void;
   restartToUpdate?: () => void;
   getAppUpdateInfo?: () => Promise<{ version: string; updatedFrom: string | null }>;
   checkComputerUsePermissions?: () => Promise<ComputerUsePermissions>;

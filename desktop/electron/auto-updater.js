@@ -63,6 +63,7 @@ export const startAutoUpdater = ({ getMainWindow } = {}) => {
     const message = err?.message || String(err);
     console.warn(`[auto-updater] check/download failed (streak ${consecutiveErrors}):`, message);
     appendUpdateLog('error', { message, streak: consecutiveErrors });
+    sendToRenderer('update-error', {});
   });
   autoUpdater.on('checking-for-update', () => {
     appendUpdateLog('check-started');

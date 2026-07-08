@@ -136,6 +136,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('update-downloaded', handler);
     return () => ipcRenderer.removeListener('update-downloaded', handler);
   },
+  onUpdateError: (callback) => {
+    const handler = () => callback();
+    ipcRenderer.on('update-error', handler);
+    return () => ipcRenderer.removeListener('update-error', handler);
+  },
   restartToUpdate: () => ipcRenderer.send('restart-to-update'),
   // One-shot post-update info: { version, updatedFrom }. `updatedFrom` is
   // non-null only on the first call after an install — the renderer uses it

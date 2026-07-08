@@ -37,6 +37,10 @@ const TitleBar = ({ showTabs = true, forceLight = false }: { showTabs?: boolean;
       window.electronAPI?.onUpdateDownloaded?.(() => {
         setUpdate({ phase: 'ready' });
       }),
+      // Clear the frozen chip only while still downloading; a ready pill must survive errors.
+      window.electronAPI?.onUpdateError?.(() => {
+        setUpdate((prev) => (prev?.phase === 'downloading' ? null : prev));
+      }),
     ];
     return () => cleanups.forEach((cleanup) => cleanup?.());
   }, []);
