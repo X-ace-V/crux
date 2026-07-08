@@ -143,6 +143,30 @@ model WebhookEvent {
   @@map("webhook_events")
 }
 
+// Transactional "thank you for your purchase" confirmation email, tracked per
+// Dodo payment so we send it exactly once and can retry a failed send. One row
+// per paymentId (dodoOrderId / dodoPaymentId). The row is enqueued INSIDE the
+// same transaction that records the successful payment, so every paid purchase
+// durably has a row; the actual SMTP send happens after commit. status flips to
+// 'sent' ONLY on a confirmed successful send, so an unmarked 'pending' row is
+// exactly "paid but not yet emailed" = the retry queue. After MAX_ATTEMPTS
+// failed sends the row parks as 'failed' and the sweep stops picking it up.
+model PurchaseConfirmationEmail {
+  id            String    @id @default(cuid())
+  paymentId     String    @unique @map("payment_id")   // dodoOrderId / dodoPaymentId
+  email         String
+  invoiceUrl    String?   @map("invoice_url")
+  status        String    @default("pending")           // 'pending' | 'sent' | 'failed'
+  attempts      Int       @default(0)
+  lastAttemptAt DateTime? @map("last_attempt_at")
+  sentAt        DateTime? @map("sent_at")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  @@index([status])
+  @@map("purchase_confirmation_emails")
+}
+
 // MCP connector tokens live in each user's local SQLite (mcp_connections table)
 // so secrets never touch the hosted Postgres — see services/storage/database.ts
 // and services/mcp/localOauthDrain.ts.

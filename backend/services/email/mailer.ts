@@ -218,6 +218,68 @@ export const sendLoginOtpEmail = async (to: string, otp: string): Promise<void> 
   }
 };
 
+// One-time "thank you for your purchase" confirmation. Sent exactly once per
+// payment (tracked by services/email/purchaseConfirmation.ts). The invoice link
+// is included only when we actually have one for THIS buyer's payment, so no
+// customer can ever receive another customer's invoice. Note: no em-dashes
+// anywhere in this email by request, including the footer separator.
+export const sendPurchaseConfirmationEmail = async (
+  to: string,
+  opts: { invoiceUrl?: string | null } = {},
+): Promise<void> => {
+  const invoiceUrl = opts.invoiceUrl?.trim() || '';
+
+  if (DEV_MODE_LOG_ONLY || !transporter) {
+    log.info(
+      `[DEV] Purchase confirmation for ${maskEmail(to)}${invoiceUrl ? ` (invoice: ${invoiceUrl})` : ' (no invoice link)'}`,
+    );
+    return;
+  }
+
+  const invoiceBlock = invoiceUrl
+    ? `
+      <div style="text-align: center; margin: 28px 0;">
+        <a href="${invoiceUrl}" style="display: inline-block; font-size: 15px; font-weight: 600; color: #fff; background: #141414; padding: 14px 36px; border-radius: 12px; text-decoration: none;">
+          View Your Invoice
+        </a>
+      </div>
+      <p style="color: #999; font-size: 12px; line-height: 1.5; word-break: break-all;">
+        If the button does not work, copy and paste this link into your browser:<br/>
+        <a href="${invoiceUrl}" style="color: #666;">${invoiceUrl}</a>
+      </p>`
+    : '';
+
+  const html = `
+    <div style="font-family: 'Segoe UI', Arial, sans-serif; max-width: 480px; margin: 0 auto; padding: 32px; background: #FAF9F5; border-radius: 16px;">
+      <div style="text-align: center; margin-bottom: 24px;">
+        <h2 style="color: #141414; margin: 0; font-size: 22px;">Thank You for Choosing Crux</h2>
+      </div>
+      <p style="color: #333; font-size: 15px; line-height: 1.6;">
+        Your purchase is confirmed. Thank you for putting your trust in Crux. We are truly grateful to have you on board, and we cannot wait to see what you build.
+      </p>
+      <p style="color: #333; font-size: 15px; line-height: 1.6;">
+        Your Crux Pro access is now active. This is a one time purchase, so it is yours for good.
+      </p>
+      ${invoiceBlock}
+      <hr style="border: none; border-top: 1px solid #e0dcd6; margin: 24px 0;" />
+      <p style="color: #999; font-size: 12px; text-align: center;">Crux, crux.org.in</p>
+    </div>
+  `;
+
+  try {
+    await transporter.sendMail({
+      from: EMAIL_FROM,
+      to,
+      subject: 'Thank you for choosing Crux',
+      html,
+    });
+    log.info(`Purchase confirmation email sent to ${maskEmail(to)}`);
+  } catch (err: any) {
+    log.error('Failed to send purchase confirmation email:', err.message);
+    throw new Error('Failed to send purchase confirmation email');
+  }
+};
+
 export const sendPurchaseOtpEmail = async (to: string, otp: string): Promise<void> => {
   if (DEV_MODE_LOG_ONLY || !transporter) {
     log.info(`[DEV] Landing purchase OTP issued for ${maskEmail(to)}: ${otp}`);

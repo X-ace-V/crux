@@ -55,6 +55,10 @@ import { startMemoryMaintenance, stopMemoryMaintenance } from './services/ai/mem
 import { loadMCPAuthConfigs } from './services/mcp/mcpAuth.js';
 import { ensureEncryptionKey } from './lib/encryption.js';
 import { startAuthGc, stopAuthGc } from './lib/authGc.js';
+import {
+  startPurchaseConfirmationWorker,
+  stopPurchaseConfirmationWorker,
+} from './services/email/purchaseConfirmation.js';
 import { createLogger, setLoggerErrorHandler } from './utils/logger.js';
 import { GLOBAL_RATE_LIMIT, rateLimitKeyGenerator } from './middleware/rateLimit.js';
 
@@ -607,6 +611,10 @@ startPortReconciler();
 await initAnalytics();
 startAnalyticsMaintenance();
 startAuthGc();
+// Retry queue for the one-time purchase confirmation email (send-once, up to 3
+// attempts). Immediate sends happen inline at purchase time; this catches any
+// that failed their first attempt.
+startPurchaseConfirmationWorker();
 
 // Wire the logger to forward Errors to the analytics errorTracker. Every
 // log.error('msg', err) call now automatically: (1) prints a one-liner to
@@ -637,6 +645,7 @@ const gracefulShutdown = async (signal: string) => {
   stopMemoryMaintenance();
   stopAnalyticsMaintenance();
   stopAuthGc();
+  stopPurchaseConfirmationWorker();
   await flushAnalyticsNow();
   await stopAllSessions();
   stopSSEHeartbeat();

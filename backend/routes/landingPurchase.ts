@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import { prisma } from '../lib/prisma.js';
 import { rl } from '../middleware/rateLimit.js';
 import { sendPurchaseOtpEmail } from '../services/email/mailer.js';
+import { recordAndSendPurchaseConfirmation } from '../services/email/purchaseConfirmation.js';
 import { sha256 } from '../services/otp/core.js';
 import { storeOtp, verifyOtp } from '../services/otp/verification.js';
 import { createDodoCheckoutSession, isDodoEnabled } from '../payments/dodoClient.js';
@@ -189,6 +190,10 @@ export const registerLandingPurchaseRoutes = (fastify: FastifyInstance): void =>
             rawEvent: { devStub: true, source: 'landing' },
           });
         });
+        // Send the confirmation after the payment tx commits. Fire-and-forget;
+        // never throws, leaves a retryable row on failure. (Dev stub has no
+        // invoice link.)
+        void recordAndSendPurchaseConfirmation({ paymentId, email, invoiceUrl: null });
         const statusToken = await issueStatusToken(paymentId);
         reply.send({ devPaid: true, paid: true, paymentId, statusToken });
         return;

@@ -28,6 +28,7 @@ import {
   applyLandingPaymentSucceeded,
   normalizePurchaseEmail,
 } from './prepaidPurchase.js';
+import { recordAndSendPurchaseConfirmation } from '../services/email/purchaseConfirmation.js';
 import { createLogger } from '../utils/logger.js';
 
 const log = createLogger('BILLING-WEBHOOK');
@@ -187,7 +188,8 @@ export const billingWebhookRoute = async (
             data: { paidAt: new Date() },
           });
         }
-        return { applied: 'paid', userId };
+        // email is returned so the confirmation send can run AFTER commit.
+        return { applied: 'paid', userId, email: user.email };
       }
 
       // Refund/dispute: policy is "paid forever for v1", so the user's money
@@ -264,6 +266,27 @@ export const billingWebhookRoute = async (
     });
 
     log.info(`Processed webhook id=${webhookId} type=${event.type} ${JSON.stringify(result)}`);
+
+    // Send the confirmation email OUTSIDE the transaction so nothing about the
+    // email (missing table, dead SMTP, slow send) can roll back the payment or
+    // force a Dodo retry. Only on a fresh paid/claimed result (never on
+    // duplicates, refunds, or disputes). Fire-and-forget: recordAndSend never
+    // throws and leaves a retryable row on failure.
+    const outcome = result as { applied?: string; email?: string } | undefined;
+    const paymentId = event.data?.payment_id;
+    const email = outcome?.email || event.data?.metadata?.landingEmail || event.data?.customer?.email;
+    if (
+      paymentId &&
+      email &&
+      (outcome?.applied === 'paid' || outcome?.applied === 'claimed')
+    ) {
+      void recordAndSendPurchaseConfirmation({
+        paymentId,
+        email,
+        invoiceUrl: event.data?.invoice_url ?? null,
+      });
+    }
+
     reply.code(200).send({ ok: true });
   } catch (err) {
     log.error(`Webhook processing failed for id=${webhookId}:`, (err as Error)?.message || err);
