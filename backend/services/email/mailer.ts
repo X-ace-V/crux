@@ -262,7 +262,7 @@ export const sendPurchaseConfirmationEmail = async (
       </p>
       ${invoiceBlock}
       <hr style="border: none; border-top: 1px solid #e0dcd6; margin: 24px 0;" />
-      <p style="color: #999; font-size: 12px; text-align: center;">Crux, crux.org.in</p>
+      <p style="color: #999; font-size: 12px; text-align: center;">Crux, qunt.in</p>
     </div>
   `;
 
