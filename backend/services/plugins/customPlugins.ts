@@ -16,6 +16,7 @@
 
 import fs from 'fs';
 import path from 'path';
+import { execFile } from 'child_process';
 import { pathToFileURL } from 'url';
 import { build } from 'esbuild';
 import { getUserPaths } from '../../config.js';
@@ -145,25 +146,77 @@ const bundlePlugin = async (
 // throw, and every export must be a function (opencode rejects the whole plugin
 // otherwise). Returns a plain-language reason when it will not load, so the user
 // is told up front instead of the failure only landing silently in opencode's log.
+//
+// The check runs in a fresh child process, NOT via a direct `await import()` here.
+// The desktop backend ships as bytenode-compiled bytecode (server.jsc), and a
+// dynamic import() evaluated from bytecode throws
+// ERR_VM_DYNAMIC_IMPORT_CALLBACK_MISSING ("A dynamic import callback was not
+// specified") because the compiled script carries no import callback. That made
+// this validator false-fail EVERY code/path plugin with "could not be loaded",
+// even though opencode (a separate Bun process) loads the same bundle fine. A
+// child running plain, un-compiled JS imports the bundle normally.
 const validateBundle = async (bundlePath: string): Promise<{ ok: boolean; message?: string }> => {
-  try {
-    const url = pathToFileURL(bundlePath).href + `?v=${Date.now()}`;
-    const mod = await import(url);
-    const exportsList = Object.entries(mod as Record<string, unknown>);
-    if (exportsList.length === 0) {
-      return { ok: false, message: 'This plugin has nothing to load. It should export a plugin function.' };
-    }
-    if (exportsList.some(([, value]) => typeof value !== 'function')) {
-      return {
-        ok: false,
-        message: 'This plugin could not be loaded. The file should only export your plugin function, remove any other exports.',
-      };
-    }
-    return { ok: true };
-  } catch (err) {
-    log.warn(`Plugin bundle failed to load: ${(err as Error)?.message || err}`);
+  const url = pathToFileURL(bundlePath).href + `?v=${Date.now()}`;
+  const MARKER = '__PLUGINCHECK__';
+  // Emits a single verdict token after MARKER so any runtime preamble (deprecation
+  // warnings, etc.) on stdout can't be mistaken for the result.
+  const childScript = `
+    (async () => {
+      let out;
+      try {
+        const mod = await import(process.env.__CRUX_PLUGIN_URL__);
+        const ex = Object.entries(mod);
+        if (ex.length === 0) out = 'EMPTY';
+        else if (ex.some(([, v]) => typeof v !== 'function')) out = 'NONFUNC';
+        else out = 'OK';
+      } catch (e) {
+        out = 'THREW:' + (e && e.message ? e.message : String(e));
+      }
+      process.stdout.write('${MARKER}' + out);
+    })();
+  `;
+
+  const stdout = await new Promise<string>((resolve) => {
+    let done = false;
+    const finish = (s: string): void => { if (!done) { done = true; resolve(s); } };
+    const child = execFile(
+      process.execPath,
+      ['-e', childScript],
+      {
+        // ELECTRON_RUN_AS_NODE makes the packaged Electron binary behave as Node;
+        // a plain node/bun execPath ignores it, so this is safe on every runtime.
+        env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', __CRUX_PLUGIN_URL__: url },
+        encoding: 'utf8',
+        timeout: 10_000,
+        maxBuffer: 1024 * 1024,
+      },
+      (err, out) => finish(err && !out ? `SPAWN_ERR:${err.message}` : out || ''),
+    );
+    child.on('error', (e) => finish(`SPAWN_ERR:${e.message}`));
+  });
+
+  const idx = stdout.indexOf(MARKER);
+  const verdict = (idx >= 0 ? stdout.slice(idx + MARKER.length) : stdout).trim();
+
+  if (verdict === 'OK') return { ok: true };
+  if (verdict === 'EMPTY') {
+    return { ok: false, message: 'This plugin has nothing to load. It should export a plugin function.' };
+  }
+  if (verdict === 'NONFUNC') {
+    return {
+      ok: false,
+      message: 'This plugin could not be loaded. The file should only export your plugin function, remove any other exports.',
+    };
+  }
+  if (verdict.startsWith('THREW:')) {
+    log.warn(`Plugin bundle failed to load: ${verdict.slice('THREW:'.length)}`);
     return { ok: false, message: 'This plugin could not be loaded. There may be an error in the plugin code.' };
   }
+  // The check could not run (spawn failure / unexpected output). Do not block a
+  // plugin we merely failed to verify — opencode's own load verdict at session
+  // start (see pluginLoadStatus) remains the source of truth.
+  log.warn(`Plugin validation could not run (${verdict || 'no output'}); treating as loadable.`);
+  return { ok: true };
 };
 
 // The bare package name from a user's npm source, dropping any @version suffix.
