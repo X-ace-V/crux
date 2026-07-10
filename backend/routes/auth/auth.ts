@@ -427,7 +427,12 @@ fetch('/api/auth/sign-in/social', {
       // prepaid landing-page purchase. Claim it here too, keyed on the
       // Google account email, so a user who paid before logging in via
       // Google is recognised as paid. No-op if there is nothing to claim.
-      if (session.user.email) {
+      // Only claim on a provider-verified email. The claim hands a paid
+      // PrepaidPurchase to whoever presents the matching address, so an
+      // unverified email would let an account claim a purchase it does not own.
+      // Google always returns verified emails today; this makes the invariant
+      // local instead of relying on that.
+      if (session.user.email && session.user.emailVerified) {
         try {
           await claimPrepaidPurchaseForUser(session.user.id, session.user.email);
         } catch (claimErr: any) {
