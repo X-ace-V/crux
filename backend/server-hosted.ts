@@ -60,6 +60,7 @@ import {
   stopPurchaseConfirmationWorker,
 } from './services/email/purchaseConfirmation.js';
 import { createLogger, setLoggerErrorHandler } from './utils/logger.js';
+import { isDodoEnabled } from './payments/dodoClient.js';
 import { GLOBAL_RATE_LIMIT, rateLimitKeyGenerator } from './middleware/rateLimit.js';
 
 import { startSSEHeartbeat, stopSSEHeartbeat } from './services/sse.js';
@@ -699,6 +700,23 @@ process.on('SIGUSR2', () => {
   log.info('Received SIGUSR2 (nodemon/tsx restart signal)');
 });
 
+// The hosted server is the real paywall. When Dodo is disabled the payment
+// routes fail OPEN: they mark any caller paid for $0 (see checkout.ts and
+// landingPurchase.ts). That is correct only for local dev, never for a
+// deployed host, so refuse to boot rather than silently give Pro away.
+const assertPaymentsSafeForHosted = (): void => {
+  if (isDodoEnabled()) return;
+  if (process.env.ALLOW_PAYMENT_STUB === 'true') {
+    log.warn('Payments are STUBBED (ALLOW_PAYMENT_STUB=true): every checkout grants Pro for free. Local testing only.');
+    return;
+  }
+  log.error(
+    `Refusing to start: payments would be stubbed (NODE_ENV=${process.env.NODE_ENV ?? 'unset'}). ` +
+      'Set NODE_ENV=production for a real deployment, or ALLOW_PAYMENT_STUB=true to intentionally run the free-unlock stub locally.',
+  );
+  process.exit(1);
+};
+
 // ── Start Server ──
 
 const printStartupBanner = (): void => {
@@ -714,6 +732,7 @@ const printStartupBanner = (): void => {
 };
 
 try {
+  assertPaymentsSafeForHosted();
   // See server-local.ts for why we expose the listening port on env — same
   // rationale (in-process chrome-mcp cache needs in-process URL).
   process.env.CRUX_BACKEND_PORT = String(PORT);
