@@ -127,10 +127,8 @@ export const applyLandingPaymentReversal = async (
   });
 
   if (purchase.claimedUserId) {
-    await tx.user.update({
-      where: { id: purchase.claimedUserId },
-      data: { paidAt: null },
-    });
+    // Flip this charge away from 'paid' BEFORE checking for other live charges,
+    // so the remaining-paid lookup can't count the charge being reversed.
     await tx.payment.updateMany({
       where: { dodoOrderId: paymentId },
       data: {
@@ -138,6 +136,18 @@ export const applyLandingPaymentReversal = async (
         rawEvent: rawEvent as any,
       },
     });
+    // Only revoke access when this was the user's last still-paid charge. A
+    // user who paid twice and reverses one keeps access on the other. Mirrors
+    // the guard in webhook.ts's Payment branch.
+    const remainingPaid = await tx.payment.findFirst({
+      where: { userId: purchase.claimedUserId, status: 'paid' },
+    });
+    if (!remainingPaid) {
+      await tx.user.update({
+        where: { id: purchase.claimedUserId },
+        data: { paidAt: null },
+      });
+    }
   }
 
   return { applied: status, email: purchase.email };
