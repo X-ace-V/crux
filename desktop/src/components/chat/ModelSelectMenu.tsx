@@ -53,6 +53,7 @@ export const MODEL_PROVIDERS: ModelProvider[] = [
   {
     id: 'openai', name: 'Open AI', darkIcon: OpenAIWhite, lightIcon: OpenAIBlack,
     models: [
+      'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna',
       'gpt-5.5', 'gpt-5.5-pro',
       'gpt-5.4', 'gpt-5.4-pro', 'gpt-5.4-mini', 'gpt-5.4-nano',
       'gpt-5.3-codex',
@@ -83,6 +84,7 @@ export const MODEL_PROVIDERS: ModelProvider[] = [
   {
     id: 'xai', name: 'Grok', darkIcon: GrokWhite, lightIcon: GrokBlack,
     models: [
+      'grok-4.5',
       'grok-4.3', 'grok-build-0.1',
       'grok-4.20', 'grok-4.20-multi-agent',
       'grok-4', 'grok-3-mini',
@@ -92,6 +94,9 @@ export const MODEL_PROVIDERS: ModelProvider[] = [
     id: 'openrouter', name: 'OpenRouter', darkIcon: OpenRouterWhite, lightIcon: OpenRouterBlack,
     models: [
       'openrouter/fusion',
+      'openai/gpt-5.6-sol', 'openai/gpt-5.6-sol-pro',
+      'openai/gpt-5.6-terra', 'openai/gpt-5.6-terra-pro',
+      'openai/gpt-5.6-luna', 'openai/gpt-5.6-luna-pro',
       'openai/gpt-5.5-pro', 'openai/gpt-5.5',
       'openai/gpt-5.4-pro', 'openai/gpt-5.4', 'openai/gpt-5.4-mini', 'openai/gpt-5.4-nano',
       'openai/gpt-5.3-codex', 'openai/gpt-5.3-chat',
@@ -105,7 +110,7 @@ export const MODEL_PROVIDERS: ModelProvider[] = [
       'anthropic/claude-opus-4.7', 'anthropic/claude-opus-4.7-fast',
       'anthropic/claude-sonnet-4.6', 'anthropic/claude-opus-4.6', 'anthropic/claude-opus-4.5',
       'anthropic/claude-haiku-4.5', 'anthropic/claude-sonnet-4.5',
-      'x-ai/grok-4.3', 'x-ai/grok-build-0.1', 'x-ai/grok-4.20', 'x-ai/grok-4.20-multi-agent', 'x-ai/grok-4',
+      'x-ai/grok-4.5', 'x-ai/grok-4.3', 'x-ai/grok-build-0.1', 'x-ai/grok-4.20', 'x-ai/grok-4.20-multi-agent', 'x-ai/grok-4',
       'deepseek/deepseek-v4-pro', 'deepseek/deepseek-v4-flash', 'deepseek/deepseek-v3.2',
       'z-ai/glm-5.2', 'z-ai/glm-5.1', 'z-ai/glm-5v-turbo', 'z-ai/glm-5-turbo', 'z-ai/glm-5', 'z-ai/glm-4.7',
       'moonshotai/kimi-k2.7-code', 'moonshotai/kimi-k2.6', 'moonshotai/kimi-k2.5', 'moonshotai/kimi-k2-thinking',
@@ -213,6 +218,10 @@ export const getModelSection = (provider: ModelProvider, model: string): string 
 /** Per-model capability flags based on official model documentation. */
 export const MODEL_CAPABILITIES: Record<string, { reasoning?: true; vision?: true }> = {
   // OpenAI — GPT-5.x: adaptive reasoning + vision across the whole family
+  // GPT-5.6 (Sol/Terra/Luna): three-tier family, all reasoning + image input.
+  'gpt-5.6-sol': { reasoning: true, vision: true },
+  'gpt-5.6-terra': { reasoning: true, vision: true },
+  'gpt-5.6-luna': { reasoning: true, vision: true },
   'gpt-5.5': { reasoning: true, vision: true },
   'gpt-5.5-pro': { reasoning: true, vision: true },
   'gpt-5.4': { reasoning: true, vision: true },
@@ -244,6 +253,8 @@ export const MODEL_CAPABILITIES: Record<string, { reasoning?: true; vision?: tru
   // xAI Grok — all models have reasoning + vision
   // grok-4.3: always-on reasoning + native image/video input. grok-build-0.1: agentic coding model with image input.
   // grok-4.20: 2M context, text+image. grok-4.20-multi-agent: parallel-agent variant (effort maps to agent count).
+  // grok-4.5: Opus-class flagship (500K context), text + image/PDF input.
+  'grok-4.5': { reasoning: true, vision: true },
   'grok-4.3': { reasoning: true, vision: true },
   'grok-build-0.1': { reasoning: true, vision: true },
   'grok-4.20': { reasoning: true, vision: true },
@@ -263,7 +274,13 @@ export const MODEL_CAPABILITIES: Record<string, { reasoning?: true; vision?: tru
   'claude-haiku-4.5': { reasoning: true, vision: true },
   'gemini-2.5-pro': { reasoning: true, vision: true },
   'gpt-4.1': { vision: true },
-  // OpenRouter — OpenAI
+  // OpenRouter — OpenAI (GPT-5.6 Pro = same model served with reasoning.mode=pro)
+  'openai/gpt-5.6-sol': { reasoning: true, vision: true },
+  'openai/gpt-5.6-sol-pro': { reasoning: true, vision: true },
+  'openai/gpt-5.6-terra': { reasoning: true, vision: true },
+  'openai/gpt-5.6-terra-pro': { reasoning: true, vision: true },
+  'openai/gpt-5.6-luna': { reasoning: true, vision: true },
+  'openai/gpt-5.6-luna-pro': { reasoning: true, vision: true },
   'openai/gpt-5.5-pro': { reasoning: true, vision: true },
   'openai/gpt-5.5': { reasoning: true, vision: true },
   'openai/gpt-5.4-pro': { reasoning: true, vision: true },
@@ -295,6 +312,7 @@ export const MODEL_CAPABILITIES: Record<string, { reasoning?: true; vision?: tru
   'anthropic/claude-haiku-4.5': { reasoning: true, vision: true },
   'anthropic/claude-sonnet-4.5': { reasoning: true, vision: true },
   // OpenRouter — xAI
+  'x-ai/grok-4.5': { reasoning: true, vision: true },
   'x-ai/grok-4.3': { reasoning: true, vision: true },
   'x-ai/grok-build-0.1': { reasoning: true, vision: true },
   'x-ai/grok-4.20': { reasoning: true, vision: true },
@@ -381,6 +399,10 @@ interface ReasoningEffortConfig {
 /** Per-model reasoning effort / variant support across all providers. */
 export const MODEL_REASONING_EFFORTS: Record<string, ReasoningEffortConfig> = {
   // ── OpenAI (direct) ── (effort values per models.dev: 5.4/5.5 tiers use 'none', the 5.0 tier uses 'minimal')
+  // GPT-5.6 exposes six effort levels; the new 'max' tier is Sol-only (Terra/Luna cap at 'xhigh').
+  'gpt-5.6-sol':         { levels: ['none', 'low', 'medium', 'high', 'xhigh', 'max'], default: 'medium' },
+  'gpt-5.6-terra':       { levels: ['none', 'low', 'medium', 'high', 'xhigh'], default: 'medium' },
+  'gpt-5.6-luna':        { levels: ['none', 'low', 'medium', 'high', 'xhigh'], default: 'low' },
   'gpt-5.5':             { levels: ['none', 'low', 'medium', 'high', 'xhigh'], default: 'medium' },
   'gpt-5.5-pro':         { levels: ['medium', 'high', 'xhigh'], default: 'high' },
   'gpt-5.4':             { levels: ['none', 'low', 'medium', 'high', 'xhigh'], default: 'medium' },
@@ -405,6 +427,7 @@ export const MODEL_REASONING_EFFORTS: Record<string, ReasoningEffortConfig> = {
 
   // ── xAI (direct) ── (grok-4.20-multi-agent: effort maps to agent count. grok-4 / grok-4.20 /
   // grok-build-0.1 / grok-3-mini have no effort enum in the catalog → no selector.)
+  'grok-4.5':                  { levels: ['none', 'low', 'medium', 'high'], default: 'high' },
   'grok-4.3':                  { levels: ['none', 'low', 'medium', 'high'], default: 'high' },
   'grok-4.20-multi-agent':     { levels: ['low', 'medium', 'high', 'xhigh'], default: 'low' },
 
@@ -415,6 +438,13 @@ export const MODEL_REASONING_EFFORTS: Record<string, ReasoningEffortConfig> = {
   'gemini-3.1-flash-lite':         { levels: ['minimal', 'low', 'medium', 'high'], default: 'minimal' },
 
   // ── OpenRouter — OpenAI ── (gpt-5.3-chat / gpt-5.2-chat are non-reasoning via OpenRouter → no effort)
+  // GPT-5.6 Pro slugs preset a high reasoning.mode, so their floor starts at 'medium'.
+  'openai/gpt-5.6-sol':       { levels: ['none', 'low', 'medium', 'high', 'xhigh', 'max'], default: 'medium' },
+  'openai/gpt-5.6-sol-pro':   { levels: ['medium', 'high', 'xhigh', 'max'], default: 'high' },
+  'openai/gpt-5.6-terra':     { levels: ['none', 'low', 'medium', 'high', 'xhigh'], default: 'medium' },
+  'openai/gpt-5.6-terra-pro': { levels: ['medium', 'high', 'xhigh'], default: 'high' },
+  'openai/gpt-5.6-luna':      { levels: ['none', 'low', 'medium', 'high', 'xhigh'], default: 'low' },
+  'openai/gpt-5.6-luna-pro':  { levels: ['medium', 'high', 'xhigh'], default: 'high' },
   'openai/gpt-5.5-pro':       { levels: ['medium', 'high', 'xhigh'], default: 'high' },
   'openai/gpt-5.5':           { levels: ['none', 'low', 'medium', 'high', 'xhigh'], default: 'medium' },
   'openai/gpt-5.4-pro':       { levels: ['medium', 'high', 'xhigh'], default: 'high' },
@@ -443,7 +473,8 @@ export const MODEL_REASONING_EFFORTS: Record<string, ReasoningEffortConfig> = {
   'google/gemini-3-flash-preview':        { levels: ['minimal', 'low', 'medium', 'high'], default: 'high' },
   'google/gemini-3.1-flash-lite':         { levels: ['minimal', 'low', 'medium', 'high'], default: 'minimal' },
 
-  // ── OpenRouter — xAI ── (only grok-4.3 + grok-4.20-multi-agent expose an effort enum via OpenRouter)
+  // ── OpenRouter — xAI ── (only grok-4.5 + grok-4.3 + grok-4.20-multi-agent expose an effort enum via OpenRouter)
+  'x-ai/grok-4.5':              { levels: ['none', 'low', 'medium', 'high'], default: 'high' },
   'x-ai/grok-4.3':              { levels: ['none', 'low', 'medium', 'high'], default: 'high' },
   'x-ai/grok-4.20-multi-agent': { levels: ['low', 'high'], default: 'low' },
 };
