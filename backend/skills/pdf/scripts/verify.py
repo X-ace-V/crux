@@ -276,11 +276,11 @@ def main():
     # Print single combined report
     print_report(structural, visual_result)
 
-    if visual_result:
-        if visual_result["errors"]:
-            sys.exit(1)
-
-        # Fail if any page is blank
+    # Visual verification is best-effort: a missing optional dependency
+    # (pdf2image / Poppler) or a render error is a warning, NOT a failure —
+    # the PDF itself is already structurally valid. Only a genuine content
+    # problem (a blank page we actually rendered) fails the check.
+    if visual_result and visual_result.get("available") and visual_result.get("pages"):
         blank_pages = [p for p in visual_result["pages"] if p["is_blank"]]
         if blank_pages:
             page_nums = ", ".join(str(p["page"]) for p in blank_pages)

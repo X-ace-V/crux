@@ -16,6 +16,7 @@ Usage:
 import os
 import io
 import re
+import sys
 import copy
 import math
 from datetime import datetime
@@ -41,6 +42,15 @@ from reportlab.pdfgen import canvas
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.lib.validators import Auto
+
+# Optional hyphenation — dramatically reduces the loose word spacing ("rivers")
+# that justified text otherwise produces at narrow measures. Degrades gracefully
+# when pyphen is not installed (reportlab simply skips hyphenation).
+try:
+    import pyphen as _pyphen  # noqa: F401
+    _HYPHENATION_LANG = 'en_US'
+except Exception:
+    _HYPHENATION_LANG = None
 
 
 # ---------------------------------------------------------------------------
@@ -100,6 +110,17 @@ def _parse_color(color_val):
     return colors.black
 
 
+def _blend(c1, c2, t):
+    """Linearly blend two reportlab colors: t=0 -> c1, t=1 -> c2."""
+    c1 = _parse_color(c1)
+    c2 = _parse_color(c2)
+    return colors.Color(
+        c1.red + (c2.red - c1.red) * t,
+        c1.green + (c2.green - c1.green) * t,
+        c1.blue + (c2.blue - c1.blue) * t,
+    )
+
+
 def _get_page_size(name, orient='portrait'):
     """Get a page size tuple by name and orientation."""
     size = PAGE_SIZES.get(name.lower(), letter)
@@ -113,9 +134,49 @@ def _escape_amp(text):
     return re.sub(r'&(?!amp;|lt;|gt;|quot;|apos;|#)', '&amp;', str(text))
 
 
+def _warn(message):
+    """Emit a non-fatal warning to stderr (keeps stdout clean for the PDF path)."""
+    print(f'Warning: {message}', file=sys.stderr)
+
+
 # ---------------------------------------------------------------------------
 # Watermark & Header/Footer canvas handler
 # ---------------------------------------------------------------------------
+
+def _make_numbered_canvas(footer_font, footer_font_size, plain_front_pages):
+    """Build a Canvas subclass that draws 'Page X of Y' once the total page
+    count is known (a single deferred pass), so the footer is actually honest
+    rather than showing 'Page X' with no total.
+    """
+
+    class _NumberedCanvas(canvas.Canvas):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self._saved_states = []
+
+        def showPage(self):
+            self._saved_states.append(dict(self.__dict__))
+            self._startPage()
+
+        def save(self):
+            total = len(self._saved_states)
+            for idx, state in enumerate(self._saved_states, start=1):
+                self.__dict__.update(state)
+                if idx > plain_front_pages:
+                    self._draw_page_x_of_y(idx, total)
+                super().showPage()
+            super().save()
+
+        def _draw_page_x_of_y(self, page, total):
+            self.saveState()
+            width, _ = self._pagesize
+            self.setFont(footer_font, footer_font_size)
+            self.setFillColor(colors.Color(0.5, 0.5, 0.5))
+            self.drawCentredString(width / 2, 0.4 * inch, f'Page {page} of {total}')
+            self.restoreState()
+
+    return _NumberedCanvas
+
 
 class _DocTemplate(BaseDocTemplate):
     """Custom document template with header/footer/watermark support."""
@@ -131,6 +192,9 @@ class _DocTemplate(BaseDocTemplate):
         self._header_font_size = kwargs.pop('header_font_size', 9)
         self._footer_font = kwargs.pop('footer_font', 'Helvetica')
         self._footer_font_size = kwargs.pop('footer_font_size', 9)
+        # Number of leading pages (cover / TOC) that should NOT show the running
+        # header and footer — front matter is kept clean, like a real document.
+        self._plain_front_pages = kwargs.pop('plain_front_pages', 0)
         self._on_page_callbacks = []
         self._toc_entries = []
         self._heading_count = 0
@@ -175,6 +239,11 @@ class _DocTemplate(BaseDocTemplate):
             canv.drawCentredString(0, 0, self._watermark_text)
             canv.restoreState()
 
+        # Front matter (cover, TOC) gets no running header/footer.
+        if canv.getPageNumber() <= self._plain_front_pages:
+            canv.restoreState()
+            return
+
         # Header
         if self._header_text:
             canv.setFont(self._header_font, self._header_font_size)
@@ -187,11 +256,8 @@ class _DocTemplate(BaseDocTemplate):
             canv.setFillColor(colors.Color(0.5, 0.5, 0.5))
             canv.drawCentredString(width / 2, 0.4 * inch, str(canv.getPageNumber()))
         elif self._footer_type == 'page_x_of_y':
-            canv.setFont(self._footer_font, self._footer_font_size)
-            canv.setFillColor(colors.Color(0.5, 0.5, 0.5))
-            canv.drawCentredString(width / 2, 0.4 * inch,
-                                   f'Page {canv.getPageNumber()}')
-            # Note: total pages filled in afterPage via save
+            # Drawn by the numbered canvas (needs the total page count), not here.
+            pass
         elif self._footer_type == 'text' and self._footer_text:
             canv.setFont(self._footer_font, self._footer_font_size)
             canv.setFillColor(colors.Color(0.5, 0.5, 0.5))
@@ -236,6 +302,7 @@ class PDFDocument:
         self._watermark_text = None
         self._watermark_color = colors.Color(0.85, 0.85, 0.85, alpha=0.3)
         self._watermark_font_size = 60
+        self._has_cover = False
         self._metadata = {'title': title, 'author': author, 'subject': subject}
 
         # Default margins
@@ -297,19 +364,37 @@ class PDFDocument:
         self._styles['Normal'].fontName = font
         self._styles['Normal'].fontSize = font_size
         self._styles['Normal'].textColor = fc
+        self._styles['Normal'].spaceAfter = font_size * 0.7
         if line_spacing:
             self._styles['Normal'].leading = line_spacing
         else:
-            self._styles['Normal'].leading = font_size * 1.3
+            self._styles['Normal'].leading = font_size * 1.4
+        if _HYPHENATION_LANG:
+            self._styles['Normal'].hyphenationLang = _HYPHENATION_LANG
 
-        heading_sizes = {0: 24, 1: 18, 2: 15, 3: 13, 4: 11}
-        for level, size in heading_sizes.items():
+        # Distinct visual weight per level: the title and H1 carry the full accent
+        # color; H2 keeps it; H3 drops to a muted tone so the hierarchy reads at a
+        # glance. space_before opens breathing room above each section.
+        muted = _blend(hc, colors.white, 0.35)
+        heading_specs = {
+            0: (26, hc, 22),
+            1: (19, hc, 20),
+            2: (14, hc, 15),
+            3: (12, muted, 11),
+            4: (11, muted, 9),
+        }
+        for level, (size, color, space_before) in heading_specs.items():
             name = 'Title' if level == 0 else f'Heading{level}'
             if name in self._styles:
                 self._styles[name].fontName = heading_font + '-Bold' if level > 0 else heading_font
                 self._styles[name].fontSize = size
-                self._styles[name].textColor = hc
-                self._styles[name].leading = size * 1.2
+                self._styles[name].textColor = color
+                self._styles[name].leading = size * 1.15
+                self._styles[name].spaceBefore = space_before
+                self._styles[name].spaceAfter = size * 0.35
+                # A heading must never be stranded at the foot of a page.
+                if level > 0:
+                    self._styles[name].keepWithNext = 1
 
     def set_header(self, text):
         """Set header text displayed on every page."""
@@ -363,6 +448,18 @@ class PDFDocument:
             text = f'<a name="{bookmark}"/>{text}'
         self._story.append(Paragraph(text, style))
 
+        # Level-1 sections get a thin underline rule, mirroring the accent color,
+        # to visually anchor the top of each section. It travels with the heading
+        # (keepWithNext) so it never separates from the text that follows.
+        if level == 1:
+            rule = HRFlowable(
+                width='100%', thickness=0.75,
+                color=_blend(style.textColor, colors.white, 0.45),
+                spaceBefore=2, spaceAfter=6,
+            )
+            rule.keepWithNext = 1
+            self._story.append(rule)
+
     def add_paragraph(self, text, align='left', indent=0, style=None,
                       font=None, font_size=None, color=None, bold=False,
                       italic=False, space_before=None, space_after=None):
@@ -387,7 +484,13 @@ class PDFDocument:
         else:
             para_style = copy.deepcopy(self._styles['Normal'])
 
-        para_style.alignment = ALIGNMENTS.get(align, TA_LEFT)
+        # Justified text at a narrow measure needs hyphenation to avoid ugly
+        # loose spacing ("rivers"). When hyphenation isn't available, fall back
+        # to left alignment, which keeps even word spacing and reads cleaner.
+        resolved_align = align
+        if align == 'justify' and not _HYPHENATION_LANG:
+            resolved_align = 'left'
+        para_style.alignment = ALIGNMENTS.get(resolved_align, TA_LEFT)
         if indent:
             para_style.leftIndent = indent * inch
         if font:
@@ -470,14 +573,18 @@ class PDFDocument:
                     # Nested list
                     child_items = [ListItem(Paragraph(_escape_amp(c), para_style)) for c in children]
                     child_list = ListFlowable(child_items, bulletType=bullet_type,
+                                              bulletFormat='%s.' if bullet_type == '1' else None,
                                               leftIndent=18)
                     list_items.append(child_list)
             else:
                 list_items.append(ListItem(Paragraph(_escape_amp(item), para_style)))
 
         lf = ListFlowable(list_items, bulletType=bullet_type,
+                           bulletFormat='%s.' if bullet_type == '1' else None,
+                           bulletFontName=para_style.fontName,
                            leftIndent=(indent * inch) + 18,
-                           spaceBefore=4, spaceAfter=4)
+                           bulletColor=para_style.textColor,
+                           spaceBefore=4, spaceAfter=6, bulletDedent=14)
         self._story.append(lf)
 
     # -------------------------------------------------------------------
@@ -515,8 +622,24 @@ class PDFDocument:
         header_style.alignment = ta
         cell_style.alignment = ta
 
+        # reportlab requires every row to have exactly len(headers) cells or it
+        # raises an opaque error at build time. Normalize ragged rows (pad short,
+        # truncate long) so the document still builds, and warn about which row.
+        ncols = len(headers)
+        norm_rows = []
+        for idx, row in enumerate(rows):
+            row = list(row)
+            if len(row) != ncols:
+                _warn(f'table row {idx + 1} has {len(row)} cells, expected {ncols} '
+                      f'(padding/truncating to fit)')
+                if len(row) < ncols:
+                    row = row + [''] * (ncols - len(row))
+                else:
+                    row = row[:ncols]
+            norm_rows.append(row)
+
         data = [[Paragraph(_escape_amp(h), header_style) for h in headers]]
-        for row in rows:
+        for row in norm_rows:
             data.append([Paragraph(_escape_amp(cell), cell_style) for cell in row])
 
         widths = None
@@ -595,7 +718,8 @@ class PDFDocument:
         """Add an image.
 
         Args:
-            path: Path to image file (PNG, JPEG, SVG, GIF).
+            path: Path to image file (PNG, JPEG, GIF). SVG is not supported by
+                  reportlab's raster Image and will fail to embed.
             width: Image width in inches (None = auto).
             height: Image height in inches (None = auto).
             align: 'left', 'center', 'right'.
@@ -747,6 +871,14 @@ class PDFDocument:
         clean_y = []
         for y_vals in y_datasets:
             clean_y.append([float(v) for v in y_vals])
+
+        # zip() would silently drop points when a series length differs from the
+        # x-axis length. Warn so the mismatch isn't invisible in the output.
+        for i, y_vals in enumerate(clean_y):
+            if len(y_vals) != len(numeric_x):
+                _warn(f'line_chart series {i + 1} has {len(y_vals)} points but '
+                      f'x_data has {len(numeric_x)} (plotting the first '
+                      f'{min(len(y_vals), len(numeric_x))})')
 
         chart.data = [list(zip(numeric_x, y_vals)) for y_vals in clean_y]
 
@@ -947,6 +1079,7 @@ class PDFDocument:
             bg_color: Background color (not commonly used for PDF cover pages).
         """
         tc = _parse_color(title_color)
+        self._has_cover = True
 
         # Vertical push
         self._story.append(Spacer(1, 2 * inch))
@@ -963,6 +1096,12 @@ class PDFDocument:
                                       fontSize=32, leading=38,
                                       alignment=TA_CENTER, textColor=tc)
         self._story.append(Paragraph(title, title_style))
+
+        # Short centered accent rule beneath the title.
+        accent_rule = HRFlowable(width='22%', thickness=2, color=tc,
+                                 spaceBefore=14, spaceAfter=6)
+        accent_rule.hAlign = 'CENTER'
+        self._story.append(accent_rule)
 
         # Subtitle
         if subtitle:
@@ -1163,6 +1302,7 @@ class PDFDocument:
             watermark_text=self._watermark_text,
             watermark_color=self._watermark_color,
             watermark_font_size=self._watermark_font_size,
+            plain_front_pages=1 if self._has_cover else 0,
         )
 
         template = PageTemplate(
@@ -1172,11 +1312,19 @@ class PDFDocument:
         )
         doc.addPageTemplates([template])
 
+        # A 'page_x_of_y' footer needs the total page count, which is only known
+        # after layout — draw it via a deferred numbered canvas.
+        build_kwargs = {}
+        if self._footer_type == 'page_x_of_y':
+            build_kwargs['canvasmaker'] = _make_numbered_canvas(
+                'Helvetica', 9, 1 if self._has_cover else 0,
+            )
+
         # Build — if TOC exists, we need a multi-pass build
         if self._toc:
-            doc.multiBuild(self._story)
+            doc.multiBuild(self._story, **build_kwargs)
         else:
-            doc.build(self._story)
+            doc.build(self._story, **build_kwargs)
 
         print(f'Created: {self.output_path}')
         return self.output_path

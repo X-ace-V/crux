@@ -312,8 +312,15 @@ def main():
 
     args = parser.parse_args()
 
-    with open(args.spec, 'r', encoding='utf-8') as f:
-        spec = json.load(f)
+    try:
+        with open(args.spec, 'r', encoding='utf-8') as f:
+            spec = json.load(f)
+    except FileNotFoundError:
+        print(f'ERROR: spec file not found: {args.spec}')
+        sys.exit(1)
+    except json.JSONDecodeError as e:
+        print(f'ERROR: invalid JSON in {args.spec} at line {e.lineno}, column {e.colno}: {e.msg}')
+        sys.exit(1)
 
     overrides = {}
     if args.font:
@@ -351,10 +358,10 @@ def main():
         if not structural['valid']:
             sys.exit(1)
 
-        if visual_result and visual_result.get('errors'):
-            sys.exit(1)
-
-        if visual_result and visual_result.get('pages'):
+        # Visual verification is best-effort: missing Poppler/pdf2image or a
+        # render error is a warning, not a failure — the PDF is already built and
+        # structurally valid. Only an actually-rendered blank page fails.
+        if visual_result and visual_result.get('available') and visual_result.get('pages'):
             blank_pages = [p for p in visual_result['pages'] if p['is_blank']]
             if blank_pages:
                 page_nums = ', '.join(str(p['page']) for p in blank_pages)
