@@ -13,6 +13,9 @@ const PRICES_PER_M_TOKENS: Record<string, { input: number; output: number }> = {
   'gemini-3-flash-preview': { input: 0.50, output: 3.00 },
 
   // OpenAI
+  'gpt-5.6-sol':           { input: 5.00, output: 30.00 },
+  'gpt-5.6-terra':         { input: 2.50, output: 15.00 },
+  'gpt-5.6-luna':          { input: 1.00, output: 6.00 },
   'gpt-5-nano-2025-08-07': { input: 0.15, output: 0.60 },
   'gpt-5-nano':            { input: 0.15, output: 0.60 },
   'gpt-5-mini':            { input: 0.40, output: 1.60 },
@@ -35,10 +38,18 @@ const PRICES_PER_M_TOKENS: Record<string, { input: number; output: number }> = {
 
   // xAI Grok
   'grok-4':                    { input: 3.00, output: 15.00 },
+  'grok-4.5':                  { input: 2.00, output: 6.00 },
   'grok-4.3':                  { input: 1.25, output: 2.50 },
   'grok-build-0.1':            { input: 1.00, output: 2.00 },
 
   // OpenRouter (passthrough + ~5.5% margin baked in for safety)
+  // GPT-5.6 -pro slugs are the same model + reasoning.mode=pro, so same per-token rate.
+  'openai/gpt-5.6-sol':              { input: 5.30, output: 31.80 },
+  'openai/gpt-5.6-sol-pro':          { input: 5.30, output: 31.80 },
+  'openai/gpt-5.6-terra':            { input: 2.65, output: 15.90 },
+  'openai/gpt-5.6-terra-pro':        { input: 2.65, output: 15.90 },
+  'openai/gpt-5.6-luna':             { input: 1.06, output: 6.36 },
+  'openai/gpt-5.6-luna-pro':         { input: 1.06, output: 6.36 },
   'openai/gpt-5-nano-2025-08-07':    { input: 0.16, output: 0.63 },
   'openai/gpt-5-nano':               { input: 0.16, output: 0.63 },
   'openai/gpt-5-mini':               { input: 0.42, output: 1.69 },
@@ -68,6 +79,7 @@ const PRICES_PER_M_TOKENS: Record<string, { input: number; output: number }> = {
   // MiniMax M3 regular list ($0.60/$2.40) + margin; OpenRouter is running a 50%-off
   // promo ($0.30/$1.20) as of mid-2026 — using full price keeps the meter safe when it ends.
   'minimax/minimax-m3':              { input: 0.63, output: 2.53 },
+  'x-ai/grok-4.5':                   { input: 2.11, output: 6.34 },
   'x-ai/grok-4.3':                   { input: 1.32, output: 2.64 },
   'x-ai/grok-build-0.1':             { input: 1.06, output: 2.11 },
   'deepseek/deepseek-v4-pro':        { input: 0.46, output: 0.92 },

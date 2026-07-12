@@ -30,6 +30,58 @@ export interface ModelConfig {
 // Models NOT in the OpenCode SDK's built-in list MUST have an entry here,
 // otherwise the SDK throws ProviderModelNotFoundError.
 const MODEL_CONFIGS: Record<string, ModelConfig> = {
+  // OpenAI GPT-5.6 (Sol/Terra/Luna, Jul 9 2026) — brand new, so not yet in the
+  // live models.dev catalog the SDK resolves against; declare explicitly (native +
+  // OpenRouter, incl. the -pro reasoning-mode slugs) to avoid ProviderModelNotFoundError.
+  // 1.05M context / 128K output; reasoning models that reject sampling params, so
+  // temperature is disabled. Text + image input (attachment).
+  'gpt-5.6-sol': {
+    options: {}, tool_call: true, reasoning: true, attachment: true, temperature: false,
+    limit: { context: 1050000, output: 131072 },
+  },
+  'gpt-5.6-terra': {
+    options: {}, tool_call: true, reasoning: true, attachment: true, temperature: false,
+    limit: { context: 1050000, output: 131072 },
+  },
+  'gpt-5.6-luna': {
+    options: {}, tool_call: true, reasoning: true, attachment: true, temperature: false,
+    limit: { context: 1050000, output: 131072 },
+  },
+  'openai/gpt-5.6-sol': {
+    options: {}, tool_call: true, reasoning: true, attachment: true, temperature: false,
+    limit: { context: 1050000, output: 131072 },
+  },
+  'openai/gpt-5.6-sol-pro': {
+    options: {}, tool_call: true, reasoning: true, attachment: true, temperature: false,
+    limit: { context: 1050000, output: 131072 },
+  },
+  'openai/gpt-5.6-terra': {
+    options: {}, tool_call: true, reasoning: true, attachment: true, temperature: false,
+    limit: { context: 1050000, output: 131072 },
+  },
+  'openai/gpt-5.6-terra-pro': {
+    options: {}, tool_call: true, reasoning: true, attachment: true, temperature: false,
+    limit: { context: 1050000, output: 131072 },
+  },
+  'openai/gpt-5.6-luna': {
+    options: {}, tool_call: true, reasoning: true, attachment: true, temperature: false,
+    limit: { context: 1050000, output: 131072 },
+  },
+  'openai/gpt-5.6-luna-pro': {
+    options: {}, tool_call: true, reasoning: true, attachment: true, temperature: false,
+    limit: { context: 1050000, output: 131072 },
+  },
+  // xAI Grok 4.5 (Jul 8 2026) — Opus-class flagship, 500K context, text + image/PDF
+  // input. Brand new → declare explicitly (native + OpenRouter). Grok accepts
+  // sampling params, so temperature is enabled.
+  'grok-4.5': {
+    options: {}, tool_call: true, reasoning: true, attachment: true, temperature: true,
+    limit: { context: 500000, output: 65536 },
+  },
+  'x-ai/grok-4.5': {
+    options: {}, tool_call: true, reasoning: true, attachment: true, temperature: true,
+    limit: { context: 500000, output: 65536 },
+  },
   // xAI Grok Build 0.1 — agentic coding model (May 2026), not yet in the SDK's
   // built-in list. 256K context, accepts text + image input. Listed for both the
   // native xAI provider and the OpenRouter passthrough.
@@ -265,13 +317,14 @@ export const PROVIDER_MODEL_MAP: Record<string, string[]> = {
     'claude-sonnet-4-0', 'claude-opus-4-0',
   ],
   openai: [
+    'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna',
     'gpt-5.5', 'gpt-5.5-pro',
     'gpt-5.4', 'gpt-5.4-pro', 'gpt-5.4-mini', 'gpt-5.4-nano',
     'gpt-5.3-codex',
     'gpt-5', 'gpt-5-mini', 'gpt-5-nano',
   ],
   xai: [
-    'grok-4.3', 'grok-build-0.1',
+    'grok-4.5', 'grok-4.3', 'grok-build-0.1',
     'grok-4.20', 'grok-4.20-multi-agent',
     'grok-4', 'grok-3-mini',
   ],
@@ -292,6 +345,9 @@ export const PROVIDER_MODEL_MAP: Record<string, string[]> = {
   ],
   openrouter: [
     'openrouter/fusion',
+    'openai/gpt-5.6-sol', 'openai/gpt-5.6-sol-pro',
+    'openai/gpt-5.6-terra', 'openai/gpt-5.6-terra-pro',
+    'openai/gpt-5.6-luna', 'openai/gpt-5.6-luna-pro',
     'openai/gpt-5.5-pro', 'openai/gpt-5.5',
     'openai/gpt-5.4-pro', 'openai/gpt-5.4', 'openai/gpt-5.4-mini', 'openai/gpt-5.4-nano',
     'openai/gpt-5.3-codex', 'openai/gpt-5.3-chat',
@@ -305,7 +361,7 @@ export const PROVIDER_MODEL_MAP: Record<string, string[]> = {
     'anthropic/claude-opus-4.7', 'anthropic/claude-opus-4.7-fast',
     'anthropic/claude-sonnet-4.6', 'anthropic/claude-opus-4.6', 'anthropic/claude-opus-4.5',
     'anthropic/claude-haiku-4.5', 'anthropic/claude-sonnet-4.5',
-    'x-ai/grok-4.3', 'x-ai/grok-build-0.1', 'x-ai/grok-4.20', 'x-ai/grok-4.20-multi-agent', 'x-ai/grok-4',
+    'x-ai/grok-4.5', 'x-ai/grok-4.3', 'x-ai/grok-build-0.1', 'x-ai/grok-4.20', 'x-ai/grok-4.20-multi-agent', 'x-ai/grok-4',
     'deepseek/deepseek-v4-pro', 'deepseek/deepseek-v4-flash', 'deepseek/deepseek-v3.2',
     'z-ai/glm-5.2', 'z-ai/glm-5.1', 'z-ai/glm-5v-turbo', 'z-ai/glm-5-turbo', 'z-ai/glm-5', 'z-ai/glm-4.7',
     'moonshotai/kimi-k2.7-code', 'moonshotai/kimi-k2.6', 'moonshotai/kimi-k2.5', 'moonshotai/kimi-k2-thinking',

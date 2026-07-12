@@ -67,6 +67,7 @@ export const LIVE_ASSIST_AVAILABLE_MODELS: Record<LiveAssistProviderId, readonly
   // they're excluded here; they'd 400 with "not a chat model" on dispatch.
   openai: [
     'gpt-5-nano-2025-08-07',
+    'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna',
     'gpt-5.5',
     'gpt-5.4', 'gpt-5.4-mini', 'gpt-5.4-nano',
     'gpt-5.3-codex',
@@ -90,6 +91,7 @@ export const LIVE_ASSIST_AVAILABLE_MODELS: Record<LiveAssistProviderId, readonly
   ],
   xai: [
     'grok-4.3',
+    'grok-4.5',
     'grok-build-0.1',
     'grok-4.20', 'grok-4.20-multi-agent',
     'grok-4',
@@ -97,6 +99,9 @@ export const LIVE_ASSIST_AVAILABLE_MODELS: Record<LiveAssistProviderId, readonly
   openrouter: [
     'google/gemini-3.1-flash-lite',
     'openai/gpt-5-nano-2025-08-07',
+    'openai/gpt-5.6-sol', 'openai/gpt-5.6-sol-pro',
+    'openai/gpt-5.6-terra', 'openai/gpt-5.6-terra-pro',
+    'openai/gpt-5.6-luna', 'openai/gpt-5.6-luna-pro',
     'openai/gpt-5.5-pro', 'openai/gpt-5.5',
     'openai/gpt-5.4-pro', 'openai/gpt-5.4', 'openai/gpt-5.4-mini', 'openai/gpt-5.4-nano',
     'openai/gpt-5.3-codex', 'openai/gpt-5.3-chat',
@@ -111,7 +116,7 @@ export const LIVE_ASSIST_AVAILABLE_MODELS: Record<LiveAssistProviderId, readonly
     'anthropic/claude-opus-4.7', 'anthropic/claude-opus-4.7-fast',
     'anthropic/claude-sonnet-4.6', 'anthropic/claude-opus-4.6', 'anthropic/claude-opus-4.5',
     'anthropic/claude-haiku-4.5', 'anthropic/claude-sonnet-4.5',
-    'x-ai/grok-4.3', 'x-ai/grok-build-0.1', 'x-ai/grok-4.20', 'x-ai/grok-4.20-multi-agent', 'x-ai/grok-4',
+    'x-ai/grok-4.5', 'x-ai/grok-4.3', 'x-ai/grok-build-0.1', 'x-ai/grok-4.20', 'x-ai/grok-4.20-multi-agent', 'x-ai/grok-4',
     'z-ai/glm-5v-turbo',
     'moonshotai/kimi-k2.7-code', 'moonshotai/kimi-k2.6', 'moonshotai/kimi-k2.5',
     'qwen/qwen3.6-plus', 'qwen/qwen3.6-flash',

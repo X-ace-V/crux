@@ -10,7 +10,7 @@ const CLI_PREFERENCE_TO_PROVIDER: Record<string, ExtensionCliMapping> = {
   codex:    { provider: 'openai',    defaultModel: 'gpt-5.3-codex' },
   cursor:   { provider: 'openai',    defaultModel: 'gpt-5' },
   gemini:   { provider: 'google',    defaultModel: 'gemini-3.5-flash' },
-  grok:     { provider: 'xai',       defaultModel: 'grok-4.3' },
+  grok:     { provider: 'xai',       defaultModel: 'grok-4.5' },
   openrouter: { provider: 'openrouter', defaultModel: 'meta-llama/llama-4-scout:free' },
 };
 
