@@ -11,6 +11,7 @@ import {
   type LiveAssistProviderId,
 } from '../../lib/liveAssistProviders';
 import ReasoningEffortMenu from '../chat/ReasoningEffortMenu';
+import BashModeMenu from '../chat/BashModeMenu';
 import { uploadImage } from '../../api/workspaceApi';
 import type { ChatImage } from '../../types/workspace';
 import type { Attachment } from '../../types/chat';
@@ -137,6 +138,10 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
     messages,
     runtime,
     refreshProviders,
+    bashMode,
+    setBashMode,
+    bashApproval: rawBashApproval,
+    respondBashApproval,
   } = useWorkspace();
 
   const [inputText, setInputText] = useState('');
@@ -151,6 +156,8 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
   const [isModelMenuOpen, setIsModelMenuOpen] = useState(false);
   const [isEffortMenuOpen, setIsEffortMenuOpen] = useState(false);
   const effortBtnRef = useRef<HTMLButtonElement>(null);
+  const [isBashMenuOpen, setIsBashMenuOpen] = useState(false);
+  const bashBtnRef = useRef<HTMLButtonElement>(null);
   const [reasoningEffort, setReasoningEffortRaw] = useState<ReasoningEffort>('none');
   const [isHovered, setIsHovered] = useState(false);
   const dialogOpenRef = useRef(false);
@@ -216,6 +223,11 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
   const isActive = isBusy && (hasThinkingSteps || hasRunningToolEvents);
 
   const effortConfig = selectedModel ? getReasoningEfforts(selectedModel.modelName) : null;
+
+  // Bash command awaiting Allow/Deny for THIS session (No Access mode). Shown on
+  // the right of the pill; the reasoning/tool status stays put on the left.
+  const pendingApproval =
+    rawBashApproval && rawBashApproval.sessionId === sessionId ? rawBashApproval : null;
 
   let statusText = '';
   if (isActive) {
@@ -1040,6 +1052,41 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
               </FadeClip>
             )}
 
+            {/* Bash approval — status stays on the left; Allow/Deny appear on the
+                right of the pill only while a command is pending (app button
+                convention: light primary + outline secondary on the dark glass). */}
+            {pendingApproval && (
+              <div className="flex items-center gap-1.5 shrink-0 self-start mt-1.5" title={pendingApproval.command}>
+                <button
+                  onClick={() => respondBashApproval(pendingApproval.approvalId, 'deny')}
+                  className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold font-family-satoshi cursor-pointer transition-colors border border-white/25 text-white/80 hover:bg-white/10"
+                >
+                  Deny
+                </button>
+                <button
+                  onClick={() => respondBashApproval(pendingApproval.approvalId, 'allow')}
+                  className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold font-family-satoshi cursor-pointer transition-opacity hover:opacity-90 bg-[#faf9f5] text-[#141414]"
+                >
+                  Allow
+                </button>
+              </div>
+            )}
+
+            {/* Bash access mode selector (idle only) — just a shield, red for
+                No Access / green for Full Access (no text label in the overlay). */}
+            {isIdle && !liveActive && (
+              <button
+                ref={bashBtnRef}
+                onClick={() => setIsBashMenuOpen(!isBashMenuOpen)}
+                className="w-7 h-7 flex items-center justify-center cursor-pointer shrink-0 mt-0.5 self-start rounded-full hover:bg-white/10 transition-colors"
+                title={bashMode === 'full_access' ? 'Bash: Full Access' : 'Bash: No Access (asks before each command)'}
+              >
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={`w-4 h-4 shrink-0 ${bashMode === 'full_access' ? 'text-green-400' : 'text-red-400'}`}>
+                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                </svg>
+              </button>
+            )}
+
             {/* Reasoning effort icon — hidden in Live Assist (reasoning depth
                 isn't user-controllable for the live pipeline). */}
             {isIdle && !liveActive && effortConfig && modelHasReasoning && (
@@ -1289,6 +1336,16 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
         onRemove={removeFile}
         anchorRect={fileIndicatorRef.current?.getBoundingClientRect() ?? null}
         direction={menuDirection}
+      />
+
+      <BashModeMenu
+        isOpen={isBashMenuOpen}
+        onClose={() => setIsBashMenuOpen(false)}
+        current={bashMode}
+        onSelect={setBashMode}
+        anchorRect={bashBtnRef.current?.getBoundingClientRect() ?? null}
+        direction={menuDirection}
+        overlay
       />
     </div>
   );

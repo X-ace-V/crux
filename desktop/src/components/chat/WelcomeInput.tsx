@@ -13,6 +13,7 @@ import WorkspacePlusMenu from '../workspace/WorkspacePlusMenu';
 import ContextMeter from './ContextMeter';
 import ModelSelectMenu, { MODEL_PROVIDERS, displayModelName, resolveReasoningEfforts, getEffortOpacity, REASONING_EFFORT_LABELS, type ReasoningEffort } from './ModelSelectMenu';
 import ReasoningEffortMenu from './ReasoningEffortMenu';
+import BashModeMenu from './BashModeMenu';
 import type { Attachment } from '../../types/chat';
 import { getItem as getUserStorage, setItem as setUserStorage } from '../../utils/userStorage';
 import FileAttachmentRow from '../uploads/FileAttachmentRow';
@@ -104,6 +105,15 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
   const isResuming = workspaceContext?.isResuming ?? false;
   const isAgentWorking = workspaceContext?.isAgentWorking ?? false;
 
+  // Per-session bash access gate (desktop/overlay). Defaults to No Access; the
+  // pending approval (if any) only shows for THIS session's command.
+  const bashMode = workspaceContext?.bashMode ?? 'no_access';
+  const setBashMode = workspaceContext?.setBashMode ?? (() => {});
+  const rawBashApproval = workspaceContext?.bashApproval ?? null;
+  const respondBashApproval = workspaceContext?.respondBashApproval ?? (() => {});
+  const pendingApproval =
+    rawBashApproval && rawBashApproval.sessionId === workspaceContext?.sessionId ? rawBashApproval : null;
+
   // Local/Cloud execution selector. Only shown when a Crux Cloud is connected.
   // Selectable while the chat is empty; locked once the first message is sent.
   const runtime = workspaceContext?.runtime ?? 'local';
@@ -136,6 +146,8 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
   const [isWorkspacePlusMenuOpen, setIsWorkspacePlusMenuOpen] = useState(false);
   const [isModelMenuOpen, setIsModelMenuOpen] = useState(false);
   const [isEffortMenuOpen, setIsEffortMenuOpen] = useState(false);
+  const [isBashMenuOpen, setIsBashMenuOpen] = useState(false);
+  const bashBtnRef = useRef<HTMLButtonElement>(null);
   const [isRuntimeMenuOpen, setIsRuntimeMenuOpen] = useState(false);
   // Workspace picker: a dropdown of folders the user has connected before
   // (derived from their past chats) for one-click reconnect without the OS
@@ -1201,7 +1213,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
               the curvy input box (same width, a touch lighter). Always present.
               When a cloud is connected it's an interactive Local/Cloud selector
               (locked once the chat has messages); otherwise it just shows Local. */}
-          <div className="flex items-center gap-3 h-8 px-4 shrink-0 max-w-full">
+          <div className="flex items-center gap-2.5 h-7 px-3.5 shrink-0 max-w-full">
             <div className="relative shrink-0">
               {cloudOnline ? (
                 <>
@@ -1219,13 +1231,13 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
                     <img
                       src={runtime === 'cloud' ? (isDark ? CloudWhite : CloudBlack) : (isDark ? LocalWhite : LocalBlack)}
                       alt={runtime === 'cloud' ? 'Cloud' : 'Local'}
-                      className="w-4 h-4"
+                      className="w-3.5 h-3.5"
                     />
-                    <span className="text-sm font-family-satoshi text-light-text-primary dark:text-white capitalize">
+                    <span className="text-xs font-family-satoshi text-light-text-primary dark:text-white capitalize">
                       {runtime}
                     </span>
                     {isSessionEmpty && (
-                      <svg className="w-3 h-3 shrink-0 text-light-text-secondary dark:text-dark-text-secondary" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                      <svg className="w-2.5 h-2.5 shrink-0 text-light-text-secondary dark:text-dark-text-secondary" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                         <path d="m6 9 6 6 6-6" />
                       </svg>
                     )}
@@ -1264,7 +1276,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
                   <img
                     src={isDark ? LocalWhite : LocalBlack}
                     alt="Local"
-                    className="w-4 h-4"
+                    className="w-3.5 h-3.5"
                   />
                   <span className="text-sm font-family-satoshi text-light-text-primary dark:text-white capitalize">
                     local
@@ -1298,16 +1310,16 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
                 <img
                   src={WorkspaceWhite}
                   alt="Workspace"
-                  className="w-4 h-4 shrink-0"
+                  className="w-3.5 h-3.5 shrink-0"
                   style={isDark ? undefined : { filter: 'invert(1)' }}
                 />
-                <FadeClip className={`text-sm font-family-satoshi text-light-text-primary dark:text-white ${isMobile ? 'max-w-27.5' : 'max-w-45'}`}>
+                <FadeClip className={`text-xs font-family-satoshi text-light-text-primary dark:text-white ${isMobile ? 'max-w-27.5' : 'max-w-45'}`}>
                   {workspaceContext?.isInitializing
                     ? <span className="shimmer-text">Connecting</span>
                     : selectedFolder ? selectedFolder.name : 'Workspace'}
                 </FadeClip>
                 <svg
-                  className={`w-3 h-3 shrink-0 text-light-text-secondary dark:text-dark-text-secondary transition-transform duration-200 ${isWorkspaceMenuOpen ? 'rotate-180' : ''}`}
+                  className={`w-2.5 h-2.5 shrink-0 text-light-text-secondary dark:text-dark-text-secondary transition-transform duration-200 ${isWorkspaceMenuOpen ? 'rotate-180' : ''}`}
                   viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"
                 >
                   <path d="m6 9 6 6 6-6" />
@@ -1398,7 +1410,55 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
               )}
             </div>
 
-            <ContextMeter className="ml-auto shrink-0" />
+            {/* Right end of the strip: context meter + the per-session bash
+                access control. When a command is pending, the mode pill is
+                replaced in place by Allow/Deny (app button convention). */}
+            <div className="ml-auto flex items-center gap-3 shrink-0">
+              <ContextMeter className="shrink-0" />
+
+              {pendingApproval ? (
+                <div className="flex items-center gap-2 shrink-0" title={pendingApproval.command}>
+                  <button
+                    onClick={() => respondBashApproval(pendingApproval.approvalId, 'deny')}
+                    className="px-2.5 py-0.5 rounded-md text-[11px] font-semibold font-family-satoshi transition-colors cursor-pointer border border-light-text-secondary/30 dark:border-dark-text-secondary/30 text-light-text-secondary dark:text-dark-text-secondary hover:bg-accent-hover dark:hover:bg-accent-dark-tint"
+                  >
+                    Deny
+                  </button>
+                  <button
+                    onClick={() => respondBashApproval(pendingApproval.approvalId, 'allow')}
+                    style={{ backgroundColor: isDark ? '#faf9f5' : '#141414', color: isDark ? '#141414' : '#faf9f5' }}
+                    className="px-2.5 py-0.5 rounded-md text-[11px] font-semibold font-family-satoshi transition-opacity cursor-pointer hover:opacity-90"
+                  >
+                    Allow
+                  </button>
+                </div>
+              ) : (
+                <div className="relative shrink-0">
+                  <button
+                    type="button"
+                    ref={bashBtnRef}
+                    onClick={() => setIsBashMenuOpen((o) => !o)}
+                    title="Bash access for this chat"
+                    className="flex items-center gap-1.5 cursor-pointer transition-opacity duration-200 hover:opacity-70"
+                  >
+                    {/* Plain shield outline — unchanged between modes. */}
+                    <svg className="w-3.5 h-3.5 shrink-0 text-light-text-secondary dark:text-dark-text-secondary" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                    </svg>
+                    <span className={`text-xs font-family-satoshi ${bashMode === 'full_access' ? 'text-green-600 dark:text-green-400' : 'text-red-500 dark:text-red-400'}`}>
+                      {bashMode === 'full_access' ? 'Full Access' : 'No Access'}
+                    </span>
+                  </button>
+                  <BashModeMenu
+                    isOpen={isBashMenuOpen}
+                    onClose={() => setIsBashMenuOpen(false)}
+                    current={bashMode}
+                    onSelect={setBashMode}
+                    anchorRect={bashBtnRef.current?.getBoundingClientRect() ?? null}
+                  />
+                </div>
+              )}
+            </div>
           </div>
 
         </div>

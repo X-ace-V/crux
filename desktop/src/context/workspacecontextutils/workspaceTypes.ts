@@ -1,6 +1,6 @@
 /** Shape of the value provided by WorkspaceContext — consumed via useWorkspace(). */
 
-import type { ToolEvent, FileDiff, ContextUsage, ChatImage, SelectedModel, ProviderStatus } from '../../types/workspace';
+import type { ToolEvent, FileDiff, ContextUsage, ChatImage, SelectedModel, ProviderStatus, BashMode, BashApprovalPayload } from '../../types/workspace';
 import type { Message, ThinkingStep, Attachment } from '../../types/chat';
 import type { ReconnectState } from '../../hooks/useWorkspaceSSE';
 import type { WorkspaceToastKind } from '../../components/WorkspaceToast';
@@ -47,6 +47,15 @@ export interface WorkspaceContextType {
 
   workspaceMode: 'build' | 'plan';
   setWorkspaceMode: (mode: 'build' | 'plan') => void;
+
+  // Per-session bash access gate (desktop app + overlay only). 'no_access' — the
+  // default every session starts in — prompts the user Allow/Deny for each bash
+  // command; 'full_access' runs them freely. `bashApproval` holds the command
+  // currently awaiting a decision (null when none); `respondBashApproval` answers it.
+  bashMode: BashMode;
+  setBashMode: (mode: BashMode) => void;
+  bashApproval: BashApprovalPayload | null;
+  respondBashApproval: (approvalId: string, decision: 'allow' | 'deny') => void;
 
   // Execution runtime for the current chat: 'local' (this device) or 'cloud'
   // (the user's paired VPS). Selectable only while the chat is empty; locked

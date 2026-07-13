@@ -81,7 +81,7 @@ export function ContextMeter({ className = '', variant = 'default', onMouseDown 
           return (
             <div
               key={i}
-              className={`relative h-4 w-[5px] overflow-hidden rounded-[2px] ${trackClass}`}
+              className={`relative h-3 w-[4px] overflow-hidden rounded-[2px] ${trackClass}`}
             >
               <div
                 className={`absolute inset-y-0 left-0 ${fillClass}`}
@@ -92,7 +92,7 @@ export function ContextMeter({ className = '', variant = 'default', onMouseDown 
         })}
       </div>
 
-      <span className={`text-xs tabular-nums ${labelClass}`}>{percent}%</span>
+      <span className={`text-[11px] tabular-nums ${labelClass}`}>{percent}%</span>
 
       {hovered && (
         <div className={`${tooltipBase} ${tooltipDir} ${tooltipSurface}`}>

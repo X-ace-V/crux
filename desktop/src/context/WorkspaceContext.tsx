@@ -24,6 +24,8 @@ import {
   fetchProviders,
   startSession,
   endSessionApi,
+  setBashModeApi,
+  respondBashApprovalApi,
 } from '../api/workspaceApi';
 import { useWorkspaceSession } from './workspacecontextutils/useWorkspaceSession';
 import { useEnvironment } from './EnvironmentContext';
@@ -31,7 +33,7 @@ import { useTheme } from './ThemeContext';
 import { useUser } from './UserContext';
 import { useBilling } from './BillingContext';
 import type { WorkspaceContextType, OverlayMessage } from './workspacecontextutils/workspaceTypes';
-import type { ChatImage, SelectedModel, ProviderStatus } from '../types/workspace';
+import type { ChatImage, SelectedModel, ProviderStatus, BashMode } from '../types/workspace';
 import type { Message, Attachment } from '../types/chat';
 import ApiKeyToast from '../components/ApiKeyToast';
 import WorkspaceToast, { type WorkspaceToastKind } from '../components/WorkspaceToast';
@@ -352,6 +354,71 @@ export const WorkspaceProvider = ({ children }: WorkspaceProviderProps) => {
       setSelectedMcpIdsState([]);
     }
   }, [session.sessionId, readMcpMap, writeMcpMap]);
+
+  // ── Per-session bash access mode (desktop/overlay gate) ──
+  // Persisted per sessionId (like MCP selection) so overlay↔desktop windows and
+  // tab-switches agree; every session defaults to 'no_access'. Only the
+  // non-default 'full_access' is stored, so a missing key reads as no_access.
+  const BASH_MODE_STORAGE_KEY = 'workspace_session_bash_mode';
+
+  const readBashModeMap = useCallback((): Record<string, BashMode> => {
+    try {
+      const raw = userStorage.getItem(BASH_MODE_STORAGE_KEY);
+      return raw ? JSON.parse(raw) : {};
+    } catch { return {}; }
+  }, []);
+
+  const writeBashModeMap = useCallback((map: Record<string, BashMode>) => {
+    try { userStorage.setItem(BASH_MODE_STORAGE_KEY, JSON.stringify(map)); } catch {}
+  }, []);
+
+  const [bashMode, setBashModeState] = useState<BashMode>(() => {
+    const sid = session.sessionId;
+    if (!sid) return 'no_access';
+    return readBashModeMap()[sid] ?? 'no_access';
+  });
+
+  const setBashMode = useCallback((mode: BashMode) => {
+    setBashModeState(mode);
+    const sid = session.sessionId || 'pending';
+    const map = readBashModeMap();
+    if (mode === 'no_access') delete map[sid]; // default — don't persist
+    else map[sid] = mode;
+    writeBashModeMap(map);
+    // Push live so it affects the very next command; also rides on the next send.
+    if (session.sessionId) setBashModeApi(session.sessionId, mode);
+  }, [session.sessionId, readBashModeMap, writeBashModeMap]);
+
+  // On session switch: migrate a 'pending' choice made before the first send, or
+  // restore this session's stored mode (default no_access).
+  const prevBashSessionIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    const sid = session.sessionId;
+    const prev = prevBashSessionIdRef.current;
+    prevBashSessionIdRef.current = sid;
+    const map = readBashModeMap();
+
+    if (sid && !prev && map['pending'] !== undefined) {
+      const pending = map['pending'];
+      delete map['pending'];
+      map[sid] = pending;
+      writeBashModeMap(map);
+      setBashModeState(pending);
+      setBashModeApi(sid, pending);
+    } else if (sid) {
+      setBashModeState(map[sid] ?? 'no_access');
+    } else {
+      setBashModeState('no_access');
+    }
+  }, [session.sessionId, readBashModeMap, writeBashModeMap]);
+
+  // Answer a pending bash-command approval (No Access mode). Optimistically
+  // clears the prompt; the backend also broadcasts bash_approval_resolved.
+  const respondBashApproval = useCallback((approvalId: string, decision: 'allow' | 'deny') => {
+    const sid = sse.bashApproval?.sessionId || session.sessionId;
+    sse.clearBashApproval();
+    if (sid) respondBashApprovalApi(sid, approvalId, decision).catch(() => {});
+  }, [sse, session.sessionId]);
 
   // Model selection — populated by 'user-storage-ready' once activeUserId is set
   const [selectedModel, setSelectedModelState] = useState<SelectedModel | null>(null);
@@ -726,7 +793,8 @@ export const WorkspaceProvider = ({ children }: WorkspaceProviderProps) => {
           mcpIds,
           selectedImageModel || undefined,
           variant,
-          session.runtime
+          session.runtime,
+          bashMode
         );
       } catch (err: unknown) {
         // Send failed before SSE could ever confirm — clear the busy flag
@@ -809,7 +877,7 @@ export const WorkspaceProvider = ({ children }: WorkspaceProviderProps) => {
         }
       }
     },
-    [session.sessionId, session.runtime, session.rememberRuntime, workspaceMode, selectedModel, selectedImageModel, session.navigate, isOverlayMode, store, availableProviders, showApiKeyError, isPaid, promptUpgrade]
+    [session.sessionId, session.runtime, session.rememberRuntime, workspaceMode, selectedModel, selectedImageModel, session.navigate, isOverlayMode, store, availableProviders, showApiKeyError, isPaid, promptUpgrade, bashMode]
   );
 
   const cancelGeneration = useCallback(async () => {
@@ -939,6 +1007,10 @@ export const WorkspaceProvider = ({ children }: WorkspaceProviderProps) => {
     isResuming: session.isResuming,
     workspaceMode,
     setWorkspaceMode,
+    bashMode,
+    setBashMode,
+    bashApproval: sse.bashApproval,
+    respondBashApproval,
     runtime: session.runtime,
     setRuntime: session.setRuntime,
     selectedMcpIds: selectedMcpIdsState,
@@ -974,6 +1046,7 @@ export const WorkspaceProvider = ({ children }: WorkspaceProviderProps) => {
     sse.manualReconnect, sse.streamingText, sse.currentMessageId, sse.toolEvents,
     sse.fileDiffs, sse.contextUsage, sse.thinkingSteps, sse.clearToolEvents, sse.clearFileDiffs,
     sessionScopedIsAgentWorking, isCancelling, workspaceMode, setWorkspaceMode,
+    bashMode, setBashMode, sse.bashApproval, respondBashApproval,
     session.runtime, session.setRuntime,
     selectedMcpIdsState, toggleSelectedMcp, clearSelectedMcps,
     selectedModel, setSelectedModel, availableProviders, refreshProviders,

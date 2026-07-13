@@ -39,6 +39,23 @@ export interface ConnectorDeactivatedPayload {
   source: 'agent';
 }
 
+// A bash command the agent wants to run, paused on the user's Allow/Deny while
+// the session is in No Access mode (desktop/overlay). `approvalId` echoes back on
+// the answer. `bash_approval_resolved` clears it (user answered elsewhere, mode
+// switched to full_access, or it timed out).
+export interface BashApprovalPayload {
+  sessionId: string;
+  approvalId: string;
+  command: string;
+}
+
+export interface BashApprovalResolvedPayload {
+  sessionId: string;
+  approvalId: string;
+  decision: 'allow' | 'deny';
+  reason?: string;
+}
+
 export type ToolStatus = 'pending' | 'running' | 'completed' | 'error';
 export type DisplayType = 'terminal' | 'file' | 'diff' | 'list' | 'search' | 'web' | 'todo' | 'mcp_app' | 'raw' | 'default';
 
@@ -236,6 +253,11 @@ export interface InitResponse {
   error?: string;
 }
 
+// Per-session agent bash gate (desktop app + overlay only). 'no_access' — the
+// default every session starts in — prompts the user Allow/Deny for each bash
+// command; 'full_access' runs them freely like today.
+export type BashMode = 'no_access' | 'full_access';
+
 export interface ChatRequest {
   message: string;
   sessionId: string;
@@ -249,6 +271,9 @@ export interface ChatRequest {
   imageModel?: string;
   variant?: string;
   runtime?: 'local' | 'cloud';
+  // Re-asserts this session's bash gate each turn so a re-spawned backend
+  // session keeps the user's choice. Defaults to no_access server-side.
+  bashMode?: BashMode;
 }
 
 export interface ChatResponse {

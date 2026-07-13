@@ -1,6 +1,7 @@
 import api, { API_BASE_URL } from './axiosClient';
 import type {
   InitResponse,
+  BashMode,
   ChatRequest,
   ChatResponse,
   ChatSessionSummary,
@@ -128,7 +129,8 @@ export const sendAgentMessage = async (
   mcpIds?: string[],
   imageModel?: string,
   variant?: string,
-  runtime?: 'local' | 'cloud'
+  runtime?: 'local' | 'cloud',
+  bashMode?: BashMode
 ): Promise<ChatResponse> => {
   const { data } = await api.post('/chat', {
     message,
@@ -141,10 +143,33 @@ export const sendAgentMessage = async (
     imageModel,
     variant,
     runtime,
+    bashMode,
   } as ChatRequest, {
     timeout: 180000,
   });
   return data;
+};
+
+/**
+ * Set the per-session bash access mode (desktop/overlay gate). Takes effect on
+ * the next command the agent tries to run — no restart. Fire-and-forget from the
+ * UI toggle; the value also rides along on the next chat request as a backstop.
+ */
+export const setBashModeApi = async (sessionId: string, mode: BashMode): Promise<void> => {
+  try {
+    await api.post(`/sessions/${sessionId}/bash-mode`, { mode });
+  } catch {
+    // Non-fatal: the mode is re-asserted on the next chat request anyway.
+  }
+};
+
+/** Answer a pending bash-command approval prompt (No Access mode). */
+export const respondBashApprovalApi = async (
+  sessionId: string,
+  approvalId: string,
+  decision: 'allow' | 'deny'
+): Promise<void> => {
+  await api.post(`/sessions/${sessionId}/bash-approval`, { approvalId, decision });
 };
 
 /**
