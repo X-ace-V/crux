@@ -136,15 +136,16 @@ const normalizeGeneratedTitle = (generatedTitle: string | null): string => {
 };
 
 // ── Last-resort fallback (no LLM call) ──
-// Reached only when there's no direct API key, no local model, AND no opencode
-// key (keyless chats normally get a real title via the opencode Zen gateway —
-// see TITLE_MODELS.opencode — a plain HTTP call that never touches an opencode
-// session, so the old throwaway-session event leak can't happen). With nothing
-// to call, derive a plain title from the user's own first message.
+// The guardrail whenever generation can't produce a usable title: no provider
+// to call (no API key, no local model, no opencode key), every provider call
+// failed (API errors → callLLM returns null), the LLM output was rejected by
+// normalizeGeneratedTitle, or generateTitle threw. Derives a plain title from
+// the user's own first message — their words beat a generic "New conversation".
+// Capped to the same word window as generated titles so fallbacks read alike.
 //
 // No ellipsis: the frontend visually fades long titles, so we cap by words/chars
 // at a word boundary and let it handle the truncation mask.
-const TRUNCATE_MAX_WORDS = 6;
+const TRUNCATE_MAX_WORDS = MAX_TITLE_WORDS;
 const TRUNCATE_MAX_CHARS = 50;
 
 const deriveTitleFromMessage = (userMessage: string): string => {
@@ -212,13 +213,15 @@ export const generateTitle = async (
 
     const title = normalizeGeneratedTitle(generatedTitle);
     if (title === DEFAULT_TITLE) {
-      log.warn(`Title rejected → DEFAULT. Raw LLM output: "${generatedTitle}"`);
-    } else {
-      log.info(`Title: "${title}" (raw: "${generatedTitle}")`);
+      // The LLM answered but with nothing usable (too short, refusal, garbage).
+      const derived = deriveTitleFromMessage(userMessage);
+      log.warn(`Title rejected → fallback "${derived}". Raw LLM output: "${generatedTitle}"`);
+      return derived;
     }
+    log.info(`Title: "${title}" (raw: "${generatedTitle}")`);
     return title;
   } catch (error: unknown) {
     log.error('Generation failed:', error);
-    return DEFAULT_TITLE;
+    return deriveTitleFromMessage(userMessage);
   }
 };
