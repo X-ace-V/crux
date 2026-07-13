@@ -30,6 +30,7 @@ import {
 } from '../../services/session/sessionManager.js';
 import { startEventListener } from '../../listeners/index.js';
 import { handleSessionIdle, armNoProgressWatchdog } from '../../listeners/sessionHandlers.js';
+import { resolveAllBashApprovals } from '../../listeners/bashApproval.js';
 import { generateSandboxSystemPrompt, generateSystemPrompt, generateLocalSystemPrompt } from '../../services/session/systemPrompt.js';
 import { runFencedAgentLoop } from '../../services/session/fencedAgentLoop.js';
 import { buildConversationReplay } from '../../services/session/contextReplay.js';
@@ -101,6 +102,7 @@ interface ChatBody {
   imageModel?: string;  // 'gemini' | 'openai' - user's preferred image gen model
   variant?: string;     // Reasoning effort level - passed to OpenCode session.prompt()
   runtime?: 'local' | 'cloud'; // Where to run this chat; only honored when the session row is first created
+  bashMode?: 'no_access' | 'full_access'; // Per-session bash gate (desktop/overlay). Re-asserted each turn so a re-spawned session keeps the user's choice; defaults to no_access.
 }
 
 async function buildPromptParts(
@@ -229,6 +231,8 @@ export const cancelRoute = async (req: FastifyRequest<{ Body: CancelBody }>, rep
 
   try {
     sessionState.wasCancelled = true;
+    // Deny any bash command still awaiting approval — the turn is being aborted.
+    resolveAllBashApprovals(sessionState, 'deny');
     await sessionState.client.session.abort({
       path: { id: sessionState.opencodeSession.id },
     });
@@ -303,6 +307,7 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
     imageModel,
     variant,
     runtime = 'local',
+    bashMode,
   } = req.body;
 
   if (!sessionId) {
@@ -549,6 +554,8 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
           model,
           // Reuse the resumed session's sandbox so earlier files aren't stranded.
           sandboxPath: priorSandbox ?? undefined,
+          // Desktop-app / overlay chat: gate bash behind Allow/Deny approval.
+          gateBash: true,
         });
 
         if (newState.client && newState.opencodeSession) {
@@ -669,6 +676,12 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
     }
 
     activeState.userId = (req as any).authUser?.id || activeState.userId;
+    // Re-assert the per-session bash gate from the client each turn. This keeps a
+    // re-spawned session (backend restart / boot adoption) honouring the user's
+    // choice; only meaningful for gated (desktop/overlay) sessions.
+    if (bashMode && activeState.bashGated) {
+      activeState.bashMode = bashMode;
+    }
     const modelChanged = activeState.currentModel !== model || activeState.currentProvider !== provider;
     activeState.currentModel = model;
     activeState.currentProvider = provider;

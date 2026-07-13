@@ -120,7 +120,11 @@ const sanitizeLogMessage = (logMessage: string): string => {
 // `<cwd>/.agents/` and bundle project-folder subagents into OPENCODE_CONFIG_CONTENT.
 // Without this, opencode's Task tool rejects those agents as invalid `subagent_type`
 // values even though they're discoverable via the live agent listing.
-const buildFullModeConfig = async (cwd: string, username?: string | null) => ({
+// `gateBash` (desktop/overlay only) flips bash to opencode's 'ask' so every
+// command emits a permission.asked event our handler resolves — full_access
+// auto-approves, no_access prompts the user Allow/Deny. Channels/extension pass
+// false and keep bash 'allow' (no prompt), exactly as before.
+const buildFullModeConfig = async (cwd: string, username?: string | null, gateBash: boolean = false) => ({
   permission: {
     question: 'deny',
     websearch: 'allow',
@@ -131,7 +135,7 @@ const buildFullModeConfig = async (cwd: string, username?: string | null) => ({
     read: 'allow',
     write: 'allow',
     edit: 'allow',
-    bash: 'allow',
+    bash: gateBash ? 'ask' : 'allow',
     glob: 'allow',
     grep: 'allow',
     list: 'allow',
@@ -146,7 +150,7 @@ const buildFullModeConfig = async (cwd: string, username?: string | null) => ({
   experimental: { mcp_timeout: OPENCODE_EXPERIMENTAL_MCP_TIMEOUT_MS },
 });
 
-const buildSandboxModeConfig = async (cwd: string, username?: string | null) => ({
+const buildSandboxModeConfig = async (cwd: string, username?: string | null, gateBash: boolean = false) => ({
   permission: {
     question: 'deny',
     websearch: 'allow',
@@ -154,7 +158,7 @@ const buildSandboxModeConfig = async (cwd: string, username?: string | null) => 
     read: 'allow',
     write: 'allow',
     edit: 'allow',
-    bash: 'allow',
+    bash: gateBash ? 'ask' : 'allow',
     glob: 'allow',
     grep: 'allow',
     list: 'allow',
@@ -175,12 +179,12 @@ const buildSandboxModeConfig = async (cwd: string, username?: string | null) => 
 
 // `username` scopes the provider config: saved local endpoints (Ollama etc.)
 // are per-user, so the spawned server only advertises that user's endpoints.
-const getSessionConfig = (sandboxMode: boolean, cwd: string, username?: string | null) => {
-  return sandboxMode ? buildSandboxModeConfig(cwd, username) : buildFullModeConfig(cwd, username);
+const getSessionConfig = (sandboxMode: boolean, cwd: string, username?: string | null, gateBash: boolean = false) => {
+  return sandboxMode ? buildSandboxModeConfig(cwd, username, gateBash) : buildFullModeConfig(cwd, username, gateBash);
 };
 
 export const startOpencodeServer = async (sessionState: SessionState, cwd: string, sandboxMode: boolean = false): Promise<string> => {
-  const sessionConfig = await getSessionConfig(sandboxMode, cwd, sessionState.username);
+  const sessionConfig = await getSessionConfig(sandboxMode, cwd, sessionState.username, sessionState.bashGated);
 
   return new Promise((resolve, reject) => {
     const port = sessionState.port;

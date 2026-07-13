@@ -75,6 +75,8 @@ export const initRoute = async (req: FastifyRequest<{ Body: InitBody }>, reply: 
       sandboxMode: false,
       provider,
       model,
+      // Folder init happens from the desktop app — gate bash behind approval.
+      gateBash: true,
     });
 
     log.info('OpenCode server running, session created');

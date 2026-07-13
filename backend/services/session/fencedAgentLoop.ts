@@ -13,6 +13,7 @@ import { exec } from 'child_process';
 import axios from 'axios';
 import { sendSSE } from '../sse.js';
 import { updateAssistantMessage } from '../storage/database.js';
+import { requestBashApproval } from '../../listeners/bashApproval.js';
 import { createLogger } from '../../utils/logger.js';
 import type { SessionState } from '../../state.js';
 
@@ -226,26 +227,46 @@ export const runFencedAgentLoop = async (args: FencedLoopArgs): Promise<void> =>
       if (prose) displayedText = displayedText ? `${displayedText}\n\n${prose}` : prose;
 
       const toolPartId = `fenced-tool-${assistantMessageId}-${round}`;
-      sendSSE('agent_tool', {
-        id: toolPartId, messageId: assistantMessageId, sessionId,
-        tool: 'bash', status: 'running', title: command.split('\n')[0].slice(0, 80),
-        input: { command }, contentType: 'tool', streamStatus: 'streaming', isNew: true,
-      });
+      const title = command.split('\n')[0].slice(0, 80);
 
-      const output = await runShellCommand(command, cwd);
+      // Desktop/overlay No Access gate: pause for the user's Allow/Deny before
+      // this command touches the shell. Non-gated sessions (channels) and
+      // full_access skip straight through.
+      const gated = sessionState.bashGated && sessionState.bashMode === 'no_access';
+      const approved = gated ? await requestBashApproval(sessionState, toolPartId, command) : true;
 
-      sendSSE('agent_tool', {
-        id: toolPartId, messageId: assistantMessageId, sessionId,
-        tool: 'bash', status: 'completed', title: command.split('\n')[0].slice(0, 80),
-        input: { command }, output, contentType: 'tool', streamStatus: 'complete', isNew: false,
-      });
+      let output: string;
+      if (!approved) {
+        output = '[command denied by user]';
+        sendSSE('agent_tool', {
+          id: toolPartId, messageId: assistantMessageId, sessionId,
+          tool: 'bash', status: 'error', title,
+          input: { command }, output, contentType: 'tool', streamStatus: 'complete', isNew: true,
+        });
+      } else {
+        sendSSE('agent_tool', {
+          id: toolPartId, messageId: assistantMessageId, sessionId,
+          tool: 'bash', status: 'running', title,
+          input: { command }, contentType: 'tool', streamStatus: 'streaming', isNew: true,
+        });
+
+        output = await runShellCommand(command, cwd);
+
+        sendSSE('agent_tool', {
+          id: toolPartId, messageId: assistantMessageId, sessionId,
+          tool: 'bash', status: 'completed', title,
+          input: { command }, output, contentType: 'tool', streamStatus: 'complete', isNew: false,
+        });
+      }
 
       // Replace the model's (possibly fabricated) turn with the truncated prose +
       // real output, so its own hallucinated tail never poisons later rounds.
       messages[messages.length - 1] = { role: 'assistant', content: roundText.slice(0, block.end) };
       messages.push({
         role: 'user',
-        content: `Real output of \`${command.split('\n')[0]}\`:\n\n${output}\n\nContinue, or give your final answer (no bash block) if done.`,
+        content: approved
+          ? `Real output of \`${command.split('\n')[0]}\`:\n\n${output}\n\nContinue, or give your final answer (no bash block) if done.`
+          : `The user DENIED permission to run \`${command.split('\n')[0]}\`. Do not retry it. Either continue without running it or give your final answer (no bash block).`,
       });
 
       if (round === MAX_ROUNDS - 1) {

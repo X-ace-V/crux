@@ -106,6 +106,9 @@ export const resumeSessionRoute = async (
       sandboxPath: isSandbox ? (dbSession.sandboxPath ?? undefined) : undefined,
       provider,
       model,
+      // Resumed from the desktop app / overlay UI — gate bash regardless of the
+      // session's original surface, since the user is here at the desktop now.
+      gateBash: true,
     });
 
     const storedOpencodeSessionId = dbSession.opencodeSessionId;

@@ -3,6 +3,7 @@ import { SessionState, globalState } from '../state.js';
 import { sendSSE } from '../services/sse.js';
 import { handleMessagePartUpdated, handleMessageUpdated, resetMessageTracking } from './messageHandlers.js';
 import { handleSessionStatus, handleSessionIdle, handleSessionDiff, clearNoProgressWatchdog } from './sessionHandlers.js';
+import { handlePermissionAsked } from './bashApproval.js';
 import { createLogger } from '../utils/logger.js';
 
 const log = createLogger('LISTENER');
@@ -93,6 +94,14 @@ export const startEventListener = async (sessionState: SessionState): Promise<vo
 
         case 'session.diff':
           handleSessionDiff(properties, sessionState);
+          break;
+
+        case 'permission.asked':
+          // Bash approval gate (desktop/overlay only). Fire-and-forget: the
+          // handler awaits the user's Allow/Deny then replies to opencode.
+          handlePermissionAsked(properties as any, sessionState).catch((err) => {
+            log.error('Permission handling error:', err);
+          });
           break;
 
         case 'todo.updated':

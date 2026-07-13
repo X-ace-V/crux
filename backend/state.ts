@@ -58,6 +58,22 @@ export interface FileDiffPart {
 
 export type MessagePart = ReasoningPart | TextPart | ToolCallPart | FileDiffPart;
 
+// ── Bash Access Mode ──
+
+// Per-session gate for agent bash execution. Only ever active on the desktop
+// app + overlay surfaces (see `bashGated`); channels/extension are never gated.
+// 'no_access' (the default every session starts in) prompts the user Allow/Deny
+// for each bash command; 'full_access' runs them freely like a non-gated session.
+export type BashMode = 'no_access' | 'full_access';
+
+// A bash command paused on user approval. `resolve` is the deferred that the
+// permission handler (opencode path) or runShellCommand (fenced path) awaits;
+// `timeout` fires the safety auto-deny so a walked-away user never wedges a run.
+export interface PendingBashApproval {
+  resolve: (decision: 'allow' | 'deny') => void;
+  timeout: ReturnType<typeof setTimeout>;
+}
+
 // ── Message State ──
 
 export interface MessageState {
@@ -147,6 +163,15 @@ export interface SessionState {
   // Auto-compaction does NOT set these — its summary stays visible.
   pendingCompactionSummary: boolean;
   compactionSummaryMessageIds: Set<string>;
+  // Bash approval gate. `bashGated` is fixed at spawn: true only for desktop/
+  // overlay-spawned sessions, so channels/extension never emit approval prompts.
+  // `bashMode` is the live per-session toggle (default 'no_access'); the frontend
+  // pushes changes via POST /bash-mode and it's re-asserted on each chat request.
+  // `pendingBashApprovals` maps an approval id → the deferred awaiting the user's
+  // Allow/Deny (opencode permissionID, or a fenced-path synthetic id).
+  bashGated: boolean;
+  bashMode: BashMode;
+  pendingBashApprovals: Map<string, PendingBashApproval>;
 }
 
 // ── Context Usage ──
@@ -242,6 +267,9 @@ export const createSessionState = (
   compactionStartTimes: new Map(),
   pendingCompactionSummary: false,
   compactionSummaryMessageIds: new Set(),
+  bashGated: false,
+  bashMode: 'no_access',
+  pendingBashApprovals: new Map(),
 });
 
 export const globalState: GlobalState = {

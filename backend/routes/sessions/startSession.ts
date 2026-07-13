@@ -64,6 +64,9 @@ export const performStart = async (userId: string, username: string): Promise<St
     userId,
     username,
     sandboxMode: true,
+    // Boot servers are only ever adopted by the desktop app / overlay, so gate
+    // bash behind Allow/Deny approval (default No Access) from the start.
+    gateBash: true,
   });
 
   // username + sandboxPath both contain PII — info gets the opaque session ID, debug gets the path

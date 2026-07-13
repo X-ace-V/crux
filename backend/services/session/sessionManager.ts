@@ -28,6 +28,7 @@ import { getAllProviderKeys, KEYLESS_PROVIDERS } from '../storage/apiKeys.js';
 import { getAllSubscriptionTokens } from '../storage/subscriptions.js';
 import { injectSubscriptionToken } from './subscriptionAuth.js';
 import { isLocalProvider } from '../storage/localEndpoints.js';
+import { resolveAllBashApprovals } from '../../listeners/bashApproval.js';
 import { createLogger } from '../../utils/logger.js';
 
 const log = createLogger('SESSION_MGR');
@@ -45,6 +46,10 @@ type CreateSessionOptions = {
   sandboxPath?: string | null;
   provider?: string;
   model?: string;
+  // Gate agent bash execution behind per-command Allow/Deny approval. Set true
+  // ONLY by the desktop-app + overlay spawn paths; channels/extension leave it
+  // false so their bash keeps running unprompted exactly as today.
+  gateBash?: boolean;
 };
 
 // ── Helpers ──
@@ -183,6 +188,7 @@ export const createSession = async (options: CreateSessionOptions): Promise<Sess
     sandboxPath: explicitSandboxPath,
     provider,
     model,
+    gateBash = false,
   } = options;
 
   const port = await allocatePort();
@@ -211,6 +217,7 @@ export const createSession = async (options: CreateSessionOptions): Promise<Sess
     );
     sessionState.userId = userId;
     sessionState.username = username;
+    sessionState.bashGated = gateBash;
     if (model) sessionState.currentModel = model;
     if (provider) sessionState.currentProvider = provider;
 
@@ -327,6 +334,10 @@ export const reassignSessionId = (oldId: string, newId: string): boolean => {
 export const stopSession = async (sessionId: string): Promise<void> => {
   const sessionState = globalState.sessions.get(sessionId);
   if (!sessionState) return;
+
+  // Fail any bash command still waiting on user approval so its awaiting
+  // promise (opencode handler / fenced loop) unblocks instead of leaking.
+  resolveAllBashApprovals(sessionState, 'deny');
 
   if (sessionState.eventAbortController) {
     sessionState.eventAbortController.abort();

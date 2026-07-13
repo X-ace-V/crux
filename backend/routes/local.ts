@@ -31,6 +31,7 @@ import {
 import { uploadImageRoute, getImageRoute } from './upload.js';
 import { resumeSessionRoute } from './sessions/resume.js';
 import { startSessionRoute } from './sessions/startSession.js';
+import { bashModeRoute, bashApprovalRoute } from './sessions/bashMode.js';
 import {
   getConnectorsRoute,
   disconnectRoute,
@@ -164,6 +165,8 @@ export const registerLocalRoutes = (fastify: FastifyInstance): void => {
   fastify.get('/api/sessions/:id/messages', { config: { rateLimit: rl('read') } }, getMessagesRoute);
   fastify.post('/api/sessions/:id/end', { config: { rateLimit: rl('write') } }, endSessionRoute);
   fastify.post('/api/sessions/:id/resume', { config: { rateLimit: rl('heavy') } }, resumeSessionRoute);
+  fastify.post('/api/sessions/:id/bash-mode', { config: { rateLimit: rl('write') } }, bashModeRoute);
+  fastify.post('/api/sessions/:id/bash-approval', { config: { rateLimit: rl('chat') } }, bashApprovalRoute);
 
   // ── Uploads ──
   fastify.post('/api/upload/image', { config: { rateLimit: rl('upload') } }, uploadImageRoute);
