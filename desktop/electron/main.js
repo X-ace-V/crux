@@ -524,6 +524,17 @@ const installSessionCookies = async (cookieHeader, maxAgeSeconds) => {
   console.log(`[signin] installed ${installed} session cookie(s) on ${HOSTED_URL}`);
 };
 
+// Auth lifecycle broadcast — sign-in/sign-out happen in the main window's
+// renderer, but the pre-created overlay window never unmounts, so it must be
+// told explicitly to start/stop its authenticated loops (SSE reconnect,
+// status polls) or it hammers the backends with 401s after logout.
+const broadcastAuthState = (channel) => {
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (win.isDestroyed()) continue;
+    try { win.webContents.send(channel); } catch { /* window mid-teardown */ }
+  }
+};
+
 const handleSigninBridge = async (bridgeId) => {
   if (!bridgeId) return;
   try {
@@ -541,6 +552,7 @@ const handleSigninBridge = async (bridgeId) => {
 
     await installSessionCookies(cookies, cookieMaxAgeSeconds);
     writeJwt(jwt);
+    broadcastAuthState('auth-signed-in');
     if (getBackgroundMode()) {
       try { enableBackgroundMode(); } catch (err) {
         console.warn('[signin] enableBackgroundMode failed:', err?.message || err);
@@ -1331,6 +1343,7 @@ ipcMain.on('bash-approval-pending', (_evt, approvalId) => {
 ipcMain.handle('jwt-get', () => readJwt());
 ipcMain.handle('jwt-set', (_, token) => {
   const ok = writeJwt(token);
+  if (ok) broadcastAuthState('auth-signed-in');
   if (ok && getBackgroundMode()) {
     try { enableBackgroundMode(); } catch (err) {
       console.warn('[main] enableBackgroundMode after sign-in failed:', err?.message || err);
@@ -1340,6 +1353,7 @@ ipcMain.handle('jwt-set', (_, token) => {
 });
 ipcMain.handle('jwt-clear', () => {
   const ok = clearJwt();
+  broadcastAuthState('auth-signed-out');
   // Tear down on every sign-out, even if pref is on — the user's not
   // authenticated anymore, the shortcut/tray must follow.
   try { disableBackgroundMode(); } catch (err) {

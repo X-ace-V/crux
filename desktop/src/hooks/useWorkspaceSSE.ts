@@ -161,6 +161,11 @@ export const useWorkspaceSSE = (options: UseWorkspaceSSEOptions): UseWorkspaceSS
   // --- SSE Connection ---
 
   const connect = useCallback(async (_isRetry = false) => {
+    // Parked (signed out): every entry point funnels through here — mount,
+    // retry timer, online listener, manualReconnect — so one guard stops the
+    // whole loop from dialing with revoked credentials.
+    if (!enabled) return;
+
     // Close any previous EventSource (covers StrictMode double-mount + reconnects)
     if (eventSourceRef.current) {
       eventSourceRef.current.close();
@@ -478,6 +483,8 @@ export const useWorkspaceSSE = (options: UseWorkspaceSSEOptions): UseWorkspaceSS
 
   /** Schedule the next reconnect attempt with exponential backoff. */
   const scheduleReconnect = useCallback(() => {
+    if (!enabled) return;
+
     const attempt = reconnectAttemptRef.current + 1;
 
     if (attempt > MAX_RECONNECT_ATTEMPTS) {
@@ -594,6 +601,13 @@ export const useWorkspaceSSE = (options: UseWorkspaceSSEOptions): UseWorkspaceSS
   useEffect(() => {
     if (enabled) {
       void connect();
+    } else {
+      // Parked — clear banner/attempt state so a later re-enable (sign-in)
+      // starts a fresh cycle instead of resuming a stale "Reconnecting… n/10".
+      reconnectAttemptRef.current = 0;
+      setIsConnected(null);
+      setReconnectState('idle');
+      setReconnectAttempt(0);
     }
 
     return () => {

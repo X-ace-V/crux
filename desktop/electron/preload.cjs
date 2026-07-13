@@ -48,6 +48,19 @@ contextBridge.exposeInMainWorld('electronAPI', {
   setJwt: (token) => ipcRenderer.invoke('jwt-set', token),
   clearJwt: () => ipcRenderer.invoke('jwt-clear'),
 
+  // Auth lifecycle — main broadcasts sign-in/sign-out so always-alive windows
+  // (overlay) can start/stop their authenticated loops without unmounting.
+  onAuthSignedIn: (callback) => {
+    const handler = () => callback();
+    ipcRenderer.on('auth-signed-in', handler);
+    return () => ipcRenderer.removeListener('auth-signed-in', handler);
+  },
+  onAuthSignedOut: (callback) => {
+    const handler = () => callback();
+    ipcRenderer.on('auth-signed-out', handler);
+    return () => ipcRenderer.removeListener('auth-signed-out', handler);
+  },
+
   // Launch-at-login toggle — reads/writes app.getLoginItemSettings(). Bound
   // in main.js; the first-run consent dialog flips openAtLogin on its own,
   // this IPC exists for the Settings UI to let users change their mind.

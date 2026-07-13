@@ -77,7 +77,7 @@ const noopNavigate = (_path: string, _options?: { replace?: boolean }) => {};
 
 export const WorkspaceProvider = ({ children }: WorkspaceProviderProps) => {
   const { isOverlayMode } = useEnvironment();
-  const { user } = useUser();
+  const { user, authActive } = useUser();
   const { isPaid, promptUpgrade } = useBilling();
 
   const routeInfoRef = useRef<RouteInfo>({
@@ -163,8 +163,9 @@ export const WorkspaceProvider = ({ children }: WorkspaceProviderProps) => {
 
   const store = useSessionStore();
 
+  // Signed out (overlay window persists past logout) → no SSE connect/retry.
   const sse = useWorkspaceSSE({
-    enabled: true,
+    enabled: authActive,
     store,
   });
 

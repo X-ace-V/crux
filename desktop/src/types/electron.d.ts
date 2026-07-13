@@ -79,6 +79,10 @@ interface ElectronAPI {
   getJwt?: () => Promise<string | null>;
   setJwt?: (token: string) => Promise<boolean>;
   clearJwt?: () => Promise<boolean>;
+  /** Auth lifecycle broadcasts — fired by main whenever the stored JWT is
+   *  written (sign-in) or cleared (sign-out), in every window. */
+  onAuthSignedIn?: (callback: () => void) => () => void;
+  onAuthSignedOut?: (callback: () => void) => () => void;
   getBackendPort?: () => Promise<number | null>;
   getHostedUrl?: () => Promise<string | null>;
 

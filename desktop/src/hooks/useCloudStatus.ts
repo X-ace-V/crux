@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import api from '../api/axiosClient';
+import { useUser } from '../context/UserContext';
 
 // Polls the backend for whether the user's paired Crux Cloud (self-hosted on a
 // VPS) is connected/online. Drives the Local/Cloud selector visibility in the
@@ -16,6 +17,7 @@ export interface CloudStatus {
 }
 
 export const useCloudStatus = (): CloudStatus => {
+  const { authActive } = useUser();
   const [cloudOnline, setCloudOnline] = useState(false);
   const [loading, setLoading] = useState(true);
 
@@ -30,11 +32,18 @@ export const useCloudStatus = (): CloudStatus => {
     }
   }, []);
 
+  // Signed out (overlay window outlives logout) → don't poll with revoked
+  // credentials; report offline so cloud-gated UI hides.
   useEffect(() => {
+    if (!authActive) {
+      setCloudOnline(false);
+      setLoading(false);
+      return;
+    }
     load();
     const timer = setInterval(load, CLOUD_STATUS_POLL_MS);
     return () => clearInterval(timer);
-  }, [load]);
+  }, [load, authActive]);
 
   // Stable reference: only a real change to cloudOnline/loading produces a new
   // object, so consumers (and their effects/memos) don't churn every render.
