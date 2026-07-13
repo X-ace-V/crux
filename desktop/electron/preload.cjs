@@ -37,6 +37,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getBackendPort: () => ipcRenderer.invoke('get-backend-port'),
   getHostedUrl: () => ipcRenderer.invoke('get-hosted-url'),
 
+  // Bash approval sound — the renderer pings this when a No Access command is
+  // waiting on Allow/Deny. Main plays a single system beep, deduped per
+  // approvalId (the main window AND overlay both fire it, so main ensures one).
+  notifyApprovalPending: (approvalId) => ipcRenderer.send('bash-approval-pending', approvalId),
+
   // JWT bridge — Electron stores the hosted-issued token in the OS keychain
   // via safeStorage. C13 wires the actual login flow that produces the JWT.
   getJwt: () => ipcRenderer.invoke('jwt-get'),

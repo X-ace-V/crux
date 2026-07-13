@@ -55,6 +55,9 @@ interface ElectronAPI {
   /** Desktop + overlay report their live session so the global shortcut can
    *  carry it between screens. Pass null for a new chat. */
   notifyCurrentSession?: (sessionId: string | null) => void;
+  /** Ping when a No Access bash command needs Allow/Deny — main plays one
+   *  deduped system beep (both this window and the overlay may fire it). */
+  notifyApprovalPending?: (approvalId: string) => void;
   onOverlayActivate?: (callback: (sessionId: string | null) => void) => () => void;
   onOverlayDeactivate?: (callback: (payload?: { reason?: string }) => void) => () => void;
   captureScreen?: () => Promise<string | null>;

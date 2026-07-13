@@ -1306,6 +1306,18 @@ registerTerminalIpc();
 ipcMain.handle('get-backend-port', () => getBackendPort());
 ipcMain.handle('get-hosted-url', () => HOSTED_URL);
 
+// Bash approval beep — plays ONE system beep when a No Access command is
+// waiting on Allow/Deny. The main window and the overlay both fire this IPC for
+// the same event, so dedupe by approvalId here to guarantee a single beep.
+const beepedApprovals = new Set();
+ipcMain.on('bash-approval-pending', (_evt, approvalId) => {
+  if (!approvalId || beepedApprovals.has(approvalId)) return;
+  beepedApprovals.add(approvalId);
+  // Bound the set so it can't grow unbounded over a long-lived session.
+  if (beepedApprovals.size > 200) beepedApprovals.delete(beepedApprovals.values().next().value);
+  shell.beep();
+});
+
 // JWT bridge — wraps the safeStorage-encrypted file at userData/auth.enc.
 // Renderer never sees the file path or the raw blob.
 //

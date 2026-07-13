@@ -412,6 +412,17 @@ export const WorkspaceProvider = ({ children }: WorkspaceProviderProps) => {
     }
   }, [session.sessionId, readBashModeMap, writeBashModeMap]);
 
+  // Beep once when a bash approval prompt appears (No Access mode). This runs in
+  // both the main window and the overlay, so both may fire the IPC — the Electron
+  // main process dedupes by approvalId and plays a single system beep.
+  const lastBeepedApprovalRef = useRef<string | null>(null);
+  useEffect(() => {
+    const id = sse.bashApproval?.approvalId;
+    if (!id || lastBeepedApprovalRef.current === id) return;
+    lastBeepedApprovalRef.current = id;
+    window.electronAPI?.notifyApprovalPending?.(id);
+  }, [sse.bashApproval]);
+
   // Answer a pending bash-command approval (No Access mode). Optimistically
   // clears the prompt; the backend also broadcasts bash_approval_resolved.
   const respondBashApproval = useCallback((approvalId: string, decision: 'allow' | 'deny') => {
