@@ -22,6 +22,7 @@
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import { drainForUser, subscribeOAuthDeliveries } from '../../services/mcp/oauthQueue.js';
 import { verifyLocalToken } from '../../auth/jwtKeys.js';
+import { logRejectedToken } from '../../auth/rejectedTokenLog.js';
 import { createLogger } from '../../utils/logger.js';
 
 const log = createLogger('OAUTH-DRAIN');
@@ -50,6 +51,7 @@ export const oauthDrainRoute = (req: FastifyRequest, reply: FastifyReply): void 
   }
   const claims = verifyLocalToken(token);
   if (!claims) {
+    logRejectedToken('mcp/oauth/drain', token);
     reply.code(401).send({ error: 'Invalid or expired token' });
     return;
   }

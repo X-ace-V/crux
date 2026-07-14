@@ -43,7 +43,13 @@ import { opsLog } from '../../utils/opsLog.js';
 
 const log = createLogger('CLOUD-BOOT');
 
-const TOKEN_REFRESH_INTERVAL_MS = 7 * 24 * 60 * 60 * 1000; // weekly
+// Daily (was weekly): refresh needs a still-valid token, so every successful
+// refresh pushes the 90-day expiry horizon back out. The tighter the cadence,
+// the more downtime a container can absorb before its token dies for good.
+const TOKEN_REFRESH_INTERVAL_MS = 24 * 60 * 60 * 1000;
+// A failed refresh retries hourly instead of waiting the full interval —
+// persistent failure is a countdown to a dead token that needs re-pairing.
+const TOKEN_REFRESH_RETRY_MS = 60 * 60 * 1000;
 const ENCRYPTION_KEY_FILE = '.encryption-key';
 
 let refreshTimer: NodeJS.Timeout | null = null;
@@ -194,15 +200,45 @@ export const activateCloudDevice = async (): Promise<boolean> => {
 
   setBootstrapToken(state.token);
 
-  // Refresh now (picks up paid-status changes since last boot) and weekly.
+  // Refresh now (picks up paid-status changes since last boot), then daily,
+  // dropping to hourly retries while refreshes fail.
   refreshToken().catch((err) => log.warn(`initial token refresh failed: ${errMsg(err)}`));
-  refreshTimer = setInterval(() => {
-    refreshToken().catch((err) => log.warn(`token refresh failed: ${errMsg(err)}`));
-  }, TOKEN_REFRESH_INTERVAL_MS);
-  refreshTimer.unref?.();
+  scheduleTokenRefresh(TOKEN_REFRESH_INTERVAL_MS);
   return true;
 };
 
+const scheduleTokenRefresh = (delayMs: number): void => {
+  refreshTimer = setTimeout(async () => {
+    try {
+      await refreshToken();
+      scheduleTokenRefresh(TOKEN_REFRESH_INTERVAL_MS);
+    } catch (err) {
+      log.warn(
+        `token refresh failed - retrying in ${TOKEN_REFRESH_RETRY_MS / 60_000} min ` +
+        `(if this persists the token expires and the container needs re-pairing): ${errMsg(err)}`,
+      );
+      scheduleTokenRefresh(TOKEN_REFRESH_RETRY_MS);
+    }
+  }, delayMs);
+  refreshTimer.unref?.();
+};
+
+// On-demand refresh, throttled — the bridge consumer calls this when hosted
+// rejects the token (401). Heals a near-expiry token immediately; a token
+// already past expiry still 401s here and the container must be re-paired.
+let lastOnDemandRefreshAt = 0;
+const ON_DEMAND_REFRESH_THROTTLE_MS = 10 * 60_000;
+export const attemptTokenRefreshNow = async (): Promise<void> => {
+  if (Date.now() - lastOnDemandRefreshAt < ON_DEMAND_REFRESH_THROTTLE_MS) return;
+  lastOnDemandRefreshAt = Date.now();
+  try {
+    await refreshToken();
+    log.info('on-demand token refresh succeeded after auth rejection');
+  } catch (err) {
+    log.warn(`on-demand token refresh failed: ${errMsg(err)}`);
+  }
+};
+
 export const deactivateCloudDevice = (): void => {
-  if (refreshTimer) { clearInterval(refreshTimer); refreshTimer = null; }
+  if (refreshTimer) { clearTimeout(refreshTimer); refreshTimer = null; }
 };

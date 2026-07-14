@@ -30,6 +30,9 @@ const log = createLogger('OAUTH-DRAIN-LOCAL');
 
 const INITIAL_BACKOFF_MS = 1_000;
 const MAX_BACKOFF_MS = 30_000;
+// 401/403 = hosted rejected our token; fast retries just storm the server.
+// Mirrors bridgeConsumer's auth-rejected parking.
+const AUTH_REJECTED_BACKOFF_MS = 15 * 60_000;
 
 interface DeliveryEvent {
   mcpId: string;
@@ -89,7 +92,9 @@ const consumeStream = async (token: string): Promise<void> => {
   });
 
   if (!response.ok) {
-    throw new Error(`drain stream returned ${response.status}`);
+    const err: Error & { status?: number } = new Error(`drain stream returned ${response.status}`);
+    err.status = response.status;
+    throw err;
   }
   if (!response.body) {
     throw new Error('drain stream has no body');
@@ -136,6 +141,13 @@ const runConsumerLoop = async (token: string): Promise<void> => {
       if (err?.name === 'AbortError') {
         log.debug('drain stream aborted (token change or shutdown)');
         return;
+      }
+      const status = (err as { status?: number })?.status;
+      if (status === 401 || status === 403) {
+        log.error(`hosted rejected this device's token (${status}) - re-authenticate to restore connector sync; next attempt in ${AUTH_REJECTED_BACKOFF_MS / 60_000} min`);
+        if (!active || token !== currentToken) return;
+        await new Promise((resolve) => setTimeout(resolve, AUTH_REJECTED_BACKOFF_MS));
+        continue;
       }
       const cause = err?.cause ? ` (cause: ${err.cause?.code || errMsg(err.cause)})` : '';
       log.warn(`drain stream error: ${errMsg(err)}${cause}; reconnecting in ${backoffMs}ms`);

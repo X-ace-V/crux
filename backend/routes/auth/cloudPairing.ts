@@ -31,6 +31,7 @@ import { sendDeviceEvent } from '../../services/channels/bridgeQueue.js';
 import { prisma } from '../../lib/prisma.js';
 import { rl } from '../../middleware/rateLimit.js';
 import { createLogger } from '../../utils/logger.js';
+import { logRejectedToken } from '../../auth/rejectedTokenLog.js';
 
 const log = createLogger('CLOUD-PAIR');
 
@@ -75,6 +76,7 @@ const authenticateDevice = (
   const token = readBearer(req);
   const claims = token ? verifyLocalToken(token) : null;
   if (!claims) {
+    logRejectedToken('cloud/pairing', token);
     reply.code(401).send({ error: 'Invalid or expired token' });
     return null;
   }
