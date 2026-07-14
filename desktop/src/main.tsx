@@ -5,6 +5,7 @@ import './index.css'
 import App from './App.tsx'
 import OverlayApp from './OverlayApp.tsx'
 import AnnotationApp from './AnnotationApp.tsx'
+import AppErrorBoundary from './components/AppErrorBoundary'
 import { initApiClient } from './api/axiosClient'
 import { initHostedClient } from './api/hostedClient'
 
@@ -29,7 +30,9 @@ if (isAnnotation) {
 
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
-      {isOverlay ? <OverlayApp /> : <App />}
+      <AppErrorBoundary>
+        {isOverlay ? <OverlayApp /> : <App />}
+      </AppErrorBoundary>
     </StrictMode>,
   );
 }
