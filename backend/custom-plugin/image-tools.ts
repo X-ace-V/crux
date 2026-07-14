@@ -90,7 +90,9 @@ async function fetchRemoteImage(url: string): Promise<{ url: string; mime: strin
   try {
     const res = await axios.get(url, { responseType: 'arraybuffer' });
 
-    const contentType = res.headers['content-type'] || '';
+    // axios types response headers as a union (string | number | true |
+    // string[] | AxiosHeaders), so coerce to string before using string methods.
+    const contentType = String(res.headers['content-type'] || '');
     if (!contentType.includes('image/')) return null;
 
     const mime = contentType.split(';')[0];
