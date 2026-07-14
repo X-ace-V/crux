@@ -19,7 +19,7 @@
     "admin:set-password": "tsx scripts/setAdminPassword.ts",
     "download:opencode": "node scripts/download-opencode.cjs",
     "cloud:release": "node docker/publish-cloud.cjs",
-    "test": "tsx scripts/smoke-bridge-routing.ts",
+    "test": "tsx scripts/smoke-bridge-routing.ts && tsx scripts/smoke-bridge-media.ts",
     "lint": "tsc --noEmit"
   },
   "keywords": [],

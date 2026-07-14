@@ -22,6 +22,7 @@ import { verifyLocalToken } from '../../auth/jwtKeys.js';
 import { HOSTED_URL } from '../../config/hostedUrl.js';
 import { isCloudDevice } from '../../config/deviceKind.js';
 import { enqueueBridgedMessage } from '../../channels/channelRouter.js';
+import { reviveFileAttachment } from './bridgeWire.js';
 import { schedulePushCatalog, startCatalogPush, stopCatalogPush } from '../cloud/catalogPush.js';
 import { applyConfigSync } from '../cloud/deviceSync.js';
 import { handleRemoteChatOnCloud, handleRemoteChatReplyOnDesktop, handleRemoteChatEventOnDesktop } from '../cloud/remoteChatRelay.js';
@@ -97,31 +98,6 @@ const claimDelivery = async (token: string, deliveryId: string): Promise<boolean
   } catch (err) {
     log.warn(`ack failed for delivery=${deliveryId}: ${errMsg(err)} - dropping (hosted will re-route)`);
     return false;
-  }
-};
-
-// Rebuild the file attachment Buffer that JSON flattened on the wire. New
-// hosted sends bufferBase64 (see bridge.ts toWireDelivery); a mid-deploy old
-// hosted still sends the stringified Buffer ({type:'Buffer',data:[...]}) —
-// accept both so version skew never drops media.
-const reviveFileAttachment = (msg: ChannelMessage): void => {
-  const att = msg.fileAttachment as {
-    buffer?: Buffer | { type?: string; data?: number[] };
-    bufferBase64?: string;
-    mimetype: string;
-    filename: string;
-  } | undefined;
-  if (!att) return;
-  if (typeof att.bufferBase64 === 'string') {
-    msg.fileAttachment = {
-      buffer: Buffer.from(att.bufferBase64, 'base64'),
-      mimetype: att.mimetype,
-      filename: att.filename,
-    };
-    return;
-  }
-  if (att.buffer && !Buffer.isBuffer(att.buffer) && Array.isArray(att.buffer.data)) {
-    att.buffer = Buffer.from(att.buffer.data);
   }
 };
 

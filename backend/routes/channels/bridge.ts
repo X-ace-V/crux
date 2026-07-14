@@ -40,6 +40,7 @@ import {
   getPresence,
   type BridgedChannelMessage,
 } from '../../services/channels/bridgeQueue.js';
+import { toWireDelivery } from '../../services/channels/bridgeWire.js';
 import { setDeviceCatalog, clearDeviceCatalog, getDeviceCatalog } from '../../services/channels/catalogRegistry.js';
 import { getAdapter } from '../../channels/channelRouter.js';
 import { getLinkedDiscordByCruxUser } from '../../services/storage/channelLinks.js';
@@ -63,27 +64,6 @@ const BACK_ONLINE_NOTE_THROTTLE_MS = 10 * 60 * 1000;
 const writeSse = (reply: FastifyReply, event: string, data: unknown): void => {
   reply.raw.write(`event: ${event}\n`);
   reply.raw.write(`data: ${JSON.stringify(data)}\n\n`);
-};
-
-// File attachments cross the SSE wire as base64. Without this,
-// JSON.stringify flattens the Buffer into {type:'Buffer',data:[...]} (~4x
-// the bytes) and JSON.parse on the device never revives it — every bridged
-// image/voice/document then dies in the device pipeline. Wire shape kept in
-// sync with bridgeConsumer's reviveFileAttachment.
-const toWireDelivery = (delivery: BridgedChannelMessage): unknown => {
-  const att = delivery.msg.fileAttachment;
-  if (!att?.buffer) return delivery;
-  return {
-    ...delivery,
-    msg: {
-      ...delivery.msg,
-      fileAttachment: {
-        bufferBase64: att.buffer.toString('base64'),
-        mimetype: att.mimetype,
-        filename: att.filename,
-      },
-    },
-  };
 };
 
 const readBearer = (req: FastifyRequest): string | null => {
