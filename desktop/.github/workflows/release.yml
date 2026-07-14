@@ -55,6 +55,7 @@ jobs:
         uses: actions/checkout@v5
         with:
           repository: X-ace-V/opencode-cowork
+          ref: prod
           path: opencode-cowork
           token: ${{ secrets.GH_TOKEN }}
 
