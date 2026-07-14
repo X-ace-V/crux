@@ -77,7 +77,7 @@ export const sendVerificationLinkEmail = async (to: string, link: string): Promi
         <a href="${link}" style="color: #666;">${link}</a>
       </p>
       <hr style="border: none; border-top: 1px solid #e0dcd6; margin: 24px 0;" />
-      <p style="color: #999; font-size: 12px; text-align: center;">Crux &mdash; crux.org.in</p>
+      <p style="color: #999; font-size: 12px; text-align: center;">Crux, qunt.in</p>
     </div>
   `;
 
@@ -118,7 +118,7 @@ export const sendOtpEmail = async (to: string, otp: string): Promise<void> => {
         This code expires in <strong>10 minutes</strong>. If you didn't request this, you can safely ignore this email.
       </p>
       <hr style="border: none; border-top: 1px solid #e0dcd6; margin: 24px 0;" />
-      <p style="color: #999; font-size: 12px; text-align: center;">Crux &mdash; crux.org.in</p>
+      <p style="color: #999; font-size: 12px; text-align: center;">Crux, qunt.in</p>
     </div>
   `;
 
@@ -159,7 +159,7 @@ export const sendSignupOtpEmail = async (to: string, otp: string): Promise<void>
         This code expires in <strong>5 minutes</strong>. If you didn't create an account, you can safely ignore this email.
       </p>
       <hr style="border: none; border-top: 1px solid #e0dcd6; margin: 24px 0;" />
-      <p style="color: #999; font-size: 12px; text-align: center;">Crux &mdash; crux.org.in</p>
+      <p style="color: #999; font-size: 12px; text-align: center;">Crux, qunt.in</p>
     </div>
   `;
 
@@ -200,7 +200,7 @@ export const sendLoginOtpEmail = async (to: string, otp: string): Promise<void> 
         This code expires in <strong>5 minutes</strong>. If you didn't try to sign in, you can safely ignore this email.
       </p>
       <hr style="border: none; border-top: 1px solid #e0dcd6; margin: 24px 0;" />
-      <p style="color: #999; font-size: 12px; text-align: center;">Crux &mdash; crux.org.in</p>
+      <p style="color: #999; font-size: 12px; text-align: center;">Crux, qunt.in</p>
     </div>
   `;
 
@@ -303,7 +303,7 @@ export const sendPurchaseOtpEmail = async (to: string, otp: string): Promise<voi
         This code expires in <strong>5 minutes</strong>. If you didn't request this, you can safely ignore this email.
       </p>
       <hr style="border: none; border-top: 1px solid #e0dcd6; margin: 24px 0;" />
-      <p style="color: #999; font-size: 12px; text-align: center;">Crux &mdash; crux.org.in</p>
+      <p style="color: #999; font-size: 12px; text-align: center;">Crux, qunt.in</p>
     </div>
   `;
 
