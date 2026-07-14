@@ -156,7 +156,7 @@ const subscribeRoute = (req: FastifyRequest, reply: FastifyReply): void => {
   }
   writeSse(reply, 'ready', { ts: Date.now(), device: kind });
 
-  const unsubscribe = subscribeChannelDeliveries(userId, kind, features, (delivery: BridgedChannelMessage) => {
+  const unsubscribe = subscribeChannelDeliveries(userId, claims.slug, kind, features, (delivery: BridgedChannelMessage) => {
     try {
       writeSse(reply, 'channel_message', delivery);
     } catch (err) {

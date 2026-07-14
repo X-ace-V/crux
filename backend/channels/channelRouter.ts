@@ -41,7 +41,7 @@ import { sendCreatedFiles } from './responseHelpers.js';
 import { setCleanupSessionQueue, resolveSlug, seedSlugCache } from './sessionHelpers.js';
 import { isExplicitHostedRuntime } from '../config/runtime.js';
 import { isCloudDevice } from '../config/deviceKind.js';
-import { enqueueChannelMessage, getSubscriberRegistry } from '../services/channels/bridgeQueue.js';
+import { enqueueChannelMessage, getSubscriberRegistry, getPresence, findSubscriberBySlug } from '../services/channels/bridgeQueue.js';
 import { interceptHostedCommand, recordStickyPin, noticeFailover, offlineNoticeText } from './hostedDeviceRouting.js';
 import type {
   ChannelAdapter,
@@ -484,7 +484,27 @@ const handleIncomingMessage = async (msg: ChannelMessage): Promise<void> => {
 
     const pinned = intercept.pinnedOverride ?? channelUser.pinnedDevice ?? null;
     const routedMsg = msg;
-    const { delivered, target } = enqueueChannelMessage(channelUser.cruxUserId, slug, routedMsg, {
+
+    // Stale-identity fallback: the channelLink row and a device's JWT can
+    // disagree on cruxUserId when the account was deleted/recreated or the
+    // link was made under an older generation (unlink deletes by the CURRENT
+    // userId, so a stale row survives every unlink+relink). Slug is @unique
+    // per account, so a live subscriber under the same slug is the same
+    // human — deliver there instead of bouncing every message offline.
+    let bridgeUserId = channelUser.cruxUserId;
+    const presence = getPresence(bridgeUserId);
+    if (!presence.desktop && !presence.cloud) {
+      const bySlug = findSubscriberBySlug(slug);
+      if (bySlug && bySlug !== bridgeUserId) {
+        log.warn(
+          `${tag} channelLink cruxUserId=${bridgeUserId} has no live device; ` +
+          `falling back to subscriber ${bySlug} matched by slug=${slug} (stale link/token - re-link to silence this)`,
+        );
+        bridgeUserId = bySlug;
+      }
+    }
+
+    const { delivered, target } = enqueueChannelMessage(bridgeUserId, slug, routedMsg, {
       pinned,
       // Ack timeout fired seconds after delivery and the message moved to the
       // other device: keep the pin honest and tell the user what happened —
@@ -516,7 +536,7 @@ const handleIncomingMessage = async (msg: ChannelMessage): Promise<void> => {
     const registry = getSubscriberRegistry();
     log.warn(
       `bridge offline-notice: target=${channelUser.cruxUserId} slug=${slug} ` +
-      `subscribers=[${registry.subscribers.map((s) => s.cruxUserId).join(',') || 'none'}]`,
+      `subscribers=[${registry.subscribers.map((s) => `${s.cruxUserId}(${s.username})`).join(',') || 'none'}]`,
     );
     await adapter.sendTextMessage(
       msg.channelUserId,

@@ -39,8 +39,8 @@ const main = async () => {
   const cloudGot: BridgedChannelMessage[] = [];
 
   // 1) Both devices online (ack-capable) — desktop wins by default
-  const offDesktop = subscribeChannelDeliveries(USER, 'desktop', { ack: true }, (d) => desktopGot.push(d));
-  const offCloud = subscribeChannelDeliveries(USER, 'cloud', { ack: true }, (d) => cloudGot.push(d));
+  const offDesktop = subscribeChannelDeliveries(USER, 'tester', 'desktop', { ack: true }, (d: BridgedChannelMessage) => desktopGot.push(d));
+  const offCloud = subscribeChannelDeliveries(USER, 'tester', 'cloud', { ack: true }, (d: BridgedChannelMessage) => cloudGot.push(d));
   check('presence shows both', getPresence(USER).desktop && getPresence(USER).cloud);
 
   let r = enqueueChannelMessage(USER, 'tester', msg('m1'), {});
@@ -84,7 +84,7 @@ const main = async () => {
 
   // 6) Legacy (no-ack) subscriber: no deliveryId, drain redelivers
   const legacyGot: BridgedChannelMessage[] = [];
-  subscribeChannelDeliveries(USER, 'desktop', { ack: false }, (d) => legacyGot.push(d));
+  subscribeChannelDeliveries(USER, 'tester', 'desktop', { ack: false }, (d: BridgedChannelMessage) => legacyGot.push(d));
   const r6 = enqueueChannelMessage(USER, 'tester', msg('m5'), {});
   check('legacy delivery has no deliveryId', r6.delivered && legacyGot.length === 1 && !legacyGot[0].deliveryId);
   const drained = drainChannelMessages(USER, 'desktop');

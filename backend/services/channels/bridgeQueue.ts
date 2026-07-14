@@ -74,6 +74,9 @@ interface SubscriberEntry {
   listener: Listener;
   features: SubscriberFeatures;
   connectedAt: number;
+  // Crux slug from the subscriber's JWT claims — kept for the stale-identity
+  // fallback (see findSubscriberBySlug) and registry diagnostics.
+  username: string;
 }
 
 interface PendingAck {
@@ -317,6 +320,7 @@ export const drainChannelMessages = (cruxUserId: string, kind: DeviceKind): Brid
  */
 export const subscribeChannelDeliveries = (
   cruxUserId: string,
+  username: string,
   kind: DeviceKind,
   features: SubscriberFeatures,
   listener: Listener,
@@ -326,7 +330,7 @@ export const subscribeChannelDeliveries = (
     kinds = new Map();
     listeners.set(cruxUserId, kinds);
   }
-  const entry: SubscriberEntry = { listener, features, connectedAt: Date.now() };
+  const entry: SubscriberEntry = { listener, features, connectedAt: Date.now(), username };
   kinds.set(kind, entry);
   return () => {
     const current = listeners.get(cruxUserId);
@@ -338,6 +342,27 @@ export const subscribeChannelDeliveries = (
       if (current.size === 0) listeners.delete(cruxUserId);
     }
   };
+};
+
+/**
+ * Find the cruxUserId of a live subscriber whose JWT slug matches `username`.
+ * Used as the stale-identity fallback: a ChannelLink row can point at a dead
+ * userId (account deleted/recreated, link made under an older generation)
+ * while the same human's device is connected under the current userId. Slug
+ * is @unique per account, so a slug match is the same user. Newest connection
+ * wins if several userIds somehow carry the same slug (e.g. tokens minted
+ * across environments sharing a JWT secret).
+ */
+export const findSubscriberBySlug = (username: string): string | null => {
+  let best: { cruxUserId: string; connectedAt: number } | null = null;
+  for (const [cruxUserId, kinds] of listeners) {
+    for (const entry of kinds.values()) {
+      if (entry.username === username && (!best || entry.connectedAt > best.connectedAt)) {
+        best = { cruxUserId, connectedAt: entry.connectedAt };
+      }
+    }
+  }
+  return best?.cruxUserId ?? null;
 };
 
 // ── Generic device events (config_sync etc.) ──
@@ -395,11 +420,12 @@ export const sendDeviceEvent = (
  * row); if it's not, the SSE consumer never connected.
  */
 export const getSubscriberRegistry = (): {
-  subscribers: Array<{ cruxUserId: string; kinds: DeviceKind[]; listenerCount: number }>;
+  subscribers: Array<{ cruxUserId: string; username: string; kinds: DeviceKind[]; listenerCount: number }>;
   queues: Array<{ key: string; pending: number }>;
 } => {
   const subscribers = Array.from(listeners.entries()).map(([cruxUserId, kinds]) => ({
     cruxUserId,
+    username: kinds.values().next().value?.username ?? '',
     kinds: Array.from(kinds.keys()),
     listenerCount: kinds.size,
   }));
