@@ -221,11 +221,19 @@ export const mcpOAuthCallbackRoute = async (
   }
 
   // Rebuild the exact redirect_uri the provider saw on the auth request — token
-  // exchange fails ("Bad Request") if these don't match byte-for-byte. Derive it
-  // from the fixed configured public backend URL (same value mcpOAuthStartRoute
-  // used to build the auth URL), NOT the request Host/x-forwarded-host header —
-  // a spoofed host must not be able to steer the token exchange.
-  const callbackUrl = `${getPublicBackendUrl()}/api/mcp/oauth/callback`;
+  // exchange fails with invalid_grant ("Bad Request") if these don't match
+  // byte-for-byte. Derive it from a fixed, configured value (NOT the request
+  // Host/x-forwarded-host header — a spoofed host must not be able to steer the
+  // token exchange):
+  //   • gmail uses the local BYOK loopback flow, whose auth URL was built with
+  //     getLocalBackendUrl()/api/mcp/google/oauth/callback (routes/local.ts +
+  //     googleByok.ts:localCallbackUrl). The port comes from CRUX_BACKEND_PORT,
+  //     not a request header, so it's not spoofable.
+  //   • every other custom_oauth connector authorizes against the hosted public
+  //     callback.
+  const callbackUrl = mcpId === 'gmail'
+    ? `${getLocalBackendUrl()}/api/mcp/google/oauth/callback`
+    : `${getPublicBackendUrl()}/api/mcp/oauth/callback`;
 
   try {
     const tokens = await exchangeCodeForToken(mcpId, code, callbackUrl, userId);
