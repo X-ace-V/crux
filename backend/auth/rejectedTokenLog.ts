@@ -5,17 +5,53 @@
 // install) otherwise produces an anonymous 401 storm that is undiagnosable
 // from the access log alone. Unverified claims are diagnostic-only and never
 // feed back into auth decisions.
+//
+// Built to stay quiet at scale: the full detail line is logged ONCE per
+// distinct (userId, device, route) per process lifetime; every further
+// rejection is only counted and flushed as a single aggregate summary line
+// every SUMMARY_INTERVAL_MS. Log volume is O(new devices) + 1 line per
+// interval, never O(rejections). Memory is capped by MAX_SEEN_KEYS.
 
 import jwt from 'jsonwebtoken';
 import { createLogger } from '../utils/logger.js';
 
 const log = createLogger('AUTH-REJECT');
 
-// Throttled per (userId, device, route) so a 30s retry loop logs once a
-// minute instead of once per attempt. Bounded by the count of distinct
-// misbehaving devices, so the map can't grow meaningfully.
-const THROTTLE_MS = 60_000;
-const lastLogAt = new Map<string, number>();
+const SUMMARY_INTERVAL_MS = 10 * 60_000;
+// Beyond this many distinct devices, stop logging per-device detail (the
+// summary still counts everything). Bounds memory to a few hundred KB even
+// if millions of stale devices knock.
+const MAX_SEEN_KEYS = 5_000;
+
+const seenKeys = new Set<string>();
+let detailCapNoted = false;
+
+// Rolling window counters, flushed by the summary line.
+let windowStart = 0;
+let windowTotal = 0;
+let windowExpired = 0;
+let windowBadSig = 0;
+let windowUndecodable = 0;
+const windowKeys = new Set<string>();
+
+const flushSummaryIfDue = (): void => {
+  const now = Date.now();
+  if (windowStart === 0) { windowStart = now; return; }
+  if (now - windowStart < SUMMARY_INTERVAL_MS) return;
+  if (windowTotal > 0) {
+    log.warn(
+      `${windowTotal} rejected token(s) from ${windowKeys.size} device(s) in the last ` +
+      `${Math.round((now - windowStart) / 60_000)}m ` +
+      `(expired=${windowExpired} bad-signature=${windowBadSig} undecodable=${windowUndecodable})`,
+    );
+  }
+  windowStart = now;
+  windowTotal = 0;
+  windowExpired = 0;
+  windowBadSig = 0;
+  windowUndecodable = 0;
+  windowKeys.clear();
+};
 
 export const logRejectedToken = (route: string, token: string | null): void => {
   try {
@@ -23,20 +59,36 @@ export const logRejectedToken = (route: string, token: string | null): void => {
     const decoded = jwt.decode(token) as {
       userId?: string; slug?: string; device?: string; exp?: number;
     } | null;
+    const expired = !!decoded?.exp && decoded.exp * 1000 < Date.now();
     const key = `${decoded?.userId ?? 'undecodable'}:${decoded?.device ?? '?'}:${route}`;
-    const last = lastLogAt.get(key) ?? 0;
-    if (Date.now() - last < THROTTLE_MS) return;
-    lastLogAt.set(key, Date.now());
+
+    windowTotal += 1;
+    if (!decoded) windowUndecodable += 1;
+    else if (expired) windowExpired += 1;
+    else windowBadSig += 1;
+    if (windowKeys.size < MAX_SEEN_KEYS) windowKeys.add(key);
+    flushSummaryIfDue();
+
+    // Full detail only the first time this device+route shows up.
+    if (seenKeys.has(key)) return;
+    if (seenKeys.size >= MAX_SEEN_KEYS) {
+      if (!detailCapNoted) {
+        detailCapNoted = true;
+        log.warn(`over ${MAX_SEEN_KEYS} distinct rejected devices - suppressing per-device detail, summaries continue`);
+      }
+      return;
+    }
+    seenKeys.add(key);
 
     if (!decoded) {
       log.warn(`${route}: rejected undecodable bearer token`);
       return;
     }
     const expIso = decoded.exp ? new Date(decoded.exp * 1000).toISOString() : 'none';
-    const why = decoded.exp && decoded.exp * 1000 < Date.now() ? 'expired' : 'bad signature/scheme';
     log.warn(
       `${route}: rejected token userId=${decoded.userId ?? 'n/a'} slug=${decoded.slug ?? 'n/a'} ` +
-      `device=${decoded.device ?? 'desktop'} exp=${expIso} (${why})`,
+      `device=${decoded.device ?? 'desktop'} exp=${expIso} (${expired ? 'expired' : 'bad signature/scheme'}) ` +
+      `- further rejections from this device are counted in the periodic summary`,
     );
   } catch { /* diagnostics must never break auth */ }
 };
