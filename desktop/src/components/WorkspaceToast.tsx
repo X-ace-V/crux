@@ -1,6 +1,7 @@
 import { memo } from 'react';
 import { useTheme } from '../context/ThemeContext';
 import FadeClip from './common/FadeClip';
+import { useToastSlot } from './toastSlot';
 
 export type WorkspaceToastKind = 'connecting' | 'connected' | 'disconnecting' | 'disconnected';
 
@@ -14,6 +15,9 @@ const WorkspaceToast = ({ kind, message, onClose }: WorkspaceToastProps) => {
   const { theme, surface } = useTheme();
   const isDark = theme === 'dark';
   const isGlass = surface === 'glass';
+
+  // Only render if we hold the shared top-center slot (newest toast wins).
+  const isTop = useToastSlot(true);
 
   const isInProgress = kind === 'connecting' || kind === 'disconnecting';
   const isSuccess = kind === 'connected';
@@ -34,6 +38,8 @@ const WorkspaceToast = ({ kind, message, onClose }: WorkspaceToastProps) => {
   // a frame (visible flicker on toast appear). The translucent bg still reads
   // as glass. Solid mode keeps its normal in-app blur (no OS material there).
   const blur = isGlass ? undefined : 'blur(12px)';
+
+  if (!isTop) return null;
 
   return (
     <div className="fixed top-0 left-0 right-0 z-9999 pointer-events-none flex flex-col items-center pt-14 px-4 animate-fade-in">

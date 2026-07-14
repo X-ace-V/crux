@@ -1,5 +1,6 @@
 import { memo } from 'react';
 import { useTheme } from '../context/ThemeContext';
+import { useToastSlot } from './toastSlot';
 
 interface ApiKeyToastProps {
   onClose: () => void;
@@ -9,6 +10,10 @@ const ApiKeyToast = ({ onClose }: ApiKeyToastProps) => {
   const { theme, surface } = useTheme();
   const isDark = theme === 'dark';
   const isGlass = surface === 'glass';
+
+  // Only render if we hold the shared top-center slot (newest toast wins).
+  const isTop = useToastSlot(true);
+  if (!isTop) return null;
 
   // Glass: keep the colored tint at low opacity so the wallpaper shows through
   // with blur; foreground color/border preserve the error signal.

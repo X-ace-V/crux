@@ -14,6 +14,7 @@ import { memo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useBilling, type BillingToastKind } from '../context/BillingContext';
 import { useTheme } from '../context/ThemeContext';
+import { useToastSlot } from './toastSlot';
 
 interface ToastStyle {
   backgroundColor: string;
@@ -65,7 +66,9 @@ const BillingToast = () => {
   const isDark = theme === 'dark';
   const isGlass = surface === 'glass';
 
-  if (!toast) return null;
+  // Only render if we hold the shared top-center slot (newest toast wins).
+  const isTop = useToastSlot(!!toast);
+  if (!toast || !isTop) return null;
 
   const isInfo = toast.kind === 'info';
   // Only the info (upgrade-prompt) kind navigates on body click — success
