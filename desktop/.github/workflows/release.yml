@@ -34,6 +34,13 @@ jobs:
   release:
     strategy:
       fail-fast: false
+      # Serialize the platform builds. Run in parallel, each platform's
+      # electron-builder independently creates its OWN draft release for the tag
+      # (a race — neither sees the other's draft yet), leaving two drafts with the
+      # same tag. The promote job then resolves two release IDs and builds an
+      # invalid URL. Serialized, the first build creates the draft and the second
+      # reuses it, so exactly one draft carries both platforms' assets.
+      max-parallel: 1
       matrix:
         os: [windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
@@ -182,8 +189,15 @@ jobs:
         # gh release edit can't find drafts by tag (the by-tag API endpoint omits drafts).
         # List all releases (includes drafts) to get the ID, then PATCH draft=false.
         run: |
+          # head -1 is defensive: with max-parallel:1 there is exactly one draft,
+          # but if two ever slip through, publish one rather than crashing on a
+          # multi-line RELEASE_ID (which produced an invalid PATCH URL before).
           RELEASE_ID=$(gh api "repos/X-ace-V/crux-releases/releases" \
-            --jq ".[] | select(.tag_name == \"${{ github.ref_name }}\") | .id")
+            --jq ".[] | select(.tag_name == \"${{ github.ref_name }}\") | .id" | head -1)
+          if [ -z "$RELEASE_ID" ]; then
+            echo "::error::No draft release found for ${{ github.ref_name }}"
+            exit 1
+          fi
           gh api --method PATCH "repos/X-ace-V/crux-releases/releases/$RELEASE_ID" \
             -F draft=false -f make_latest=true
         env:
