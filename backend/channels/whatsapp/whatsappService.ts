@@ -64,6 +64,14 @@ const FIRST_CONNECT_TIMEOUT_MS = 30_000;
 // carry no diagnostic value (the library already drops the update internally).
 const BAILEYS_NOISE_PATTERNS: RegExp[] = [
   /no name present/i,
+  // App-state sync failures: old mutations on WhatsApp's servers reference
+  // sync keys this session never received (typical after re-pairing or a
+  // wiped auth dir — Render's disk is ephemeral across deploys). Baileys
+  // parks the collection and retries on every reconnect, dumping a stack
+  // trace per collection. Messaging is unaffected — see the one-time
+  // breadcrumb in noteDroppedBaileysLog.
+  /failed to find key .* to decode mutation/i,
+  /blocked on missing key/i,
 ];
 
 const isBaileysNoise = (args: unknown[]): boolean => {
@@ -79,6 +87,27 @@ const isBaileysNoise = (args: unknown[]): boolean => {
     }
   }
   return false;
+};
+
+// One concise breadcrumb the first time app-state sync noise is dropped, so
+// the condition stays discoverable without per-collection stack traces.
+let appStateNoticeShown = false;
+const APP_STATE_NOISE = /blocked on missing key|failed to find key/i;
+const noteDroppedBaileysLog = (args: unknown[]): void => {
+  if (appStateNoticeShown) return;
+  if (!args.some((a) => typeof a === 'string' && APP_STATE_NOISE.test(a))) return;
+  appStateNoticeShown = true;
+  log.warn('App-state sync keys missing - chat metadata sync parked (messaging unaffected). Re-link WhatsApp to resync cleanly.');
+};
+
+const baileysWarn = (...args: any[]): void => {
+  if (isBaileysNoise(args)) { noteDroppedBaileysLog(args); return; }
+  log.warn('Baileys:', ...args);
+};
+
+const baileysError = (...args: any[]): void => {
+  if (isBaileysNoise(args)) { noteDroppedBaileysLog(args); return; }
+  log.error('Baileys:', ...args);
 };
 
 // Baileys is a CJS library; dynamic import for ESM compat
@@ -253,21 +282,15 @@ export class WhatsAppService implements ChannelAdapter {
         level: 'silent',
         info: () => {},
         debug: () => {},
-        warn: (...args: any[]) => {
-          if (isBaileysNoise(args)) return;
-          log.warn('Baileys:', ...args);
-        },
-        error: (...args: any[]) => log.error('Baileys:', ...args),
+        warn: baileysWarn,
+        error: baileysError,
         trace: () => {},
         child: () => ({
           level: 'silent',
           info: () => {},
           debug: () => {},
-          warn: (...args: any[]) => {
-            if (isBaileysNoise(args)) return;
-            log.warn('Baileys:', ...args);
-          },
-          error: (...args: any[]) => log.error('Baileys:', ...args),
+          warn: baileysWarn,
+          error: baileysError,
           trace: () => {},
           child: () => ({}),
         }),
