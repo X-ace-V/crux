@@ -90,6 +90,14 @@ export const useWorkspaceSession = (sse: SSEDeps) => {
   // a newer tab switch has taken over, so it doesn't clobber that session's state.
   const loadTokenRef = useRef(0);
   const skipNextUrlEffectRef = useRef(false);
+  // Synchronous mirror of the URL's session id, updated at the top of the URL
+  // sync effect BEFORE any awaiting load runs. A loadSession() may only commit
+  // its results while its id still equals this. The load token alone is not
+  // enough: the instant store-restore path can switch the displayed session
+  // without this load ever seeing a newer token in the right order, so a slow
+  // load that resolves late would otherwise clobber the chat the user is now
+  // viewing — desyncing the view from the URL and freezing on one chat.
+  const currentUrlSessionRef = useRef<string | undefined>(urlSessionId);
 
   const isFolderConnected = !!sessionId && !!folderPath;
 
@@ -108,6 +116,10 @@ export const useWorkspaceSession = (sse: SSEDeps) => {
     sse.clearThinkingSteps();
     sse.resetState();
     lastLoadedSessionRef.current = null;
+    // Reset the skip latch too: if a prior navigate(replace) set it but the URL
+    // didn't actually change, a stale true here would swallow the NEXT URL sync
+    // (e.g. "close all tabs" → navigate('/')), stranding the app until restart.
+    skipNextUrlEffectRef.current = false;
     // Supersede + release any in-flight load so its late result can't bleed
     // into the fresh state (e.g. starting a new chat while a slow load hangs).
     loadTokenRef.current++;
@@ -151,9 +163,13 @@ export const useWorkspaceSession = (sse: SSEDeps) => {
     try {
       const session = await fetchSession(id);
 
-      // A newer tab switch superseded this load while it was in flight — drop
-      // these results so we don't overwrite the session the user is now on.
-      if (loadTokenRef.current !== token) return;
+      // Drop these results if a newer switch superseded this load (token) OR the
+      // URL has already moved to a different session. The token catches "a newer
+      // load started"; the URL check is the authoritative guard against a late
+      // load clobbering the session the user is now viewing (e.g. they switched
+      // back to a chat served instantly from the store, which shares no token
+      // with this load). Without the URL check the view desyncs and freezes.
+      if (loadTokenRef.current !== token || currentUrlSessionRef.current !== id) return;
 
       if (session) {
         setSessionId(id);
@@ -661,6 +677,10 @@ export const useWorkspaceSession = (sse: SSEDeps) => {
   // Main URL sync — the single source of truth for which session to display.
   // useLayoutEffect prevents a one-frame flash of stale content on navigation.
   useLayoutEffect(() => {
+    // Record the intended session synchronously (before any awaiting load) so an
+    // in-flight loadSession() can tell the URL moved on before it commits.
+    currentUrlSessionRef.current = urlSessionId;
+
     if (isOverlayMode) return;
 
     // Skip if we just created a session (prevents reload after sendMessage creates one)
