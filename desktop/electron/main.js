@@ -90,6 +90,7 @@ import { startBackend, stopBackend, getBackendPort } from './backend-spawner.js'
 import { readJwt, writeJwt, clearJwt } from './jwt-store.js';
 import { getOrCreateEncryptionKey } from './encryption-key.js';
 import { getOrCreateOpencodeServerPassword } from './opencode-password.js';
+import { getOrCreateBetterAuthSecret } from './auth-secret.js';
 import { startAutoUpdater, stopAutoUpdater, quitAndInstallNow, checkForUpdatesNow } from './auto-updater.js';
 import { maybePromptAutoLaunch } from './autolaunch-consent.js';
 import {
@@ -271,10 +272,12 @@ const ensureBackendStarted = async () => {
   const initialJwt = readJwt();
   const encryptionKey = getOrCreateEncryptionKey();
   const opencodeServerPassword = getOrCreateOpencodeServerPassword();
+  const betterAuthSecret = getOrCreateBetterAuthSecret();
   backendPort = await startBackend({
     initialJwt,
     encryptionKey,
     opencodeServerPassword,
+    betterAuthSecret,
     onCrashFatal: (err) => {
       const detail = err?.message || String(err);
       dialog.showErrorBox(
@@ -2055,11 +2058,17 @@ const bootApp = async () => {
   // Generated on first launch, same safeStorage pattern as the encryption key.
   const opencodeServerPassword = getOrCreateOpencodeServerPassword();
 
+  // Per-install better-auth secret — signs the MCP custom-OAuth state JWT so
+  // OAuth connectors like Google Workspace work in the packaged app. Same
+  // safeStorage pattern as the encryption key.
+  const betterAuthSecret = getOrCreateBetterAuthSecret();
+
   try {
     backendPort = await startBackend({
       initialJwt,
       encryptionKey,
       opencodeServerPassword,
+      betterAuthSecret,
       onCrashFatal: (err) => {
         // Errors are forwarded to the analytics dashboard via errorTracker.
         const detail = err?.message || String(err);

@@ -207,6 +207,11 @@ const launchChild = (port, target) => {
     // process.env, so they agree without coordination. Default username is
     // 'opencode' — backend's services/session/opencode.ts already handles that.
     ...(startupOpencodeServerPassword ? { OPENCODE_SERVER_PASSWORD: startupOpencodeServerPassword } : {}),
+    // Per-install better-auth secret from main-process safeStorage. The bundled
+    // backend signs the MCP custom-OAuth state JWT with it (services/mcp/
+    // mcpAuth.ts). Local runtime treats it as optional at boot, so without this
+    // the Google Workspace OAuth connector fails demanding a 32+ char secret.
+    ...(startupBetterAuthSecret ? { BETTER_AUTH_SECRET: startupBetterAuthSecret } : {}),
     // Enable opencode's EXA-powered web search tools. Opencode reads this
     // when it boots — the local backend forwards process.env when spawning
     // the opencode child, so setting it here is enough.
@@ -278,6 +283,7 @@ const attachSupervisor = (proc, port, target, onCrashFatal) => {
 let startupInitialJwt = null;
 let startupEncryptionKey = null;
 let startupOpencodeServerPassword = null;
+let startupBetterAuthSecret = null;
 
 /**
  * Spawn the backend, wait until /api/health is 200, and start supervising.
@@ -295,11 +301,12 @@ let startupOpencodeServerPassword = null;
  *                               child inherit the same value via process.env.
  *   - onCrashFatal            : called when restart budget is exhausted.
  */
-export const startBackend = async ({ onCrashFatal, initialJwt, encryptionKey, opencodeServerPassword } = {}) => {
+export const startBackend = async ({ onCrashFatal, initialJwt, encryptionKey, opencodeServerPassword, betterAuthSecret } = {}) => {
   chosenPort = await findFreePort();
   startupInitialJwt = initialJwt || null;
   startupEncryptionKey = encryptionKey || null;
   startupOpencodeServerPassword = opencodeServerPassword || null;
+  startupBetterAuthSecret = betterAuthSecret || null;
   log(`chosen port: ${chosenPort}${initialJwt ? ' (with initial JWT)' : ' (no initial JWT)'}${encryptionKey ? ' (with per-install ENCRYPTION_KEY)' : ' (no ENCRYPTION_KEY override)'}${opencodeServerPassword ? ' (with opencode pw)' : ''}`);
 
   const target = buildSpawnTarget();
