@@ -100,9 +100,35 @@ const claimDelivery = async (token: string, deliveryId: string): Promise<boolean
   }
 };
 
+// Rebuild the file attachment Buffer that JSON flattened on the wire. New
+// hosted sends bufferBase64 (see bridge.ts toWireDelivery); a mid-deploy old
+// hosted still sends the stringified Buffer ({type:'Buffer',data:[...]}) —
+// accept both so version skew never drops media.
+const reviveFileAttachment = (msg: ChannelMessage): void => {
+  const att = msg.fileAttachment as {
+    buffer?: Buffer | { type?: string; data?: number[] };
+    bufferBase64?: string;
+    mimetype: string;
+    filename: string;
+  } | undefined;
+  if (!att) return;
+  if (typeof att.bufferBase64 === 'string') {
+    msg.fileAttachment = {
+      buffer: Buffer.from(att.bufferBase64, 'base64'),
+      mimetype: att.mimetype,
+      filename: att.filename,
+    };
+    return;
+  }
+  if (att.buffer && !Buffer.isBuffer(att.buffer) && Array.isArray(att.buffer.data)) {
+    att.buffer = Buffer.from(att.buffer.data);
+  }
+};
+
 const handleChannelMessage = (token: string, delivery: BridgeEvent): void => {
   const tag = `[${delivery.msg.channelType}:${delivery.msg.rawMessageId}]`;
   log.info(`SSE channel_message ${tag} from ${delivery.username} (cruxUser=${delivery.cruxUserId})`);
+  reviveFileAttachment(delivery.msg);
 
   const process = () => {
     enqueueBridgedMessage(delivery.msg, delivery.cruxUserId, delivery.username);

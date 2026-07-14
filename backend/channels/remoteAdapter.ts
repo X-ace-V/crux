@@ -193,7 +193,11 @@ export class RemoteChannelAdapter implements ChannelAdapter {
       const elapsed = Date.now() - startedAt;
       if (!res.ok) {
         const text = await res.text().catch(() => '');
-        log.warn(`relay ${body.kind} → ${target} failed (${res.status} in ${elapsed}ms): ${text.slice(0, 200)}`);
+        if (res.status === 413) {
+          log.error(`relay ${body.kind} → ${target} rejected: payload exceeds hosted's bridge body limit (413) - the file is too large to relay`);
+        } else {
+          log.warn(`relay ${body.kind} → ${target} failed (${res.status} in ${elapsed}ms): ${text.slice(0, 200)}`);
+        }
         return null;
       }
       const json = (await res.json().catch(() => null)) as T | null;

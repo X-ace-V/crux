@@ -65,6 +65,27 @@ const writeSse = (reply: FastifyReply, event: string, data: unknown): void => {
   reply.raw.write(`data: ${JSON.stringify(data)}\n\n`);
 };
 
+// File attachments cross the SSE wire as base64. Without this,
+// JSON.stringify flattens the Buffer into {type:'Buffer',data:[...]} (~4x
+// the bytes) and JSON.parse on the device never revives it — every bridged
+// image/voice/document then dies in the device pipeline. Wire shape kept in
+// sync with bridgeConsumer's reviveFileAttachment.
+const toWireDelivery = (delivery: BridgedChannelMessage): unknown => {
+  const att = delivery.msg.fileAttachment;
+  if (!att?.buffer) return delivery;
+  return {
+    ...delivery,
+    msg: {
+      ...delivery.msg,
+      fileAttachment: {
+        bufferBase64: att.buffer.toString('base64'),
+        mimetype: att.mimetype,
+        filename: att.filename,
+      },
+    },
+  };
+};
+
 const readBearer = (req: FastifyRequest): string | null => {
   const header = req.headers.authorization;
   if (!header || typeof header !== 'string') return null;
@@ -154,13 +175,13 @@ const subscribeRoute = (req: FastifyRequest, reply: FastifyReply): void => {
 
   // Flush any legacy-path deliveries that piled up during a brief disconnect.
   for (const delivery of drainChannelMessages(userId, kind)) {
-    writeSse(reply, 'channel_message', delivery);
+    writeSse(reply, 'channel_message', toWireDelivery(delivery));
   }
   writeSse(reply, 'ready', { ts: Date.now(), device: kind });
 
   const unsubscribe = subscribeChannelDeliveries(userId, claims.slug, kind, features, (delivery: BridgedChannelMessage) => {
     try {
-      writeSse(reply, 'channel_message', delivery);
+      writeSse(reply, 'channel_message', toWireDelivery(delivery));
     } catch (err) {
       log.warn(`channel_message write failed for ${claims.slug}/${kind}: ${(err as Error)?.message}`);
     }
@@ -398,9 +419,14 @@ const debugRoute = (req: FastifyRequest, reply: FastifyReply): void => {
   });
 };
 
+// File replies carry base64 payloads (kind: 'file'). The pipeline allows up
+// to 30 MB media (channelRouter MAX_VIDEO_SIZE) → ~40 MB base64 + JSON
+// overhead. Fastify's default 1 MiB limit was 413-ing every real file.
+const REPLY_BODY_LIMIT = 48 * 1024 * 1024;
+
 export const registerChannelBridgeRoutes = (fastify: FastifyInstance): void => {
   fastify.get('/api/channels/bridge/subscribe', { config: { rateLimit: false } }, subscribeRoute);
-  fastify.post('/api/channels/bridge/reply', { config: { rateLimit: rl('write') } }, replyRoute);
+  fastify.post('/api/channels/bridge/reply', { config: { rateLimit: rl('write') }, bodyLimit: REPLY_BODY_LIMIT }, replyRoute);
   // Acks ride the message hot path — one per delivered DM — so they get the
   // no-limit treatment subscribe has, not the write budget.
   fastify.post('/api/channels/bridge/ack', { config: { rateLimit: false } }, ackRoute);
