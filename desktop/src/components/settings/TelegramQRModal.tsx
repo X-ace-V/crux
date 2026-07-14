@@ -20,9 +20,16 @@ type ModalStatus = "loading" | "ready" | "linked" | "error";
 
 const TelegramQRModal = ({ isOpen, onClose, onConnected }: TelegramQRModalProps) => {
   const [botLink, setBotLink] = useState<string | null>(null);
+  const [botUsername, setBotUsername] = useState<string | null>(null);
   const [displayName, setDisplayName] = useState<string | null>(null);
   const [status, setStatus] = useState<ModalStatus>("loading");
   const [error, setError] = useState<string | null>(null);
+
+  // tg:// resolves inside the Telegram app itself — no request to t.me, which
+  // several ISPs DNS-block (t.me dies while api.telegram.org works). The QR
+  // and primary button use it; the https://t.me link stays as a fallback for
+  // machines without the Telegram app installed.
+  const tgDeepLink = botUsername ? `tg://resolve?domain=${botUsername}` : null;
 
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const mountedRef = useRef(true);
@@ -47,6 +54,7 @@ const TelegramQRModal = ({ isOpen, onClose, onConnected }: TelegramQRModalProps)
     setStatus("loading");
     setError(null);
     setBotLink(null);
+    setBotUsername(null);
     setDisplayName(null);
     stopPolling();
 
@@ -94,6 +102,7 @@ const TelegramQRModal = ({ isOpen, onClose, onConnected }: TelegramQRModalProps)
       }
 
       setBotLink(data.botLink);
+      setBotUsername(data.botUsername || null);
       setStatus("ready");
     } catch {
       setStatus("error");
@@ -187,7 +196,7 @@ const TelegramQRModal = ({ isOpen, onClose, onConnected }: TelegramQRModalProps)
             <>
               <div className="p-4 rounded-xl bg-white">
                 <QRCodeSVG
-                  value={botLink}
+                  value={tgDeepLink ?? botLink}
                   size={200}
                   level="M"
                   bgColor="#ffffff"
@@ -200,12 +209,24 @@ const TelegramQRModal = ({ isOpen, onClose, onConnected }: TelegramQRModalProps)
                 </p>
                 <button
                   type="button"
-                  onClick={() => openExternalUrl(botLink)}
+                  onClick={() => openExternalUrl(tgDeepLink ?? botLink)}
                   className="block w-full text-sm font-medium font-family-satoshi text-center hover:underline cursor-pointer bg-transparent border-0"
                   style={{ color: TELEGRAM_BLUE }}
                 >
                   Open in Telegram
                 </button>
+                <button
+                  type="button"
+                  onClick={() => openExternalUrl(botLink)}
+                  className="block w-full text-xs font-family-satoshi text-center hover:underline cursor-pointer bg-transparent border-0 text-light-text-secondary dark:text-dark-text-secondary"
+                >
+                  Open t.me in browser instead
+                </button>
+                {botUsername && (
+                  <p className="text-xs text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi text-center">
+                    Or search <span className="font-medium">@{botUsername}</span> in Telegram and press Start
+                  </p>
+                )}
               </div>
             </>
           )}

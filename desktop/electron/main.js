@@ -1550,7 +1550,10 @@ ipcMain.handle('open-oauth-window', async (_, url) => {
 
 // --- Open external URLs in default browser ---
 ipcMain.on('open-external-url', (_, url) => {
-  if (url && (url.startsWith('https://') || url.startsWith('http://'))) {
+  // tg:// opens the Telegram app directly for the connect flow — several ISPs
+  // DNS-block t.me, so the https link can't be the only path. Everything else
+  // stays http(s); arbitrary schemes through shell.openExternal are unsafe.
+  if (url && (url.startsWith('https://') || url.startsWith('http://') || url.startsWith('tg://'))) {
     shell.openExternal(url);
   }
 });
