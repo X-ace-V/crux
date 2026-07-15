@@ -36,6 +36,8 @@ const log = createLogger('BILLING-WEBHOOK');
 // Dodo event type catalogue we care about. Anything else is ack'd with 200
 // so Dodo stops retrying, but no state changes.
 const EVENT_PAYMENT_SUCCEEDED = 'payment.succeeded';
+const EVENT_PAYMENT_FAILED = 'payment.failed';
+const EVENT_PAYMENT_CANCELLED = 'payment.cancelled';
 const EVENT_REFUND_SUCCEEDED = 'refund.succeeded';
 const EVENT_DISPUTE_OPENED = 'dispute.opened';
 // Chargeback resolved in the merchant's favor — the charge stands, so access
@@ -190,6 +192,27 @@ export const billingWebhookRoute = async (
         }
         // email is returned so the confirmation send can run AFTER commit.
         return { applied: 'paid', userId, email: user.email };
+      }
+
+      // Failed/cancelled payment: record it on the landing prepaid row so the
+      // site's /status poll can stop immediately and tell the buyer instead of
+      // spinning until timeout. Guarded to 'checkout_created' so a stale or
+      // out-of-order failure event can never downgrade a purchase the
+      // succeeded webhook already marked paid/claimed. (In-app checkouts need
+      // nothing here: their Payment row + User.paidAt only ever appear on
+      // success, so a failure is already a no-op for them.)
+      if (event.type === EVENT_PAYMENT_FAILED || event.type === EVENT_PAYMENT_CANCELLED) {
+        if (!paymentId) {
+          return { skipped: true, reason: 'missing_payment_id' };
+        }
+        const newStatus = event.type === EVENT_PAYMENT_FAILED ? 'failed' : 'cancelled';
+        const updated = await tx.prepaidPurchase.updateMany({
+          where: { dodoPaymentId: paymentId, status: 'checkout_created' },
+          data: { status: newStatus, rawEvent: event as any },
+        });
+        return updated.count > 0
+          ? { applied: newStatus }
+          : { skipped: true, reason: 'no_pending_prepaid_row' };
       }
 
       // Refund/dispute: policy is "paid forever for v1", so the user's money
