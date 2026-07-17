@@ -241,18 +241,25 @@ export const registerLandingPurchaseRoutes = (fastify: FastifyInstance): void =>
           where: { email },
           create: {
             email,
-            dodoPaymentId: session.paymentId,
+            checkoutSessionId: session.sessionId,
             status: 'checkout_created',
           },
           update: {
-            dodoPaymentId: session.paymentId,
+            checkoutSessionId: session.sessionId,
+            // A retry after a failed attempt must not keep pointing at the
+            // dead payment — the success webhook fills in the new payment id.
+            dodoPaymentId: null,
             status: 'checkout_created',
           },
         });
 
-        const statusToken = await issueStatusToken(session.paymentId);
-        log.info(`Created landing checkout for ${email} (paymentId=${session.paymentId})`);
-        reply.send({ checkoutUrl: session.checkoutUrl, paymentId: session.paymentId, statusToken });
+        // The response field keeps its `paymentId` name for the frontend
+        // contract, but with checkout sessions it carries the session id —
+        // the only id that exists before the buyer pays. The status token is
+        // bound to it, and /status resolves it against either column.
+        const statusToken = await issueStatusToken(session.sessionId);
+        log.info(`Created landing checkout for ${email} (sessionId=${session.sessionId})`);
+        reply.send({ checkoutUrl: session.checkoutUrl, paymentId: session.sessionId, statusToken });
       } catch (err) {
         log.error('Landing checkout creation failed:', (err as Error)?.message || err);
         reply.status(502).send({ error: 'Could not create checkout session' });
@@ -282,13 +289,20 @@ export const registerLandingPurchaseRoutes = (fastify: FastifyInstance): void =>
         return reply.status(404).send({ message: 'Not found' });
       }
 
+      // The polled id is the checkout-session id for session-era purchases
+      // (and the payment id for legacy in-flight ones), so the prepaid row is
+      // matched on either column. The row keeps its session id after the
+      // webhook records the real payment id, so the same poll works across
+      // the whole lifecycle.
       const [payment, prepaid] = await Promise.all([
         prisma.payment.findUnique({
           where: { dodoOrderId: paymentId },
           select: { status: true },
         }),
-        prisma.prepaidPurchase.findUnique({
-          where: { dodoPaymentId: paymentId },
+        prisma.prepaidPurchase.findFirst({
+          where: {
+            OR: [{ dodoPaymentId: paymentId }, { checkoutSessionId: paymentId }],
+          },
           select: { status: true },
         }),
       ]);

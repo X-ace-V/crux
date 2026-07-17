@@ -116,7 +116,7 @@ export const billingCheckoutRoute = async (
       metadata: { cruxUserId: userRow.id },
       returnUrl: `${getPublicBackendOrigin(req)}/billing/return`,
     });
-    log.info(`Created Dodo checkout for ${userRow.email} (paymentId=${session.paymentId})`);
+    log.info(`Created Dodo checkout for ${userRow.email} (sessionId=${session.sessionId})`);
     reply.send({ checkoutUrl: session.checkoutUrl });
   } catch (err) {
     log.error('Checkout creation failed:', (err as Error)?.message || err);

@@ -101,6 +101,10 @@ model PrepaidPurchase {
   id             String    @id @default(cuid())
   email          String    @unique
   dodoPaymentId  String?   @unique @map("dodo_payment_id")
+  // Dodo checkout-session id. Unlike the payment id — which only exists once
+  // the buyer pays — this is known at checkout creation, so the landing status
+  // poll stays keyed on it for the whole life of the purchase.
+  checkoutSessionId String? @unique @map("checkout_session_id")
   amount         Int       @default(0)
   currency       String    @default("USD")
   status         String    @default("pending") // 'checkout_created' | 'paid' | 'claimed' | 'refunded' | 'disputed'
