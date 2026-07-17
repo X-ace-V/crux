@@ -49,6 +49,9 @@ interface DodoEventEnvelope {
   data: {
     payload_type?: string;
     payment_id?: string;
+    // Present on payments created via a checkout session — links the payment
+    // back to the session id the landing flow is keyed on.
+    checkout_session_id?: string;
     status?: string;
     total_amount?: number;
     currency?: string;
@@ -206,8 +209,27 @@ export const billingWebhookRoute = async (
           return { skipped: true, reason: 'missing_payment_id' };
         }
         const newStatus = event.type === EVENT_PAYMENT_FAILED ? 'failed' : 'cancelled';
+        // Checkout-session purchases mint their payment id at pay time, so the
+        // pending landing row doesn't hold it yet — match on the payment's
+        // checkout_session_id (verified present on session payments), with the
+        // OTP-verified landing email as fallback (landing events only: in-app
+        // failures carry cruxUserId and must never flip a same-email landing
+        // row). The dodoPaymentId match keeps legacy in-flight checkouts
+        // working. In-app sessions never create prepaid rows, so their session
+        // ids can't match anything here.
         const updated = await tx.prepaidPurchase.updateMany({
-          where: { dodoPaymentId: paymentId, status: 'checkout_created' },
+          where: {
+            status: 'checkout_created',
+            OR: [
+              { dodoPaymentId: paymentId },
+              ...(data.checkout_session_id
+                ? [{ checkoutSessionId: data.checkout_session_id }]
+                : []),
+              ...(!userId && landingEmail
+                ? [{ email: normalizePurchaseEmail(landingEmail) }]
+                : []),
+            ],
+          },
           data: { status: newStatus, rawEvent: event as any },
         });
         return updated.count > 0

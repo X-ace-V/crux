@@ -1,8 +1,8 @@
 // payments/dodoClient.ts
 // Thin REST client for DodoPayments. We avoid installing the `dodopayments`
-// SDK to keep the hosted bundle small — the API surface we need is three
-// endpoints (create checkout, get order, list orders) and one webhook-signature
-// verifier, all trivial with fetch + crypto.
+// SDK to keep the hosted bundle small — the API surface we need is one
+// endpoint (create checkout session) and one webhook-signature verifier,
+// both trivial with fetch + crypto.
 //
 // Dodo has two environments:
 //   - test  → https://test.dodopayments.com/   (test-mode API key)
@@ -69,31 +69,28 @@ export interface DodoCheckoutInput {
 
 export interface DodoCheckoutSession {
   checkoutUrl: string;
-  paymentId: string;
+  // Checkout-session id (the payment id does not exist until the buyer pays;
+  // it arrives later on the webhook payload and the return-URL query params).
+  sessionId: string;
 }
 
 export const createDodoCheckoutSession = async (input: DodoCheckoutInput): Promise<DodoCheckoutSession> => {
   const base = getDodoBaseUrl();
-  // Dodo requires a `billing` object for tax/MoR compliance. For hosted
-  // checkout (payment_link: true) the user fills in the real address on
-  // Dodo's page — our placeholders are just to satisfy the schema, and
-  // country=US is a safe default that gets overridden at checkout.
+  // Checkout Sessions (POST /checkouts) — successor to the legacy dynamic
+  // payment link (POST /payments). billing_address is deliberately omitted:
+  // Dodo's hosted page collects the real address, and the buyer's chosen
+  // country decides which payment methods are offered (UPI only surfaces for
+  // India). The legacy flow required a full billing object up front, and its
+  // hardcoded placeholder country pinned every buyer to US methods — cards
+  // only, no UPI.
   const body = {
     product_cart: [{ product_id: input.productId, quantity: 1 }],
     customer: { email: input.customerEmail, name: input.customerName ?? input.customerEmail },
-    billing: {
-      city: '',
-      country: 'US',
-      state: '',
-      street: '',
-      zipcode: '',
-    },
-    payment_link: true,
     return_url: input.returnUrl,
     metadata: input.metadata,
   };
 
-  const res = await fetch(`${base}/payments`, {
+  const res = await fetch(`${base}/checkouts`, {
     method: 'POST',
     headers: {
       'Authorization': `Bearer ${getApiKey()}`,
@@ -109,11 +106,11 @@ export const createDodoCheckoutSession = async (input: DodoCheckoutInput): Promi
     throw new Error(`Dodo API returned ${res.status}`);
   }
 
-  const json = await res.json() as { payment_link?: string; payment_id?: string };
-  if (!json.payment_link || !json.payment_id) {
-    throw new Error('Dodo response missing payment_link or payment_id');
+  const json = await res.json() as { checkout_url?: string | null; session_id?: string };
+  if (!json.checkout_url || !json.session_id) {
+    throw new Error('Dodo response missing checkout_url or session_id');
   }
-  return { checkoutUrl: json.payment_link, paymentId: json.payment_id };
+  return { checkoutUrl: json.checkout_url, sessionId: json.session_id };
 };
 
 // Dodo uses Svix for webhook delivery. Svix signatures are:
