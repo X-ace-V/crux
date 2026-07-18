@@ -169,7 +169,13 @@ export const useWorkspaceSession = (sse: SSEDeps) => {
       // load clobbering the session the user is now viewing (e.g. they switched
       // back to a chat served instantly from the store, which shares no token
       // with this load). Without the URL check the view desyncs and freezes.
-      if (loadTokenRef.current !== token || currentUrlSessionRef.current !== id) return;
+      //
+      // The overlay window has no router URL (no RouteSync feeds urlSessionId),
+      // so currentUrlSessionRef is permanently undefined there and would drop
+      // EVERY load — breaking app→overlay adoption and in-overlay resume. In
+      // overlay mode the token alone is the correct guard.
+      if (loadTokenRef.current !== token) return;
+      if (!isOverlayMode && currentUrlSessionRef.current !== id) return;
 
       if (session) {
         setSessionId(id);
