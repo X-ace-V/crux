@@ -18,9 +18,9 @@
     "bytecode:electron": "node scripts/bytecode-electron.cjs",
     "rebuild:native": "node scripts/rebuild-native.cjs",
     "rebuild:dev": "cd ../../opencode-cowork/backend/node_modules/better-sqlite3 && npm run install",
-    "release:patch": "npm version patch && git push --follow-tags",
-    "release:minor": "npm version minor && git push --follow-tags",
-    "release:major": "npm version major && git push --follow-tags"
+    "release:patch": "npm version patch -m \"%s${MSG:+ - $MSG}\" && git push --follow-tags",
+    "release:minor": "npm version minor -m \"%s${MSG:+ - $MSG}\" && git push --follow-tags",
+    "release:major": "npm version major -m \"%s${MSG:+ - $MSG}\" && git push --follow-tags"
   },
   "build": {
     "appId": "com.crux.desktop",
