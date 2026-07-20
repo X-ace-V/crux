@@ -24,10 +24,10 @@ import RouteSync from './components/RouteSync';
 import TabSessionBridge from './components/TabSessionBridge';
 import { useEnvironment } from './context/EnvironmentContext';
 import { useWorkspace } from './context/WorkspaceContext';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { resolveSessionState, hasStoredToken, ensureLocalToken } from './api/authApi';
 import { useOverlayShortcut } from './hooks/useOverlayShortcut';
-import { useTabs } from './context/TabContext';
+import { useTabs, type Tab } from './context/TabContext';
 import { consumePendingOverlaySettings } from './lib/pendingOverlaySettings';
 import { fetchVersionPolicy, isVersionBelow } from './lib/versionPolicy';
 import IntroVideo from './components/IntroVideo';
@@ -138,9 +138,8 @@ let versionPolicyChecked = false;
 function AppShell() {
   const { setOverlayMode, isOverlayMode } = useEnvironment();
   const { sessionId, isAgentWorking, showWorkspaceToast } = useWorkspace();
-  const { openSettingsTab } = useTabs();
+  const { openSettingsTab, tabs, addTab, switchTab } = useTabs();
   const { isPaid, promptUpgrade } = useBilling();
-  const navigate = useNavigate();
   const location = useLocation();
 
   // Bridge for the Telegram-link deeplink: TelegramAuthPage runs the API
@@ -226,16 +225,43 @@ function AppShell() {
     window.electronAPI?.notifyCurrentSession?.(sessionId ?? null);
   }, [sessionId]);
 
-  // When the overlay closes, force-reload the session from DB (overlay may have added messages)
+  // When the overlay closes, land on the RIGHT tab instead of clobbering the
+  // current one. Fresh refs keep the IPC listener registered once while reading
+  // the latest tabs. A session started in the overlay ("New chat") must NOT
+  // replace the active tab's session — it should open its own tab.
+  const tabsRef = useRef(tabs);
+  tabsRef.current = tabs;
+  const addTabRef = useRef(addTab);
+  addTabRef.current = addTab;
+  const switchTabRef = useRef(switchTab);
+  switchTabRef.current = switchTab;
+  const lastOverlayReturnRef = useRef<{ id: string; at: number } | null>(null);
   useEffect(() => {
     const cleanup = window.electronAPI?.onOverlaySessionUpdate?.((returnedSessionId) => {
-      if (returnedSessionId) {
-        window.dispatchEvent(new CustomEvent('overlay-session-return', { detail: { sessionId: returnedSessionId } }));
-        navigate(`/c/${returnedSessionId}`, { replace: true });
+      if (!returnedSessionId) return;
+      // Dedupe rapid duplicate fires for a single overlay-close (main.js can send
+      // from more than one path) so one new session can't spawn two tabs.
+      const now = Date.now();
+      const last = lastOverlayReturnRef.current;
+      if (last && last.id === returnedSessionId && now - last.at < 1500) return;
+      lastOverlayReturnRef.current = { id: returnedSessionId, at: now };
+
+      // Reload from DB — the overlay may have added messages to this session.
+      window.dispatchEvent(new CustomEvent('overlay-session-return', { detail: { sessionId: returnedSessionId } }));
+
+      // Already open in a tab → select it (no-op if it's already the active tab,
+      // i.e. the same session was simply continued in the overlay). Otherwise the
+      // session was freshly created in the overlay → open a NEW tab, leaving the
+      // current tab's session untouched. switchTab/addTab handle the navigation.
+      const existing = tabsRef.current.find((t: Tab) => t.type !== 'settings' && t.sessionId === returnedSessionId);
+      if (existing) {
+        switchTabRef.current(existing.id);
+      } else {
+        addTabRef.current(returnedSessionId);
       }
     });
     return () => cleanup?.();
-  }, [navigate]);
+  }, []);
 
   // Main process refuses overlay launches for unpaid users (global shortcut /
   // tray paths). Surface the upgrade toast when that happens.
