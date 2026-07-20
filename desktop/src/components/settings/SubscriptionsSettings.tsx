@@ -124,7 +124,7 @@ const SubscriptionsSettings = () => {
       // Blocks while the engine awaits the browser redirect (ChatGPT) or polls
       // the device-code approval (Copilot / Grok). Cancel aborts it.
       const { connected } = await completeSubscriptionApi(id, controller.signal);
-      if (connected) { await load(); workspaceContext?.refreshProviders(); }
+      if (connected) { await load(); workspaceContext?.notifyProvidersChanged(); }
       else setError(id, "Sign-in was not completed.");
     } catch (err: unknown) {
       if (isCanceled(err)) return;
@@ -135,7 +135,7 @@ const SubscriptionsSettings = () => {
         const map = Object.fromEntries(list.map((s) => [s.id, s]));
         setSubs(map);
         setCached("settings:subscriptions", map);
-        workspaceContext?.refreshProviders();
+        workspaceContext?.notifyProvidersChanged();
       } else {
         setError(id, extractErrorMessage(err, "Could not connect. Try again."));
       }
@@ -156,7 +156,7 @@ const SubscriptionsSettings = () => {
     try {
       await disconnectSubscriptionApi(id);
       await load();
-      workspaceContext?.refreshProviders();
+      workspaceContext?.notifyProvidersChanged();
     } catch (err: unknown) {
       setError(id, extractErrorMessage(err, "Could not disconnect."));
     }

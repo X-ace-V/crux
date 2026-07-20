@@ -85,7 +85,7 @@ const LocalModelsSettings = () => {
   /** Saved endpoints affect the model picker — keep WorkspaceContext in sync after every change. */
   const afterChange = async () => {
     await loadEndpoints();
-    workspaceContext?.refreshProviders();
+    workspaceContext?.notifyProvidersChanged();
   };
 
   // Scan auto-connects everything it finds — running model servers should

@@ -224,6 +224,11 @@ export const WorkspaceProvider = ({ children }: WorkspaceProviderProps) => {
     if (!isOverlayWindow) return;
     const cleanup = window.electronAPI?.onOverlayActivate?.((sessionId) => {
       const next = sessionId || null;
+      // Always refresh providers when the overlay is shown: it's dormant/throttled
+      // while hidden, so a key/subscription change made in desktop Settings may not
+      // have been picked up via the storage ping yet. Runs before the dedupe below
+      // so it happens even when re-activating the same session.
+      void refreshProvidersRef.current();
       // Skip if we're already on this session — the answer window receives the
       // control window's sessionId on every change, and resetting mid-stream
       // would wipe a streaming response.
@@ -237,8 +242,19 @@ export const WorkspaceProvider = ({ children }: WorkspaceProviderProps) => {
     return () => cleanup?.();
   }, []); // Stable IPC listener — session methods are ref-stable
 
-  const [workspaceMode, setWorkspaceMode] = useState<'build' | 'plan'>('build');
+  const [workspaceMode, setWorkspaceModeState] = useState<'build' | 'plan'>('build');
+  // Persisted (and cross-window synced) so Build/Plan can't silently differ
+  // between the desktop and overlay — it rides into the send payload, so a drift
+  // means one window sends in a mode the other isn't showing.
+  const setWorkspaceMode = useCallback((mode: 'build' | 'plan') => {
+    setWorkspaceModeState(mode);
+    try { userStorage.setItem('workspace_mode', mode); } catch { /* ignore */ }
+  }, []);
   const [isCancelling, setIsCancelling] = useState(false);
+  // Live sessionId for the storage listener (registered once) to read per-session
+  // MCP/bash selections for the CURRENT session without re-subscribing.
+  const sessionIdRef = useRef<string | null>(null);
+  sessionIdRef.current = session.sessionId;
   const cancelFallbackRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // MCP selection — persisted per session via localStorage so overlay↔desktop windows share state.
@@ -498,37 +514,13 @@ export const WorkspaceProvider = ({ children }: WorkspaceProviderProps) => {
         selectedModelRef.current = model;
       } catch { /* ignore */ }
       setSelectedImageModelState(userStorage.getItem('workspace_selected_image_model'));
+      const storedMode = userStorage.getItem('workspace_mode');
+      if (storedMode === 'plan' || storedMode === 'build') setWorkspaceModeState(storedMode);
       // Provider keys are per-user — re-fetch for the newly identified user
       refreshProvidersRef.current();
     };
     window.addEventListener('user-storage-ready', handleUserReady);
     return () => window.removeEventListener('user-storage-ready', handleUserReady);
-  }, []);
-
-  // Cross-window model sync (desktop ↔ overlay). selectedModel is persisted to
-  // localStorage, which both windows share (same origin, default partition), but
-  // each window only READ it once at startup — so the pre-warmed overlay (created
-  // at boot, before any selection) never saw a later pick, leaving it model-less.
-  // A localStorage `storage` event fires in every same-origin window EXCEPT the
-  // one that wrote, so this keeps both in lockstep. We update state directly (no
-  // write-back) to avoid a feedback loop.
-  useEffect(() => {
-    const onStorage = (e: StorageEvent) => {
-      // userStorage prefixes keys with crux:<userId>:; match the suffix. A
-      // localStorage.clear() fires with key === null — re-read in that case too.
-      if (e.key !== null && !e.key.endsWith('workspace_selected_model')) return;
-      let next: SelectedModel | null = null;
-      try {
-        const stored = userStorage.getItem('workspace_selected_model');
-        next = stored ? JSON.parse(stored) : null;
-      } catch { return; }
-      const cur = selectedModelRef.current;
-      if (cur?.providerId === next?.providerId && cur?.modelName === next?.modelName) return;
-      setSelectedModelState(next);
-      selectedModelRef.current = next;
-    };
-    window.addEventListener('storage', onStorage);
-    return () => window.removeEventListener('storage', onStorage);
   }, []);
 
   const [availableProviders, setAvailableProviders] = useState<ProviderStatus[] | null>(null);
@@ -550,6 +542,61 @@ export const WorkspaceProvider = ({ children }: WorkspaceProviderProps) => {
   // Stable ref so the user-storage-ready handler (registered once) always calls the latest version
   const refreshProvidersRef = useRef(refreshProviders);
   refreshProvidersRef.current = refreshProviders;
+
+  // Refresh providers locally AND tell the OTHER window to refresh. Provider /
+  // subscription / local-endpoint changes only happen in the desktop Settings
+  // tree, so without this ping the pre-warmed overlay keeps a stale "not
+  // configured" view and blocks sends. Writing a storage key fires a `storage`
+  // event in every OTHER same-origin window (never the writer), so no loop. The
+  // value must change each call, hence the timestamp+nonce.
+  const notifyProvidersChanged = useCallback(async () => {
+    await refreshProviders();
+    try { userStorage.setItem('providers_changed', `${Date.now()}:${Math.random()}`); } catch { /* ignore */ }
+  }, [refreshProviders]);
+
+  // Cross-window state sync (desktop ↔ overlay). Both windows share localStorage
+  // (same origin, default partition), so a `storage` event fires in every window
+  // EXCEPT the writer. We mirror each changed value into local state WITHOUT
+  // writing back (no feedback loop). This is the single place that keeps the
+  // pre-warmed overlay from drifting from the desktop. Covers: selected model,
+  // image model, Build/Plan mode, per-session MCP + bash selections, and a
+  // providers-changed ping that triggers a provider re-fetch.
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      const key = e.key; // null on localStorage.clear() → re-sync everything
+      const hit = (suffix: string) => key === null || key.endsWith(suffix);
+
+      if (hit('workspace_selected_model')) {
+        let next: SelectedModel | null = null;
+        try { const s = userStorage.getItem('workspace_selected_model'); next = s ? JSON.parse(s) : null; } catch { next = null; }
+        const cur = selectedModelRef.current;
+        if (!(cur?.providerId === next?.providerId && cur?.modelName === next?.modelName)) {
+          setSelectedModelState(next);
+          selectedModelRef.current = next;
+        }
+      }
+      if (hit('workspace_selected_image_model')) {
+        setSelectedImageModelState(userStorage.getItem('workspace_selected_image_model'));
+      }
+      if (hit('workspace_mode')) {
+        const m = userStorage.getItem('workspace_mode');
+        if (m === 'plan' || m === 'build') setWorkspaceModeState(m);
+      }
+      if (hit('providers_changed')) {
+        void refreshProvidersRef.current();
+      }
+      if (hit(STORAGE_KEY)) {
+        const sid = sessionIdRef.current;
+        if (sid) setSelectedMcpIdsState(readMcpMap()[sid] ?? []);
+      }
+      if (hit(BASH_MODE_STORAGE_KEY)) {
+        const sid = sessionIdRef.current;
+        if (sid) setBashModeState(readBashModeMap()[sid] ?? 'no_access');
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [readMcpMap, readBashModeMap]);
 
   // Initial fetch — gated on user so pre-auth overlay doesn't 401.
   // Re-runs via user-storage-ready when user identity resolves.
@@ -1061,6 +1108,7 @@ export const WorkspaceProvider = ({ children }: WorkspaceProviderProps) => {
     setSelectedModel,
     availableProviders,
     refreshProviders,
+    notifyProvidersChanged,
     selectedImageModel,
     setSelectedImageModel,
     connectFolder,

@@ -175,7 +175,7 @@ const ModelsSettings = () => {
       setVisibleKeys((prev) => ({ ...prev, [id]: false }));
       setEditing((prev) => ({ ...prev, [id]: false }));
       await loadProviders();
-      workspaceContext?.refreshProviders();
+      workspaceContext?.notifyProvidersChanged();
     } catch (err: unknown) {
       showFeedback(id, 'error', classifiedError(err, 'Failed to save key'));
     } finally {
@@ -191,7 +191,7 @@ const ModelsSettings = () => {
       setEditing((prev) => ({ ...prev, [id]: false }));
       showFeedback(id, 'success', 'Key deleted');
       await loadProviders();
-      workspaceContext?.refreshProviders();
+      workspaceContext?.notifyProvidersChanged();
     } catch (err: unknown) {
       showFeedback(id, 'error', classifiedError(err, 'Failed to delete key'));
     }
@@ -400,7 +400,7 @@ const ModelsSettings = () => {
         onConnected={() => {
           showFeedback('catalog', 'success', 'Connected');
           loadProviders();
-          workspaceContext?.refreshProviders();
+          workspaceContext?.notifyProvidersChanged();
         }}
       />
     </div>

@@ -92,6 +92,9 @@ export interface WorkspaceContextType {
   setSelectedModel: (model: SelectedModel | null) => void;
   availableProviders: ProviderStatus[] | null;
   refreshProviders: () => Promise<void>;
+  /** Refresh providers locally AND broadcast to the other window (desktop↔overlay)
+   *  so a key/subscription/endpoint change in Settings reaches both. */
+  notifyProvidersChanged: () => Promise<void>;
 
   selectedImageModel: string | null;
   setSelectedImageModel: (imageModelId: string) => void;
