@@ -171,6 +171,11 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
   const [isFileMenuOpen, setIsFileMenuOpen] = useState(false);
   const fileIndicatorRef = useRef<HTMLDivElement>(null);
   const [isSending, setIsSending] = useState(false);
+  // Message count captured at send time, so the isSending fallback below reacts
+  // only to a NEW finalized agent reply — not a leftover from the previous turn.
+  const sendBaselineLenRef = useRef(0);
+  const messagesLenRef = useRef(0);
+  messagesLenRef.current = messages.length;
   const [folderStatus, setFolderStatus] = useState<string | null>(null);
   const [isScreenViewing, setIsScreenViewing] = useState(false);
 
@@ -621,6 +626,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
     }
 
     setIsSending(true);
+    sendBaselineLenRef.current = messagesLenRef.current;
     sendMessage(
       inputText,
       images.length > 0 ? images : undefined,
@@ -678,13 +684,22 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
     });
   };
 
-  // Clear local isSending once backend state takes over (isAgentWorking=true)
-  // or when agent finishes (isAgentWorking goes back to false after being true)
+  // Clear the local isSending "bridge" once the backend takes over (isAgentWorking
+  // flips true) — OR, as a fallback, once the agent's reply has finalized. The
+  // fallback matters in the overlay: isAgentWorking is gated on the store's active
+  // session matching the streaming session, and that match can be missed for a
+  // whole turn, so isAgentWorking may never flip true. Without the fallback,
+  // isSending sticks true and the arc + Stop button never clear after the agent is
+  // done. `grew` guards against reacting to the previous turn's leftover message.
   useEffect(() => {
-    if (isSending) {
+    if (!isSending) return;
+    if (isAgentWorking) { setIsSending(false); return; }
+    const last = messages[messages.length - 1];
+    const grew = messages.length > sendBaselineLenRef.current;
+    if (grew && last && last.role === 'agent' && !last.isStreaming) {
       setIsSending(false);
     }
-  }, [isAgentWorking]);
+  }, [isAgentWorking, messages, isSending]);
 
   const handleToggleScreenViewing = useCallback(() => {
     setIsScreenViewing(prev => {
