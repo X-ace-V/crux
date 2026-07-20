@@ -584,6 +584,70 @@ export const handleMessagePartUpdated = async (properties: MessagePartProperties
   }
 };
 
+// A prompt-time model rejection — "Function calling is not enabled for this
+// model", "Multiturn chat is not enabled…", "…no longer available to new users",
+// provider auth failures — is emitted by opencode as a standalone `session.error`
+// event, NOT as an assistant message.updated{info.error}, and with NO session.idle
+// to follow. If we don't handle it the real reason is dropped and the 60s
+// NO_PROGRESS watchdog fires a generic "model exhausted" banner instead. This
+// mirrors the info.error bridge in handleMessageUpdated so the frontend's error
+// listener renders opencode's actual message immediately.
+interface SessionErrorProperties {
+  sessionID?: string;
+  error?: { name?: string; data?: { message?: string; statusCode?: number } };
+}
+
+export const handleSessionError = (properties: SessionErrorProperties, sessionState: SessionState): void => {
+  const error = properties?.error;
+  if (!error) return;
+  const rawMsg = error.data?.message || error.name || 'Unknown provider error';
+
+  // Abort errors are expected when the user cancels — suppress entirely.
+  const isAbortError = rawMsg.toLowerCase().includes('aborted') || error.name === 'AbortError';
+  if (isAbortError) {
+    log.debug(`Session abort (cancelled): ${rawMsg}`);
+    return;
+  }
+
+  const code = classifyProviderError({
+    name: error.name,
+    message: rawMsg,
+    statusCode: error.data?.statusCode,
+  });
+
+  // Dedup within a turn (reset on session.idle) so a re-emitted session.error
+  // doesn't stack banners. Keyed by session+code since there's no message id here.
+  const dedupKey = `${sessionState.sessionId}:${code}`;
+  if (sessionState.lastErrorDedupKey === dedupKey) return;
+  sessionState.lastErrorDedupKey = dedupKey;
+
+  log.error(`Session error: ${rawMsg}`);
+
+  sendSSE('error', {
+    sessionId: sessionState.sessionId,
+    code,
+    message: rawMsg,
+    provider: sessionState.currentProvider,
+    model: sessionState.currentModel,
+  });
+
+  // Stop the in-flight assistant bubble from looking alive (mirrors info.error path).
+  if (sessionState.username) {
+    const username = sessionState.username;
+    const sessionId = sessionState.sessionId;
+    void runWithUserDb(username, async () => {
+      try {
+        const markedId = await markInFlightAssistantInterrupted(sessionId);
+        if (markedId) {
+          log.info(`Marked assistant ${markedId} as interrupted (${code})`);
+        }
+      } catch (err) {
+        log.warn(`markInFlightAssistantInterrupted failed for ${sessionId}: ${(err as Error)?.message || err}`);
+      }
+    }).catch(() => { /* scope error already logged */ });
+  }
+};
+
 /**
  * Tracks roles, surfaces provider errors, records usage on completion —
  * but does NOT persist to DB (that happens on session.idle).

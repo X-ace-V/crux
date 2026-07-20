@@ -9,7 +9,7 @@ import {
   deleteProviderKey,
   getProviderKey,
 } from '../services/storage/apiKeys.js';
-import { listCatalogProviders, getCatalogProvider, getCatalogModelIds } from '../services/providers/opencodeCatalog.js';
+import { listCatalogProviders, getCatalogProvider, getCatalogChatModels } from '../services/providers/opencodeCatalog.js';
 import { providerLogoUrl } from '../services/providers/providerLogos.js';
 import { authenticate } from '../services/session/opencode.js';
 import { removeProviderFromAuthJson } from '../services/session/subscriptionAuth.js';
@@ -274,6 +274,54 @@ const fetchOpencodeCatalog = async (username?: string): Promise<OpencodeCatalog>
   }
 };
 
+// Rich per-model metadata sent to the picker for the hover-card details panel.
+export interface ModelDetail {
+  name: string;
+  description?: string;
+  reasoning: boolean;
+  effort: string[];
+  vision: boolean;
+  pdf: boolean;
+  toolCall: boolean;
+  contextLimit: number | null;
+  outputLimit: number | null;
+  knowledge?: string;
+  releaseDate?: string;
+  cost?: { input?: number; output?: number };
+}
+
+// Build the picker payload for a provider straight from the on-disk models.dev
+// catalog: chat-model ids + capability badges + effort levels + hover-card
+// details. One source of truth, so newly-released models self-describe with zero
+// hand-maintenance. Returns null when the catalog has no chat models for the id.
+const buildCatalogPayload = (providerId: string): {
+  models: string[];
+  modelCapabilities: Record<string, OpencodeModelCaps>;
+  modelEffortLevels: Record<string, string[]>;
+  modelDetails: Record<string, ModelDetail>;
+} | null => {
+  const models = getCatalogChatModels(providerId);
+  if (!models.length) return null;
+  const modelCapabilities: Record<string, OpencodeModelCaps> = {};
+  const modelEffortLevels: Record<string, string[]> = {};
+  const modelDetails: Record<string, ModelDetail> = {};
+  for (const m of models) {
+    // Mirror the first-party cloud convention: tools/audio are suppressed (every
+    // cloud chat model supports tools, so no badge), only reasoning + vision badge.
+    if (m.reasoning || m.vision) {
+      modelCapabilities[m.id] = { tools: false, vision: m.vision, thinking: m.reasoning, audio: false };
+    }
+    if (m.effort.length) modelEffortLevels[m.id] = m.effort;
+    modelDetails[m.id] = {
+      name: m.name, description: m.description, reasoning: m.reasoning, effort: m.effort,
+      vision: m.vision, pdf: m.pdf, toolCall: m.toolCall,
+      contextLimit: m.contextLimit, outputLimit: m.outputLimit,
+      knowledge: m.knowledge, releaseDate: m.releaseDate, cost: m.cost,
+    };
+  }
+  return { models: models.map((m) => m.id), modelCapabilities, modelEffortLevels, modelDetails };
+};
+
 export const getProvidersRoute = async (_req: FastifyRequest, reply: FastifyReply) => {
   const username = (_req as any).authUser?.slug;
   // A connected OAuth subscription authorizes a provider just like an API key, so
@@ -303,14 +351,17 @@ export const getProvidersRoute = async (_req: FastifyRequest, reply: FastifyRepl
       .filter((provider) => provider.id !== 'opencode')
       .map(async (provider) => {
       const hasSubscription = connectedSubs.has(provider.id);
-      // Long-tail providers (connected via the catalog picker) carry their model
-      // list from the catalog so the chat model picker can surface + select them.
-      const isLongTail = !FEATURED_PROVIDER_IDS.has(provider.id);
+      // Surface the FULL models.dev catalog for any keyed provider — featured
+      // (openai/anthropic/google/xai/openrouter) and long-tail alike — with
+      // per-model capability badges, effort levels, and hover-card details. Gated
+      // on hasKey so keyless providers stay out of the picker. A connected
+      // subscription overrides the model list with the plan's entitled subset.
+      const catalog = provider.hasKey ? buildCatalogPayload(provider.id) : null;
       return {
         ...provider,
         name: PROVIDER_NAMES[provider.id] || getCatalogProvider(provider.id)?.name || provider.id,
         logo: providerLogoUrl(provider.id),
-        ...(isLongTail && { models: getCatalogModelIds(provider.id) }),
+        ...(catalog ?? {}),
         hasSubscription,
         ...(hasSubscription && { models: await subModels(provider.id) }),
       };

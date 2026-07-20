@@ -1,7 +1,7 @@
 // listeners/index.ts
 import { SessionState, globalState } from '../state.js';
 import { sendSSE } from '../services/sse.js';
-import { handleMessagePartUpdated, handleMessageUpdated, resetMessageTracking } from './messageHandlers.js';
+import { handleMessagePartUpdated, handleMessageUpdated, handleSessionError, resetMessageTracking } from './messageHandlers.js';
 import { handleSessionStatus, handleSessionIdle, handleSessionDiff, clearNoProgressWatchdog } from './sessionHandlers.js';
 import { handlePermissionAsked } from './bashApproval.js';
 import { createLogger } from '../utils/logger.js';
@@ -94,6 +94,19 @@ export const startEventListener = async (sessionState: SessionState): Promise<vo
 
         case 'session.diff':
           handleSessionDiff(properties, sessionState);
+          break;
+
+        case 'session.error':
+          // opencode rejected the turn (model can't do function calling, is
+          // deprecated, provider auth failed, …). It carries the real reason but
+          // never fires session.idle, so clear the watchdog, relay the message,
+          // and force a graceful idle — otherwise the UI hangs until the 60s
+          // NO_PROGRESS timeout surfaces a misleading "model exhausted" banner.
+          clearNoProgressWatchdog(sessionState);
+          handleSessionError(properties, sessionState);
+          handleSessionIdle(sessionState).catch((err) => {
+            log.error('Session idle after error failed:', err);
+          });
           break;
 
         case 'permission.asked':
