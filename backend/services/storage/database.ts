@@ -41,6 +41,7 @@ interface PreparedStatements {
   getSession: Database.Statement;
   getAllSessions: Database.Statement;
   updateSessionTitle: Database.Statement;
+  addSessionCost: Database.Statement;
   deleteSession: Database.Statement;
   insertMessage: Database.Statement;
   upsertPart: Database.Statement;
@@ -144,7 +145,8 @@ const createTablesOn = (database: Database.Database) => {
       origin_channel TEXT,
       runtime TEXT NOT NULL DEFAULT 'local',
       created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL
+      updated_at TEXT NOT NULL,
+      cost REAL NOT NULL DEFAULT 0
     );
 
     CREATE TABLE IF NOT EXISTS messages (
@@ -379,6 +381,14 @@ const createTablesOn = (database: Database.Database) => {
   } catch {
     // Column already exists — ignore
   }
+  // Cumulative USD cost for the session — the durable backing for the session-cost
+  // meter (survives reload AND backend restart, unlike the in-memory context map).
+  try {
+    database.exec(`ALTER TABLE sessions ADD COLUMN cost REAL NOT NULL DEFAULT 0`);
+    log.info('Added cost column to sessions table');
+  } catch {
+    // Column already exists — ignore
+  }
 
   // Index on user_id (must come after ALTER in case column was just added)
   database.exec(`CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON sessions(user_id);`);
@@ -485,6 +495,7 @@ const prepareStatementsOn = (database: Database.Database): PreparedStatements =>
   getSession: database.prepare(`SELECT * FROM sessions WHERE id = ?`),
   getAllSessions: database.prepare(`SELECT * FROM sessions ORDER BY created_at DESC`),
   updateSessionTitle: database.prepare(`UPDATE sessions SET title = ?, updated_at = ? WHERE id = ?`),
+  addSessionCost: database.prepare(`UPDATE sessions SET cost = cost + ? WHERE id = ?`),
   deleteSession: database.prepare(`DELETE FROM sessions WHERE id = ?`),
   insertMessage: database.prepare(`
     INSERT INTO messages (session_id, id, role, content, images, final_text, final_reasoning, timestamp)
@@ -601,6 +612,7 @@ const rowToSession = (row: any, messages: Message[]): ChatSession => ({
   runtime: row.runtime ?? 'local',
   provider: row.provider ?? null,
   model: row.model ?? null,
+  cost: row.cost ?? 0,
   createdAt: row.created_at,
   updatedAt: row.updated_at,
   messages,
@@ -744,6 +756,14 @@ export const getSession = async (id: string): Promise<ChatSession | null> => {
   if (!row) return null;
   const messages = loadMessages(id);
   return rowToSession(row, messages);
+};
+
+// Add a turn's USD cost to the session's cumulative total (durable — survives
+// backend restart). Monotonic: only ever increases, never reset by compaction.
+export const addSessionCost = async (sessionId: string, amount: number): Promise<void> => {
+  if (!amount || amount <= 0) return;
+  const { stmts } = active();
+  stmts.addSessionCost.run(amount, sessionId);
 };
 
 export const getAllSessions = async (): Promise<ChatSession[]> => {

@@ -113,6 +113,9 @@ export interface ChatSession {
   // instead of the account default. NULL until the session resolves one.
   provider?: string | null;
   model?: string | null;
+  // Cumulative USD cost across the whole session (all turns incl. compaction).
+  // Durable + monotonic — never reset by context compaction.
+  cost?: number;
   createdAt: string;
   updatedAt: string;
   messages: Message[];

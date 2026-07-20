@@ -7,6 +7,7 @@ import {
   getLastEmptyAssistantMessageId,
   addMessage,
   markInFlightAssistantInterrupted,
+  addSessionCost,
   runWithUserDb,
 } from '../services/storage/database.js';
 import {
@@ -938,6 +939,20 @@ export const handleMessageUpdated = (properties: MessageUpdatedProperties, sessi
       contextPromise.catch((err) => {
         log.error('Failed to compute context usage:', err);
       });
+
+      // ── Durable per-session cost ───────────────────────────────────────
+      // Add this turn's cost to the sessions.cost total so the session-cost
+      // meter survives reloads AND backend restarts (the context map above is
+      // in-memory only). Compaction turns that bill fold in via their own
+      // completion. Fire-and-forget; a cost-write failure must not block.
+      if (info.cost && sessionState.username) {
+        const username = sessionState.username;
+        const turnCost = info.cost;
+        void runWithUserDb(username, async () => {
+          try { await addSessionCost(sessionId, turnCost); }
+          catch (err) { log.warn(`addSessionCost failed for ${sessionId}: ${(err as Error)?.message || err}`); }
+        }).catch(() => { /* logged */ });
+      }
     }
 
     // Don't save to DB yet — session.idle handles persistence after all parts arrive

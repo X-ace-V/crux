@@ -209,7 +209,9 @@ export const getSessionRoute = async (
     // load — no polling endpoint, no resume re-emit. Survives resume because
     // the map outlives SessionState; null after a cold start (acceptable).
     const contextUsage = getLastContextUsage(id);
-    return { session: { ...sanitizeSession(session), contextUsage } };
+    // Cumulative session cost — durable (from the sessions.cost column), so it
+    // hydrates on load and survives a backend restart, unlike contextUsage.
+    return { session: { ...sanitizeSession(session), contextUsage, cost: session.cost ?? 0 } };
   } catch (error) {
     log.error('Get error:', error);
     return reply.code(500).send({ error: 'Failed to get session' });
