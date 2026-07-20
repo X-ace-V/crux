@@ -115,19 +115,23 @@ export interface ModelHoverCardProps {
   placement?: 'up' | 'down';
   /** Extra classes for the inline wrapper (e.g. flex alignment of the trigger). */
   className?: string;
+  /** Suppress the card entirely (and hide it if open) — e.g. while the model
+   *  menu is open, since clicking the icon focuses it and would otherwise pop the card. */
+  disabled?: boolean;
 }
 
 // Wraps a trigger (the provider icon button) and shows ModelDetailCard on hover
 // or keyboard focus. Positioned via a portal in fixed/viewport coords so parent
 // overflow (input box, overlay work-area) never clips it; horizontally clamped so
 // it can't overflow the window edge — important for the narrow overlay.
-export const ModelHoverCard = ({ detail, providerName, modelId, isDark, children, placement = 'up', className }: ModelHoverCardProps) => {
+export const ModelHoverCard = ({ detail, providerName, modelId, isDark, children, placement = 'up', className, disabled }: ModelHoverCardProps) => {
   const [open, setOpen] = useState(false);
   const [style, setStyle] = useState<React.CSSProperties>({});
   const wrapRef = useRef<HTMLSpanElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const show = useCallback(() => {
+    if (disabled) return;
     if (timer.current) { clearTimeout(timer.current); timer.current = null; }
     const rect = wrapRef.current?.getBoundingClientRect();
     if (!rect) return;
@@ -142,7 +146,7 @@ export const ModelHoverCard = ({ detail, providerName, modelId, isDark, children
     else next.top = rect.bottom + gap;
     setStyle(next);
     setOpen(true);
-  }, [placement]);
+  }, [placement, disabled]);
 
   const hide = useCallback(() => {
     timer.current = setTimeout(() => setOpen(false), 80);
@@ -152,13 +156,13 @@ export const ModelHoverCard = ({ detail, providerName, modelId, isDark, children
     <span
       ref={wrapRef}
       className={`inline-flex${className ? ` ${className}` : ''}`}
-      onMouseEnter={detail ? show : undefined}
+      onMouseEnter={detail && !disabled ? show : undefined}
       onMouseLeave={hide}
-      onFocus={detail ? show : undefined}
+      onFocus={detail && !disabled ? show : undefined}
       onBlur={hide}
     >
       {children}
-      {open && detail && createPortal(
+      {open && detail && !disabled && createPortal(
         <div style={style} onMouseEnter={show} onMouseLeave={hide}>
           <ModelDetailCard detail={detail} providerName={providerName} modelId={modelId} isDark={isDark} />
         </div>,

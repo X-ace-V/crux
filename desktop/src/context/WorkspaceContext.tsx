@@ -186,6 +186,7 @@ export const WorkspaceProvider = ({ children }: WorkspaceProviderProps) => {
     setToolEventsState: sse.setToolEventsState,
     setFileDiffsState: sse.setFileDiffsState,
     setContextUsageState: sse.setContextUsageState,
+    setSessionCostState: sse.setSessionCostState,
     setThinkingStepsState: sse.setThinkingStepsState,
     getSelectedModel: () => selectedModelRef.current as SelectedModel | null,
     setSelectedModel: (model: SelectedModel | null) => setSelectedModelRef.current(model),
@@ -211,10 +212,11 @@ export const WorkspaceProvider = ({ children }: WorkspaceProviderProps) => {
       setToolEvents: sse.setToolEventsState,
       setFileDiffs: sse.setFileDiffsState,
       setContextUsage: sse.setContextUsageState,
+      setSessionCost: sse.setSessionCostState,
       setStreamingForSessionId: sse.setStreamingForSessionId,
       setIsLoading: session.setIsLoading,
     });
-  }, [session.sessionId, store, session.setMessages, sse.setStreamingText, sse.setCurrentMessageId, sse.setIsAgentWorking, sse.setIsThinkingComplete, sse.setThinkingStepsState, sse.setToolEventsState, sse.setFileDiffsState, sse.setContextUsageState, sse.setStreamingForSessionId, session.setIsLoading]);
+  }, [session.sessionId, store, session.setMessages, sse.setStreamingText, sse.setCurrentMessageId, sse.setIsAgentWorking, sse.setIsThinkingComplete, sse.setThinkingStepsState, sse.setToolEventsState, sse.setFileDiffsState, sse.setContextUsageState, sse.setSessionCostState, sse.setStreamingForSessionId, session.setIsLoading]);
 
   // Overlay: listen for IPC activation with a sessionId each time the overlay opens
   const lastActivatedSessionRef = useRef<string | null | undefined>(undefined);
@@ -1039,6 +1041,7 @@ export const WorkspaceProvider = ({ children }: WorkspaceProviderProps) => {
     toolEvents: sse.toolEvents,
     fileDiffs: sse.fileDiffs,
     contextUsage: sse.contextUsage,
+    sessionCost: sse.sessionCost,
     thinkingSteps: sse.thinkingSteps,
     messages: session.messages,
     isLoading: session.isLoading,

@@ -33,8 +33,12 @@ const formatTokens = (n: number): string => {
   return `${Math.round(n / 1000)}k`;
 };
 
+// Session spend is usually cents — show 4 decimals under $1 so a $0.0101 turn
+// isn't rounded to $0.01; 2 decimals once it crosses a dollar.
+const formatCost = (n: number): string => (n >= 1 ? `$${n.toFixed(2)}` : `$${n.toFixed(4)}`);
+
 export function ContextMeter({ className = '', variant = 'default', onMouseDown }: ContextMeterProps) {
-  const { contextUsage } = useWorkspace();
+  const { contextUsage, sessionCost } = useWorkspace();
   const { theme } = useTheme();
   const [hovered, setHovered] = useState(false);
 
@@ -103,6 +107,11 @@ export function ContextMeter({ className = '', variant = 'default', onMouseDown 
           <div className="opacity-80">
             {formatTokens(used)} / {formatTokens(limit)} tokens used
           </div>
+          {sessionCost > 0 && (
+            <div className="mt-1 font-medium opacity-90">
+              Session cost: <span className="tabular-nums">{formatCost(sessionCost)}</span>
+            </div>
+          )}
         </div>
       )}
     </div>

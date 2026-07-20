@@ -43,6 +43,7 @@ interface SSEDeps {
   setToolEventsState: (events: ToolEvent[]) => void;
   setFileDiffsState: (diffs: FileDiff[]) => void;
   setContextUsageState: (usage: ContextUsage | null) => void;
+  setSessionCostState: (cost: number) => void;
   setThinkingStepsState: (steps: ThinkingStep[]) => void;
   getSelectedModel?: () => { providerId: string; modelName: string } | null;
   setSelectedModel?: (model: { providerId: string; modelName: string } | null) => void;
@@ -539,6 +540,14 @@ export const useWorkspaceSession = (sse: SSEDeps) => {
             model: session.contextUsage.model,
             tokens: session.contextUsage.tokens,
           });
+        }
+
+        // Hydrate the durable per-session cost so the meter is correct the moment
+        // the session loads (survives reload AND backend restart). Absolute set,
+        // not accumulate — it's the authoritative running total from the DB.
+        if (typeof session.cost === 'number') {
+          sse.setSessionCostState(session.cost);
+          sse.store.setSessionCostTotal(id, session.cost);
         }
 
         lastLoadedSessionRef.current = id;

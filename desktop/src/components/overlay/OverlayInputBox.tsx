@@ -1154,6 +1154,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
                   isDark
                   placement="up"
                   className="shrink-0 self-start mt-0.5"
+                  disabled={isModelMenuOpen}
                 >
                   <button
                     ref={modelBtnRef}

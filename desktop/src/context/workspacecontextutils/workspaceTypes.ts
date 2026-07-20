@@ -39,6 +39,8 @@ export interface WorkspaceContextType {
   toolEvents: ToolEvent[];
   fileDiffs: FileDiff[];
   contextUsage: ContextUsage | null;
+  /** Cumulative USD cost for the active session (durable, per-session). */
+  sessionCost: number;
   thinkingSteps: ThinkingStep[];
 
   messages: Message[];

@@ -353,6 +353,9 @@ export interface ChatSessionFull {
   // Latest context-window usage, if the backend handled a turn for this session
   // this run. Used to hydrate the meter on load; null after a cold start.
   contextUsage?: ContextUsage | null;
+  // Cumulative USD cost for the session (durable — from sessions.cost). Hydrates
+  // the session-cost meter on load; survives reload and backend restart.
+  cost?: number;
 }
 
 export interface SSESessionUpdatedEvent {

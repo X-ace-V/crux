@@ -1152,6 +1152,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
                     modelId={selectedModel.modelName}
                     isDark={isDark}
                     placement="up"
+                    disabled={isModelMenuOpen}
                   >
                     <button
                       onClick={() => openModelMenu()}

@@ -65,6 +65,8 @@ interface UseWorkspaceSSEReturn {
   toolEvents: ToolEvent[];
   fileDiffs: FileDiff[];
   contextUsage: ContextUsage | null;
+  /** Cumulative USD cost for the active session (see SessionLiveState.sessionCost). */
+  sessionCost: number;
   thinkingSteps: ThinkingStep[];
   streamingText: string;
   currentMessageId: string | null;
@@ -94,6 +96,7 @@ interface UseWorkspaceSSEReturn {
   setToolEventsState: (events: ToolEvent[]) => void;
   setFileDiffsState: (diffs: FileDiff[]) => void;
   setContextUsageState: (usage: ContextUsage | null) => void;
+  setSessionCostState: (cost: number) => void;
   setThinkingStepsState: (steps: ThinkingStep[]) => void;
   setStreamingText: React.Dispatch<React.SetStateAction<string>>;
   setCurrentMessageId: React.Dispatch<React.SetStateAction<string | null>>;
@@ -114,6 +117,7 @@ export const useWorkspaceSSE = (options: UseWorkspaceSSEOptions): UseWorkspaceSS
   const [toolEvents, setToolEvents] = useState<ToolEvent[]>([]);
   const [fileDiffs, setFileDiffs] = useState<FileDiff[]>([]);
   const [contextUsage, setContextUsage] = useState<ContextUsage | null>(null);
+  const [sessionCost, setSessionCost] = useState(0);
   const [thinkingSteps, setThinkingSteps] = useState<ThinkingStep[]>([]);
   const [streamingText, setStreamingText] = useState('');
   const [currentMessageId, setCurrentMessageId] = useState<string | null>(null);
@@ -324,7 +328,13 @@ export const useWorkspaceSSE = (options: UseWorkspaceSSEOptions): UseWorkspaceSS
 
     eventSource.addEventListener('message_complete', (e) => {
       trackSeq(e as MessageEvent);
-      // Don't set isAgentWorking = false — wait for session_idle
+      // Don't set isAgentWorking = false — wait for session_idle. Do fold this
+      // turn's cost into the per-session running total (routed by sessionId so
+      // it never mixes sessions); billed compaction turns arrive here too.
+      try {
+        const data = JSON.parse((e as MessageEvent).data);
+        if (data?.sessionId) storeRef.current.processMessageComplete(data.sessionId, data);
+      } catch { /* ignore malformed */ }
     });
 
     eventSource.addEventListener('session_idle', (e) => {
@@ -670,6 +680,7 @@ export const useWorkspaceSSE = (options: UseWorkspaceSSEOptions): UseWorkspaceSS
     setToolEvents([]);
     setFileDiffs([]);
     setContextUsage(null);
+    setSessionCost(0);
     setThinkingSteps([]);
     setStreamingText('');
     setCurrentMessageId(null);
@@ -701,6 +712,10 @@ export const useWorkspaceSSE = (options: UseWorkspaceSSEOptions): UseWorkspaceSS
     setContextUsage(usage);
   }, []);
 
+  const setSessionCostState = useCallback((cost: number) => {
+    setSessionCost(cost);
+  }, []);
+
   const setThinkingStepsState = useCallback((steps: ThinkingStep[]) => {
     setThinkingSteps(steps);
   }, []);
@@ -714,6 +729,7 @@ export const useWorkspaceSSE = (options: UseWorkspaceSSEOptions): UseWorkspaceSS
     toolEvents,
     fileDiffs,
     contextUsage,
+    sessionCost,
     thinkingSteps,
     streamingText,
     currentMessageId,
@@ -739,6 +755,7 @@ export const useWorkspaceSSE = (options: UseWorkspaceSSEOptions): UseWorkspaceSS
     setToolEventsState,
     setFileDiffsState,
     setContextUsageState,
+    setSessionCostState,
     setThinkingStepsState,
     setStreamingText,
     setCurrentMessageId,

@@ -36,6 +36,12 @@ export interface SessionLiveState {
   // (cumulative by nature) — NOT cleared on resetSessionSSE so the meter keeps
   // showing the last value while the next turn streams.
   contextUsage: ContextUsage | null;
+  // Cumulative USD cost for this session — sum of every turn's cost (incl. any
+  // billed compaction). Monotonic: only ever grows, and is DECOUPLED from
+  // contextUsage.used (which resets on compaction). Per-session by construction
+  // (lives in the sessionId-keyed map), so two sessions can never mix. Hydrated
+  // from the durable sessions.cost column on load; never cleared on compaction.
+  sessionCost: number;
   sessionTitle: string | null;
   isLoading: boolean;
 
@@ -127,6 +133,7 @@ function createEmptyState(): SessionLiveState {
     toolEvents: [],
     fileDiffs: [],
     contextUsage: null,
+    sessionCost: 0,
     sessionTitle: null,
     isLoading: false,
     cancelledTurn: false,
@@ -737,6 +744,7 @@ export interface ActiveSessionSync {
   setToolEvents: (events: ToolEvent[]) => void;
   setFileDiffs: (diffs: FileDiff[]) => void;
   setContextUsage: (usage: ContextUsage | null) => void;
+  setSessionCost: (cost: number) => void;
   setStreamingForSessionId: React.Dispatch<React.SetStateAction<string | null>>;
   setIsLoading: React.Dispatch<React.SetStateAction<boolean>>;
 }
@@ -858,6 +866,7 @@ export const useSessionStore = () => {
     sync.setToolEvents(s.toolEvents);
     sync.setFileDiffs(s.fileDiffs);
     sync.setContextUsage(s.contextUsage);
+    sync.setSessionCost(s.sessionCost);
     sync.setStreamingForSessionId(s.isAgentWorking ? sessionId : null);
     sync.setIsLoading(s.isLoading);
   }, []);
@@ -1364,6 +1373,40 @@ export const useSessionStore = () => {
     }
   }, []);
 
+  // Accumulate a completed turn's USD cost into the per-session running total.
+  // Keyed by sessionId, so it can NEVER bleed across sessions. Monotonic and
+  // decoupled from contextUsage — a billed compaction turn folds in here via its
+  // own message_complete, and compaction never subtracts. Idempotency is handled
+  // upstream (one message_complete per finished turn).
+  const processMessageComplete = useCallback((sessionId: string, data: { cost?: number }) => {
+    const cost = data?.cost;
+    if (!cost || cost <= 0) return;
+    let s = mapRef.current.get(sessionId);
+    if (!s) {
+      mapRef.current.set(sessionId, createEmptyState());
+      s = mapRef.current.get(sessionId)!;
+    }
+    s.sessionCost += cost;
+    if (isActive(sessionId) && syncRef.current) {
+      syncRef.current.setSessionCost(s.sessionCost);
+    }
+  }, []);
+
+  // Set the absolute per-session cost total — used to hydrate from the durable
+  // backend value (sessions.cost) on session load, so the meter is correct after
+  // a reload or backend restart before any new turn streams.
+  const setSessionCostTotal = useCallback((sessionId: string, total: number) => {
+    let s = mapRef.current.get(sessionId);
+    if (!s) {
+      mapRef.current.set(sessionId, createEmptyState());
+      s = mapRef.current.get(sessionId)!;
+    }
+    s.sessionCost = total;
+    if (isActive(sessionId) && syncRef.current) {
+      syncRef.current.setSessionCost(total);
+    }
+  }, []);
+
   // Compaction renders as its own full-width separator in the message flow, so
   // it lives as a standalone synthetic agent message (flagged isCompactionDivider)
   // carrying a single compaction inline block. 'start' keys it `compaction-<id>`;
@@ -1663,6 +1706,8 @@ export const useSessionStore = () => {
     processToolEvent,
     processFileChangeEvent,
     processContextUsage,
+    processMessageComplete,
+    setSessionCostTotal,
     processCompaction,
     processIdleEvent,
     markCancelled,
