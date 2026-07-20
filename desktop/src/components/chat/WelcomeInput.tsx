@@ -12,6 +12,7 @@ import WorkspaceCapsule from '../workspace/WorkspaceCapsule';
 import WorkspacePlusMenu from '../workspace/WorkspacePlusMenu';
 import ContextMeter from './ContextMeter';
 import ModelSelectMenu, { MODEL_PROVIDERS, displayModelName, resolveReasoningEfforts, getEffortOpacity, REASONING_EFFORT_LABELS, type ReasoningEffort } from './ModelSelectMenu';
+import { ModelHoverCard, findModelDetail } from './ModelDetailCard';
 import ReasoningEffortMenu from './ReasoningEffortMenu';
 import BashModeMenu from './BashModeMenu';
 import type { Attachment } from '../../types/chat';
@@ -235,9 +236,14 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
   // Cloud (API-key) rows, subscription "(sub)" rows, opencode groups, and local
   // endpoints are all built together (shared with the overlay) so the picker shows
   // every selectable provider — not just API-key ones.
-  const { cloudProviderIds: availableProviderIds, dynamicProviders: localProviders } = useMemo(
+  const { cloudProviderIds: availableProviderIds, cloudProviders, dynamicProviders: dynamicProvidersRaw } = useMemo(
     () => buildModelMenuProviders(workspaceContext?.availableProviders, runtime),
     [workspaceContext?.availableProviders, runtime],
+  );
+  // Featured cloud providers (catalog-enriched) render alongside the dynamic ones.
+  const localProviders = useMemo(
+    () => [...cloudProviders, ...dynamicProvidersRaw],
+    [cloudProviders, dynamicProvidersRaw],
   );
 
   // A persisted selectedModel from a prior session can point at a provider that
@@ -658,7 +664,8 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
   // Flattened provider→models list for the Model sub-view: API-key cloud
   // providers (static catalog) + dynamic ones (subs, opencode groups, long-tail).
   const slashModelProviders = useMemo(
-    () => [...MODEL_PROVIDERS.filter((p) => availableProviderIds?.includes(p.id)), ...localProviders],
+    // localProviders already includes the catalog-enriched featured cloud providers.
+    () => [...localProviders],
     [availableProviderIds, localProviders],
   );
 
@@ -1139,29 +1146,37 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
 
               {selectedModel && selectedModelHasKey ? (
                 <div className="relative group">
-                  <button
-                    onClick={() => openModelMenu()}
-                    className="flex items-center justify-center w-10 h-10 rounded-full cursor-pointer transition-opacity duration-200 hover:opacity-70"
-                    title={displayModelName(selectedModel.modelName)}
+                  <ModelHoverCard
+                    detail={findModelDetail(workspaceContext?.availableProviders, selectedModel.providerId, selectedModel.modelName)}
+                    providerName={[...localProviders, ...MODEL_PROVIDERS].find(p => p.id === selectedModel.providerId)?.name}
+                    modelId={selectedModel.modelName}
+                    isDark={isDark}
+                    placement="up"
                   >
-                    <img
-                      src={(() => {
-                        const provider = [...MODEL_PROVIDERS, ...localProviders].find(p => p.id === selectedModel.providerId);
-                        const icon = isDark ? provider?.darkIcon : provider?.lightIcon;
-                        // The opencode groups may not be built yet on a cold start
-                        // (catalog still loading) — fall back to the bundled icon so
-                        // the selector never shows a broken image.
-                        if (!icon && selectedModel.providerId.startsWith('opencode')) {
-                          return isDark ? OpencodeBlack : OpencodeWhite;
-                        }
-                        return icon;
-                      })()}
-                      alt={selectedModel.modelName}
-                      // opencode's glyph has no internal padding, so it reads larger
-                      // than the other provider icons at the same box — nudge it down.
-                      className={selectedModel.providerId.startsWith('opencode') ? 'w-4 h-4' : 'w-5 h-5'}
-                    />
-                  </button>
+                    <button
+                      onClick={() => openModelMenu()}
+                      className="flex items-center justify-center w-10 h-10 rounded-full cursor-pointer transition-opacity duration-200 hover:opacity-70"
+                      title={displayModelName(selectedModel.modelName)}
+                    >
+                      <img
+                        src={(() => {
+                          const provider = [...localProviders, ...MODEL_PROVIDERS].find(p => p.id === selectedModel.providerId);
+                          const icon = isDark ? provider?.darkIcon : provider?.lightIcon;
+                          // The opencode groups may not be built yet on a cold start
+                          // (catalog still loading) — fall back to the bundled icon so
+                          // the selector never shows a broken image.
+                          if (!icon && selectedModel.providerId.startsWith('opencode')) {
+                            return isDark ? OpencodeBlack : OpencodeWhite;
+                          }
+                          return icon;
+                        })()}
+                        alt={selectedModel.modelName}
+                        // opencode's glyph has no internal padding, so it reads larger
+                        // than the other provider icons at the same box — nudge it down.
+                        className={selectedModel.providerId.startsWith('opencode') ? 'w-4 h-4' : 'w-5 h-5'}
+                      />
+                    </button>
+                  </ModelHoverCard>
                 </div>
               ) : (
                 <button

@@ -650,15 +650,13 @@ const ModelSelectMenu = ({ isOpen, onClose, onSelectModel, selectedModel, availa
   const hoverColor = isDark ? 'hover:bg-accent-dark-tint' : 'hover:bg-accent-tint';
   const hoverBg = isDark ? 'bg-accent-dark-surface' : 'bg-accent-tint';
 
-  // When availableProviderIds is undefined (providers not yet fetched, OR
-  // the fetch failed and the catch silently left state at null), DON'T fall
-  // back to the full hardcoded list — that lies to the user about what's
-  // actually configured. Show empty so the "Add an API key in Settings"
-  // empty state below renders correctly.
-  const cloudProviders = availableProviderIds
-    ? MODEL_PROVIDERS.filter((p) => availableProviderIds.includes(p.id))
-    : [];
-  const filteredProviders = [...cloudProviders, ...(localProviders ?? [])];
+  // Featured cloud providers now arrive pre-built in localProviders (enriched from
+  // the backend models.dev catalog: full model list + capability badges), so render
+  // that list directly. We no longer filter the static MODEL_PROVIDERS here — that
+  // only carried the old hardcoded subset. availableProviderIds is kept solely for
+  // image-gen gating below. When nothing is configured localProviders is empty, so
+  // the "Add an API key in Settings" empty state still renders correctly.
+  const filteredProviders = [...(localProviders ?? [])];
 
   const imageGenOptions = getAvailableImageGenOptions(availableProviderIds || []);
   const showImageGenSelector = imageGenOptions.length >= 2 && !!onSelectImageModel;

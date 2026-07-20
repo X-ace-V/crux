@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect, useCallback, memo} from 'react';
 import { createPortal } from 'react-dom';
-import { MODEL_PROVIDERS, displayModelName, GROUP_LABELS, getModelGroup, getAvailableImageGenOptions, resolveModelCapabilities, BrainIcon, EyeIcon, type ModelProvider } from '../chat/ModelSelectMenu';
+import { displayModelName, GROUP_LABELS, getModelGroup, getAvailableImageGenOptions, resolveModelCapabilities, BrainIcon, EyeIcon, type ModelProvider } from '../chat/ModelSelectMenu';
 import type { SelectedModel } from '../../types/workspace';
 
 import ImageGenWhite from '../../assets/image-gen-white.svg';
@@ -130,16 +130,13 @@ const OverlayModelMenu = ({
 
   if (!isOpen || !anchorRect) return null;
 
-  // customProviders (live-assist mode) wins over MODEL_PROVIDERS + availableProviderIds.
-  // Normal mode appends extraProviders (local/Ollama) after the keyed cloud ones.
+  // customProviders (live-assist mode) wins. In normal mode extraProviders already
+  // carries the catalog-enriched featured cloud providers (built by the shared
+  // helper, key-gated) PLUS subs/opencode/local — so render that list directly
+  // instead of filtering the static MODEL_PROVIDERS subset.
   const baseProviders = customProviders
     ? customProviders
-    : [
-        ...(availableProviderIds
-          ? MODEL_PROVIDERS.filter((p) => availableProviderIds.includes(p.id))
-          : MODEL_PROVIDERS),
-        ...(extraProviders ?? []),
-      ];
+    : [...(extraProviders ?? [])];
 
   // Vision mode (screen viewing): drop non-vision models and any provider left
   // with none, so only screen-readable models are selectable.

@@ -49,9 +49,14 @@ const SUB_STATIC_MODELS: Record<string, string[]> = {
 };
 
 export interface ModelMenuProviders {
-  /** Static-catalog providers authorized by an API key (non-sub) — drives the
-   *  MODEL_PROVIDERS filter for the cloud rows. */
+  /** Ids of every API-key provider (non-sub) — used for image-gen gating and
+   *  "does the selected model have a key" checks. */
   cloudProviderIds: string[];
+  /** Featured cloud providers (OpenAI/Anthropic/Google/xAI/OpenRouter) with their
+   *  FULL models.dev catalog model list + capability badges, key-gated. Icons/name
+   *  come from the bundled MODEL_PROVIDERS entry. Render these instead of filtering
+   *  MODEL_PROVIDERS so every catalog model shows, not the old hardcoded subset. */
+  cloudProviders: ModelProvider[];
   /** Dynamic menu entries: connected subscriptions ("(sub)"), saved local
    *  endpoints (Ollama), and the opencode Free/Zen/Go groups. */
   dynamicProviders: ModelProvider[];
@@ -70,6 +75,26 @@ export const buildModelMenuProviders = (
   const cloudProviderIds = avail
     .filter((p) => p.hasKey && !p.hasSubscription && !(runtime === 'cloud' && p.isLocal))
     .map((p) => p.id);
+
+  // Featured cloud providers, enriched from the backend's models.dev catalog. The
+  // model list + per-model capabilities now come from the backend (key-gated), so
+  // the picker shows the FULL catalog per provider instead of the old hardcoded
+  // arrays. Bundled MODEL_PROVIDERS supplies the icon/name and a cold-start model
+  // fallback (used only if the catalog payload hasn't arrived yet).
+  const featuredIds = new Set(MODEL_PROVIDERS.map((mp) => mp.id));
+  const cloudProviders: ModelProvider[] = avail
+    .filter((p) => p.hasKey && !p.hasSubscription && !p.isLocal && featuredIds.has(p.id))
+    .map((p) => {
+      const meta = MODEL_PROVIDERS.find((mp) => mp.id === p.id)!;
+      return {
+        id: p.id,
+        name: meta.name,
+        darkIcon: meta.darkIcon,
+        lightIcon: meta.lightIcon,
+        models: p.models?.length ? p.models : (meta.models ?? []),
+        capabilities: p.modelCapabilities,
+      };
+    });
 
   // Subscriptions (work on cloud too) + local endpoints (off-cloud only). The
   // backend's connect-time model capture can return [], so subs fall back to the
@@ -130,7 +155,6 @@ export const buildModelMenuProviders = (
   // Long-tail providers connected via the "Connect a provider" catalog: they
   // aren't in the static MODEL_PROVIDERS list, so surface them as dynamic rows
   // with their catalog model list (sent straight to opencode, which routes them).
-  const featuredIds = new Set(MODEL_PROVIDERS.map((mp) => mp.id));
   const longTail: ModelProvider[] = avail
     .filter((p) =>
       p.hasKey && !p.hasSubscription && !p.isLocal &&
@@ -149,5 +173,5 @@ export const buildModelMenuProviders = (
       capabilities: p.modelCapabilities,
     }));
 
-  return { cloudProviderIds, dynamicProviders: [...subsLocal, ...opencodeGroups, ...longTail] };
+  return { cloudProviderIds, cloudProviders, dynamicProviders: [...subsLocal, ...opencodeGroups, ...longTail] };
 };

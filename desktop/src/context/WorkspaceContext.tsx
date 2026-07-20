@@ -503,6 +503,32 @@ export const WorkspaceProvider = ({ children }: WorkspaceProviderProps) => {
     return () => window.removeEventListener('user-storage-ready', handleUserReady);
   }, []);
 
+  // Cross-window model sync (desktop ↔ overlay). selectedModel is persisted to
+  // localStorage, which both windows share (same origin, default partition), but
+  // each window only READ it once at startup — so the pre-warmed overlay (created
+  // at boot, before any selection) never saw a later pick, leaving it model-less.
+  // A localStorage `storage` event fires in every same-origin window EXCEPT the
+  // one that wrote, so this keeps both in lockstep. We update state directly (no
+  // write-back) to avoid a feedback loop.
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      // userStorage prefixes keys with crux:<userId>:; match the suffix. A
+      // localStorage.clear() fires with key === null — re-read in that case too.
+      if (e.key !== null && !e.key.endsWith('workspace_selected_model')) return;
+      let next: SelectedModel | null = null;
+      try {
+        const stored = userStorage.getItem('workspace_selected_model');
+        next = stored ? JSON.parse(stored) : null;
+      } catch { return; }
+      const cur = selectedModelRef.current;
+      if (cur?.providerId === next?.providerId && cur?.modelName === next?.modelName) return;
+      setSelectedModelState(next);
+      selectedModelRef.current = next;
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
+
   const [availableProviders, setAvailableProviders] = useState<ProviderStatus[] | null>(null);
 
   const refreshProviders = useCallback(async () => {

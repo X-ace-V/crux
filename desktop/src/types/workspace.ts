@@ -550,6 +550,28 @@ export interface SelectedModel {
   modelName: string;
 }
 
+/** Rich per-model metadata from the models.dev catalog — drives the model-detail
+ *  hover card on the input-box provider icon. */
+export interface ModelDetail {
+  name: string;
+  description?: string;
+  reasoning: boolean;
+  /** reasoning_options effort enum, when the model exposes one. */
+  effort: string[];
+  vision: boolean;
+  pdf: boolean;
+  toolCall: boolean;
+  /** Context-window size in tokens (null when the catalog omits it). */
+  contextLimit: number | null;
+  /** Max output tokens (null when the catalog omits it). */
+  outputLimit: number | null;
+  /** Training-knowledge cutoff (e.g. '2026-01'). */
+  knowledge?: string;
+  releaseDate?: string;
+  /** Per-1M-token pricing when the catalog carries it. */
+  cost?: { input?: number; output?: number };
+}
+
 export interface ProviderStatus {
   id: string;
   name: string;
@@ -564,6 +586,8 @@ export interface ProviderStatus {
   modelCapabilities?: Record<string, { tools: boolean; vision: boolean; thinking: boolean; audio: boolean }>;
   /** Per-model reasoning-effort levels from models.dev — dynamic providers (opencode Zen/Go, Copilot). */
   modelEffortLevels?: Record<string, string[]>;
+  /** Per-model catalog details for the hover card — keyed by model id. */
+  modelDetails?: Record<string, ModelDetail>;
   /** Authorized via a connected OAuth subscription (ChatGPT / Copilot / Grok). */
   hasSubscription?: boolean;
   /** opencode Zen: the subset of `models` that are free (cost-0) — usable keyless. */

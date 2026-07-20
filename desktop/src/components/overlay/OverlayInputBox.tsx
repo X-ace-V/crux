@@ -3,7 +3,7 @@ import { useWorkspace } from '../../context/WorkspaceContext';
 import { useLiveAssistContextOptional } from '../../context/LiveAssistContext';
 import { useDraggable } from '../../hooks/useDraggable';
 import { useScreenStream } from '../../hooks/useScreenStream';
-import { MODEL_PROVIDERS, getReasoningEfforts, getEffortOpacity, modelSupportsVision, REASONING_EFFORT_LABELS, type ReasoningEffort, type ModelProvider } from '../chat/ModelSelectMenu';
+import { MODEL_PROVIDERS, resolveReasoningEfforts, getEffortOpacity, modelSupportsVision, REASONING_EFFORT_LABELS, type ReasoningEffort, type ModelProvider } from '../chat/ModelSelectMenu';
 import {
   LIVE_ASSIST_AVAILABLE_MODELS,
   LIVE_ASSIST_DEFAULT_MODEL,
@@ -27,6 +27,7 @@ import OpenEyeWhite from '../../assets/open-eye-white.svg';
 import OpencodeWhite from '../../assets/opencode-white.svg';
 import OpencodeBlack from '../../assets/opencode-black.svg';
 import { buildModelMenuProviders } from '../../lib/modelMenuProviders';
+import { ModelHoverCard, findModelDetail } from '../chat/ModelDetailCard';
 import UpArrowWhite from '../../assets/uparrow-white.svg';
 import UpArrowBlack from '../../assets/uparrow-black.svg';
 import SquareIcon from '../../assets/square.svg';
@@ -222,7 +223,14 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
   const isWaiting = isBusy && !hasThinkingSteps && !hasRunningToolEvents;
   const isActive = isBusy && (hasThinkingSteps || hasRunningToolEvents);
 
-  const effortConfig = selectedModel ? getReasoningEfforts(selectedModel.modelName) : null;
+  // Effort levels: prefer the catalog-driven levels the backend ships per model
+  // (models.dev reasoning_options), falling back to the static per-model map.
+  const effortConfig = useMemo(() => {
+    if (!selectedModel) return null;
+    const rawId = selectedModel.providerId === 'opencode-free' ? 'opencode' : selectedModel.providerId;
+    const dynamicLevels = availableProviders?.find((p) => p.id === rawId)?.modelEffortLevels?.[selectedModel.modelName];
+    return resolveReasoningEfforts(dynamicLevels, selectedModel.modelName);
+  }, [selectedModel?.providerId, selectedModel?.modelName, availableProviders]);
 
   // Bash command awaiting Allow/Deny for THIS session (No Access mode). Shown on
   // the right of the pill; the reasoning/tool status stays put on the left.
@@ -434,9 +442,14 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
   // Cloud (API-key) rows, subscription "(sub)" rows, opencode groups, and local
   // endpoints — built with the same shared helper as the main chat so the overlay
   // shows every selectable provider (subs + opencode used to be missing here).
-  const { cloudProviderIds: availableProviderIds, dynamicProviders: localProviders } = useMemo(
+  const { cloudProviderIds: availableProviderIds, cloudProviders, dynamicProviders: dynamicProvidersRaw } = useMemo(
     () => buildModelMenuProviders(availableProviders, runtime),
     [availableProviders, runtime],
+  );
+  // Featured cloud providers (catalog-enriched) render alongside the dynamic ones.
+  const localProviders = useMemo(
+    () => [...cloudProviders, ...dynamicProvidersRaw],
+    [cloudProviders, dynamicProvidersRaw],
   );
 
   // Local (Ollama/etc.) models only have the capabilities Ollama reports, so
@@ -1116,7 +1129,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
               // icon isn't in the static MODEL_PROVIDERS. Look across static + dynamic
               // providers, falling back to a generic model icon.
               const selectedProvider = selectedModel
-                ? [...MODEL_PROVIDERS, ...localProviders].find(p => p.id === selectedModel.providerId)
+                ? [...localProviders, ...MODEL_PROVIDERS].find(p => p.id === selectedModel.providerId)
                 : undefined;
               const iconSrc = liveActive && effectiveProviderData
                 ? effectiveProviderData.darkIcon
@@ -1132,27 +1145,38 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
                 ? (liveResolved?.modelId ?? effectiveProviderData?.name ?? 'Model')
                 : 'Select model';
               return (
-                <button
-                  ref={modelBtnRef}
-                  onClick={() => {
-                    // The overlay is a separate window from settings, so its
-                    // provider list can be stale after a key is saved elsewhere
-                    // — re-fetch on open so newly-keyed providers (e.g. Google)
-                    // actually appear in the picker.
-                    if (!isModelMenuOpen) void refreshProviders?.();
-                    setIsModelMenuOpen(!isModelMenuOpen);
-                  }}
-                  className="w-7 h-7 flex items-center justify-center rounded-full cursor-pointer shrink-0 mt-0.5 self-start
-                    hover:bg-white/15 transition-colors"
-                  title={title}
+                <ModelHoverCard
+                  // Live-assist auto-resolves the model, so the detail card only
+                  // makes sense for a user-picked model in normal mode.
+                  detail={liveActive ? null : findModelDetail(availableProviders, selectedModel?.providerId, selectedModel?.modelName)}
+                  providerName={selectedProvider?.name}
+                  modelId={selectedModel?.modelName ?? ''}
+                  isDark
+                  placement="up"
+                  className="shrink-0 self-start mt-0.5"
                 >
-                  <img
-                    src={iconSrc}
-                    alt="Model"
-                    className={isOpencodeIcon ? 'w-3 h-3' : 'w-5 h-5'}
-                    style={liveActive && liveDim ? { opacity: 0.55 } : undefined}
-                  />
-                </button>
+                  <button
+                    ref={modelBtnRef}
+                    onClick={() => {
+                      // The overlay is a separate window from settings, so its
+                      // provider list can be stale after a key is saved elsewhere
+                      // — re-fetch on open so newly-keyed providers (e.g. Google)
+                      // actually appear in the picker.
+                      if (!isModelMenuOpen) void refreshProviders?.();
+                      setIsModelMenuOpen(!isModelMenuOpen);
+                    }}
+                    className="w-7 h-7 flex items-center justify-center rounded-full cursor-pointer shrink-0 mt-0.5 self-start
+                      hover:bg-white/15 transition-colors"
+                    title={title}
+                  >
+                    <img
+                      src={iconSrc}
+                      alt="Model"
+                      className={isOpencodeIcon ? 'w-3 h-3' : 'w-5 h-5'}
+                      style={liveActive && liveDim ? { opacity: 0.55 } : undefined}
+                    />
+                  </button>
+                </ModelHoverCard>
               );
             })()}
 
