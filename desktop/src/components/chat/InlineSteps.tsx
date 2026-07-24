@@ -137,6 +137,10 @@ const ToolItemRow = ({
   const chevronIcon = (theme === 'dark' || isOverlayDoc()) ? ChevronDownWhite : ChevronDown;
 
   const detailText = item.detail || '';
+  // Bash detail is the full shell command — never mask/clip it. The command is
+  // the whole point of the row, so it wraps in full instead of fading to one
+  // line like a file path or URL would.
+  const isBash = (item.name || '').toLowerCase() === 'bash';
   const extraFields = item.input ? getExtraFields(item.input, detailText) : [];
   const needsExpand = extraFields.length > 0;
   const screenshotUrl = item.screenshotImageId ? getUploadedImageUrl(item.screenshotImageId) : '';
@@ -145,7 +149,8 @@ const ToolItemRow = ({
     <div>
       <div
         className={`
-          flex items-center gap-1.5 text-sm font-medium font-family-satoshi
+          flex gap-1.5 text-sm font-medium font-family-satoshi
+          ${isBash ? 'items-start' : 'items-center'}
           text-[#808080] dark:text-[#808080]
           ${isActivelyStreaming ? 'animate-text-shimmer' : ''}
           ${needsExpand ? 'cursor-pointer hover:opacity-70 transition-opacity' : ''}
@@ -154,9 +159,15 @@ const ToolItemRow = ({
       >
         <span className="shrink-0">{getToolDisplayLabel(item.name)}</span>
         {detailText && (
-          <FadeClip className="font-normal opacity-70 flex-1 min-w-0">
-            : {detailText}
-          </FadeClip>
+          isBash ? (
+            <span className="font-normal opacity-70 flex-1 min-w-0 font-mono whitespace-pre-wrap break-all">
+              : {detailText}
+            </span>
+          ) : (
+            <FadeClip className="font-normal opacity-70 flex-1 min-w-0">
+              : {detailText}
+            </FadeClip>
+          )
         )}
         {needsExpand && (
           <img

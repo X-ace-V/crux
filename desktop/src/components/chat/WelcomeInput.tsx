@@ -149,6 +149,12 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
   const [isEffortMenuOpen, setIsEffortMenuOpen] = useState(false);
   const [isBashMenuOpen, setIsBashMenuOpen] = useState(false);
   const bashBtnRef = useRef<HTMLButtonElement>(null);
+  // Actual-width responsiveness for the control strip. The viewport-based
+  // `isMobile` flag can't see when an open side panel (computer/files) narrows
+  // just the chat column, so we measure the input container itself and collapse
+  // the text-bearing pills to icon-only (with tooltips) below a threshold.
+  const inputContainerRef = useRef<HTMLDivElement>(null);
+  const [isStripCompact, setIsStripCompact] = useState(false);
   const [isRuntimeMenuOpen, setIsRuntimeMenuOpen] = useState(false);
   // Workspace picker: a dropdown of folders the user has connected before
   // (derived from their past chats) for one-click reconnect without the OS
@@ -164,6 +170,19 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
   const [whatsappConnected, setWhatsappConnected] = useState(false);
   const [telegramLinked, setTelegramLinked] = useState(false);
   const [discordLinked, setDiscordLinked] = useState(false);
+
+  // Collapse the control-strip labels once the input container gets narrow
+  // (e.g. the computer/files side panel is open and squeezing the chat column).
+  // Threshold picked so the strip's icons + a comfortable textarea still fit.
+  useEffect(() => {
+    const el = inputContainerRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const check = () => setIsStripCompact(el.clientWidth < 560);
+    check();
+    const ro = new ResizeObserver(check);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   const [selectedAvatar, setSelectedAvatar] = useState<AvatarName | null>(() => getStoredAvatar());
   const [isTyping, setIsTyping] = useState(false);
@@ -999,7 +1018,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
         )
       )}
 
-      <div className={`relative w-full h-30 ${isMobile ? '' : 'max-w-200'} mt-8 ${(isWorkspaceMenuOpen || isRuntimeMenuOpen) ? 'z-30' : ''}`}>
+      <div ref={inputContainerRef} className={`relative w-full h-30 ${isMobile ? '' : 'max-w-200'} mt-8 ${(isWorkspaceMenuOpen || isRuntimeMenuOpen) ? 'z-30' : ''}`}>
         <WorkspacePlusMenu
           isOpen={isWorkspacePlusMenuOpen}
           onClose={handleClosePlusMenu}
@@ -1249,9 +1268,11 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
                       alt={runtime === 'cloud' ? 'Cloud' : 'Local'}
                       className="w-3.5 h-3.5"
                     />
-                    <span className="text-xs font-family-satoshi text-light-text-primary dark:text-white capitalize">
-                      {runtime}
-                    </span>
+                    {!isStripCompact && (
+                      <span className="text-xs font-family-satoshi text-light-text-primary dark:text-white capitalize">
+                        {runtime}
+                      </span>
+                    )}
                     {isSessionEmpty && (
                       <svg className="w-2.5 h-2.5 shrink-0 text-light-text-secondary dark:text-dark-text-secondary" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                         <path d="m6 9 6 6 6-6" />
@@ -1294,9 +1315,11 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
                     alt="Local"
                     className="w-3.5 h-3.5"
                   />
-                  <span className="text-sm font-family-satoshi text-light-text-primary dark:text-white capitalize">
-                    local
-                  </span>
+                  {!isStripCompact && (
+                    <span className="text-sm font-family-satoshi text-light-text-primary dark:text-white capitalize">
+                      local
+                    </span>
+                  )}
                 </div>
               )}
             </div>
@@ -1329,11 +1352,13 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
                   className="w-3.5 h-3.5 shrink-0"
                   style={isDark ? undefined : { filter: 'invert(1)' }}
                 />
-                <FadeClip className={`text-xs font-family-satoshi text-light-text-primary dark:text-white ${isMobile ? 'max-w-27.5' : 'max-w-45'}`}>
-                  {workspaceContext?.isInitializing
-                    ? <span className="shimmer-text">Connecting</span>
-                    : selectedFolder ? selectedFolder.name : 'Workspace'}
-                </FadeClip>
+                {!isStripCompact && (
+                  <FadeClip className={`text-xs font-family-satoshi text-light-text-primary dark:text-white ${isMobile ? 'max-w-27.5' : 'max-w-45'}`}>
+                    {workspaceContext?.isInitializing
+                      ? <span className="shimmer-text">Connecting</span>
+                      : selectedFolder ? selectedFolder.name : 'Workspace'}
+                  </FadeClip>
+                )}
                 <svg
                   className={`w-2.5 h-2.5 shrink-0 text-light-text-secondary dark:text-dark-text-secondary transition-transform duration-200 ${isWorkspaceMenuOpen ? 'rotate-180' : ''}`}
                   viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"
@@ -1454,16 +1479,20 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
                     type="button"
                     ref={bashBtnRef}
                     onClick={() => setIsBashMenuOpen((o) => !o)}
-                    title="Bash access for this chat"
+                    title={`Bash access for this chat — ${bashMode === 'full_access' ? 'Full Access' : 'No Access'}`}
                     className="flex items-center gap-1.5 cursor-pointer transition-opacity duration-200 hover:opacity-70"
                   >
-                    {/* Plain shield outline — unchanged between modes. */}
-                    <svg className="w-3.5 h-3.5 shrink-0 text-light-text-secondary dark:text-dark-text-secondary" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    {/* Shield outline. Normally neutral (the label carries the
+                        mode); when the strip collapses to icon-only we tint the
+                        shield green/red so the access state is still readable. */}
+                    <svg className={`w-3.5 h-3.5 shrink-0 ${isStripCompact ? (bashMode === 'full_access' ? 'text-green-600 dark:text-green-400' : 'text-red-500 dark:text-red-400') : 'text-light-text-secondary dark:text-dark-text-secondary'}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                       <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
                     </svg>
-                    <span className={`text-xs font-family-satoshi ${bashMode === 'full_access' ? 'text-green-600 dark:text-green-400' : 'text-red-500 dark:text-red-400'}`}>
-                      {bashMode === 'full_access' ? 'Full Access' : 'No Access'}
-                    </span>
+                    {!isStripCompact && (
+                      <span className={`text-xs font-family-satoshi ${bashMode === 'full_access' ? 'text-green-600 dark:text-green-400' : 'text-red-500 dark:text-red-400'}`}>
+                        {bashMode === 'full_access' ? 'Full Access' : 'No Access'}
+                      </span>
+                    )}
                   </button>
                   <BashModeMenu
                     isOpen={isBashMenuOpen}

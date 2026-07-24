@@ -3,6 +3,7 @@ import type React from 'react';
 import { useDraggable } from '../../hooks/useDraggable';
 import { useWorkspace } from '../../context/WorkspaceContext';
 import OverlayMessageBubble from './OverlayMessageBubble';
+import CruxLogoLoader from '../chat/CruxLogoLoader';
 import ContextMeter from '../chat/ContextMeter';
 import expandIcon from '../../assets/expand-white.svg';
 import shrinkIcon from '../../assets/shrink-white.svg';
@@ -44,7 +45,7 @@ const PROVIDER_ICON: Record<string, string> = {
 };
 
 const OverlayResponseBox = ({ isVisible, windowed = false, dragOffset, registerDragEl, onBoxDragStart }: OverlayResponseBoxProps) => {
-  const { messages, selectedModel } = useWorkspace();
+  const { messages, selectedModel, isLoading } = useWorkspace();
   const scrollRef = useRef<HTMLDivElement>(null);
   const [isExpanded, setIsExpanded] = useState(false);
 
@@ -83,7 +84,7 @@ const OverlayResponseBox = ({ isVisible, windowed = false, dragOffset, registerD
     if (scrollRef.current) {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     }
-  }, [messages]);
+  }, [messages, isLoading]);
 
   if (!isVisible || messages.length === 0) return null;
 
@@ -166,6 +167,14 @@ const OverlayResponseBox = ({ isVisible, windowed = false, dragOffset, registerD
         {messages.map((msg, i) => (
           <OverlayMessageBubble key={i} message={msg} />
         ))}
+        {/* Top-level "waiting" loader — mirrors the desktop ChatStream so the
+            crux mark appears the instant a message is sent, during the gap
+            before the agent's first thinking/tool event lands. Once the agent
+            bubble is appended the last message is no longer the user's, so this
+            hands off cleanly to the InlineSteps streaming loader. */}
+        {isLoading && messages.length > 0 && messages[messages.length - 1].role === 'user' && (
+          <CruxLogoLoader />
+        )}
       </div>
     </div>
   );
