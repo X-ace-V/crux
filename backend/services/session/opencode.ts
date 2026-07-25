@@ -130,8 +130,11 @@ const buildFullModeConfig = async (cwd: string, username?: string | null, gateBa
     websearch: 'allow',
     webfetch: 'allow',
     // Connected folder: the agent reads, writes, and runs commands freely
-    // ANYWHERE inside it (incl. subfolders) with no per-action prompt;
-    // external_directory: 'deny' still walls it off from anything outside.
+    // ANYWHERE inside it (incl. subfolders) with no per-action prompt.
+    // external_directory: 'allow' lets full-mode sessions reach paths outside
+    // the connected folder too — users often keep related work in sibling
+    // directories and need the agent to operate across them. Sandbox mode
+    // (buildSandboxModeConfig) keeps this 'deny' so isolation still holds.
     read: 'allow',
     write: 'allow',
     edit: 'allow',
@@ -141,7 +144,7 @@ const buildFullModeConfig = async (cwd: string, username?: string | null, gateBa
     list: 'allow',
     patch: 'allow',
     notebook_edit: 'allow',
-    external_directory: 'deny',
+    external_directory: 'allow',
   },
   plugin: [CUSTOM_PLUGIN_URL, ...buildUserPluginUrls(username)],
   mcp: await buildMCPConfig(),
