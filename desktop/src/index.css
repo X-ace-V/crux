@@ -1161,6 +1161,104 @@ html.glass .glass-surface .to-dark-input {
     overlay-google-hue 4s linear infinite;
 }
 
+/* --- Dynamic Island (docked overlay pill) --- */
+
+/* Open eases with a slight overshoot so the pill lands with a spring feel;
+   close is a plain decel with no bounce. */
+:root {
+  --island-ease-open: cubic-bezier(0.32, 1.36, 0.48, 1);
+  --island-ease-close: cubic-bezier(0.4, 0, 0.2, 1);
+  --island-open-ms: 420ms;
+  --island-close-ms: 300ms;
+}
+
+/* Outer container mirrors the wrapper's width morph so the interactive hover
+   region stays tight to the visible capsule (no dead click zone). */
+.overlay-island-outer {
+  transition:
+    width var(--island-open-ms) var(--island-ease-open),
+    transform var(--island-open-ms) var(--island-ease-open);
+}
+.overlay-island-outer-compact {
+  transition:
+    width var(--island-close-ms) var(--island-ease-close),
+    transform var(--island-close-ms) var(--island-ease-close);
+}
+
+.overlay-island {
+  border-radius: 26px;
+}
+/* Fully-open resting state keeps only the fast height transition, so typing
+   growth stays snappy instead of inheriting the springy morph ease. */
+.overlay-island-settled {
+  transition: height 100ms ease-out;
+}
+.overlay-island-opening {
+  transition:
+    height var(--island-open-ms) var(--island-ease-open),
+    border-radius var(--island-open-ms) var(--island-ease-open),
+    background-color var(--island-open-ms) var(--island-ease-open),
+    border-color var(--island-open-ms) var(--island-ease-open);
+}
+/* Compact island: pure black notch capsule. Frost layers are stripped so it
+   reads as solid hardware black rather than glass. */
+.overlay-frost.overlay-island-compact {
+  /* Flush against the notch: square-ish top corners so the capsule reads as
+     an extension of the hardware notch, rounded only where it descends. */
+  border-radius: 6px 6px 18px 18px;
+  background-color: #000;
+  background-image: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: none;
+  transition:
+    height var(--island-close-ms) var(--island-ease-close),
+    border-radius var(--island-close-ms) var(--island-ease-close),
+    background-color var(--island-close-ms) var(--island-ease-close),
+    border-color var(--island-close-ms) var(--island-ease-close);
+}
+
+/* Compact row and full body crossfade inside the same morphing wrapper. */
+.overlay-island-compact-row {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 14px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 140ms ease;
+}
+.overlay-island-compact .overlay-island-compact-row {
+  opacity: 1;
+  transition-delay: 120ms;
+}
+
+.overlay-island-body {
+  transition: opacity 180ms ease 120ms;
+}
+.overlay-island-compact .overlay-island-body {
+  opacity: 0;
+  /* Visibility flips only after the fade so hidden controls can't be focused. */
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 120ms ease, visibility 0s 120ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .overlay-island-outer,
+  .overlay-island-outer-compact,
+  .overlay-island,
+  .overlay-island-settled,
+  .overlay-island-opening,
+  .overlay-frost.overlay-island-compact,
+  .overlay-island-compact-row,
+  .overlay-island-body {
+    transition: none !important;
+  }
+}
+
 @keyframes overlay-fade-in {
   from {
     opacity: 0;

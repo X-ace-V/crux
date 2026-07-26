@@ -99,17 +99,25 @@ export const EnvironmentProvider = ({ children, initialOverlay = false }: { chil
 
   // Sync overlay state with Electron so the native window updates (click-through, always-on-top)
   const setOverlayMode = useCallback((enabled: boolean, payload?: { sessionId?: string | null }) => {
-    setOverlayModeState(enabled);
+    // The dedicated overlay window (initialOverlay) IS the overlay — its mode
+    // never changes for its own renderer. "Switch to desktop" from inside it is
+    // a hand-off: the IPC hides this window and shows the desktop one. Flipping
+    // local state here would stick (the window is hidden, not destroyed, and
+    // no overlay-mode-changed is ever sent back to it), so the next summon
+    // would render desktop-only surfaces (WorkspaceToast/ApiKeyToast) on top
+    // of the overlay's own status banner — duplicate toasts.
+    if (!initialOverlay) setOverlayModeState(enabled);
     window.electronAPI?.setOverlayMode?.(enabled, payload);
-  }, []);
+  }, [initialOverlay]);
 
   // Electron main process can also push overlay changes (e.g. hotkey toggle)
   useEffect(() => {
+    if (initialOverlay) return; // overlay window's mode is pinned true
     const cleanup = window.electronAPI?.onOverlayModeChanged?.((enabled) => {
       setOverlayModeState(enabled);
     });
     return () => { cleanup?.(); };
-  }, []);
+  }, [initialOverlay]);
 
   const toggleEnvironment = useCallback(() => {
     setIsOpen(prev => !prev);

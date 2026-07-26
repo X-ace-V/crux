@@ -130,7 +130,8 @@ export const sendAgentMessage = async (
   imageModel?: string,
   variant?: string,
   runtime?: 'local' | 'cloud',
-  bashMode?: BashMode
+  bashMode?: BashMode,
+  surface?: 'overlay' | 'desktop'
 ): Promise<ChatResponse> => {
   const { data } = await api.post('/chat', {
     message,
@@ -144,6 +145,7 @@ export const sendAgentMessage = async (
     variant,
     runtime,
     bashMode,
+    surface,
   } as ChatRequest, {
     timeout: 180000,
   });

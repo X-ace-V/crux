@@ -20,6 +20,26 @@ const DRAG_IDS = ['pill', 'chat', 'live'] as const;
 type DragId = (typeof DRAG_IDS)[number];
 type DragOffset = { x: number; y: number };
 
+// Releasing the pill within this distance of its docked top-center spot snaps
+// it home (offset cleared), which re-enables the Dynamic Island behavior.
+const SNAP_BACK_RADIUS_PX = 48;
+
+// ── Notch geometry ──
+// The overlay window starts at display.bounds (y=0), so the menu-bar/notch row
+// is inside the window: the docked cluster sits BELOW the menu bar, and the
+// compact working island glides UP flush against the top edge, where its
+// squared top corners make it read as an extension of the hardware notch.
+// Docked cluster offset below the menu-bar row. 24px matches the old top-6
+// offset the cluster had when the window started at workArea.y.
+const CLUSTER_DOCK_MARGIN_PX = 24;
+
+// Menu-bar strip height of the display the window was created on — main passes
+// it via the overlay URL (see createOverlayWindow).
+const parseMenuBarHeightParam = (): number => {
+  const raw = Number(new URLSearchParams(window.location.search).get('menuBarHeight'));
+  return Number.isFinite(raw) && raw > 0 ? raw : 0;
+};
+
 /**
  * Root component for the transparent overlay window. Renders a draggable input
  * pill and response box over the user's desktop. Manages Electron mouse
@@ -31,6 +51,7 @@ const OverlayRoot = () => {
   const { sessionId, messages, isAgentWorking } = useWorkspace();
   const liveAssist = useLiveAssistContext();
   const { isLive: liveActive, isCursorLocked, stop: stopLiveAssist } = liveAssist;
+  const [menuBarHeight] = useState(parseMenuBarHeightParam);
   // The answer surface is shown whenever the active (non-live) session has any
   // messages — so opening the overlay on an EXISTING chat shows the whole
   // conversation immediately, and switching sessions reflects the new one. A
@@ -248,6 +269,14 @@ const OverlayRoot = () => {
     const onUp = () => {
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);
+      // Pill only: releasing near the dock snaps it home so the island
+      // behavior (keyed off a zero offset) turns back on.
+      const releasedOffset = boxOffsetsRef.current[id];
+      if (id === 'pill' && (releasedOffset.x || releasedOffset.y)
+        && Math.hypot(releasedOffset.x, releasedOffset.y) <= SNAP_BACK_RADIUS_PX) {
+        boxOffsetsRef.current = { ...boxOffsetsRef.current, pill: { x: 0, y: 0 } };
+        applyTransform('pill', { x: 0, y: 0 });
+      }
       // Persist the dragged position into state so a later re-render keeps it.
       commitOffsets({ ...boxOffsetsRef.current });
     };
@@ -267,6 +296,12 @@ const OverlayRoot = () => {
     // is absolutely centred near the top and the boxes move via pure CSS drag
     // transforms — nothing resizes the OS window, so there is no geometry
     // desync to flicker or left-shift on open / app-switch.
+    const clusterTop = menuBarHeight + CLUSTER_DOCK_MARGIN_PX;
+    // How far the compact island travels up from the docked pill to sit flush
+    // against the notch (top: 0). The cluster has 8px inner padding above the
+    // pill.
+    const compactNotchRise = clusterTop + 8;
+
     return (
       <div
         className={`fixed inset-0 pointer-events-none font-family-satoshi ${
@@ -277,8 +312,8 @@ const OverlayRoot = () => {
         <div
           ref={clusterRef}
           id="overlay-root"
-          className="absolute left-1/2 -translate-x-1/2 top-6 flex flex-col items-center gap-2 w-fit"
-          style={{ background: 'transparent', padding: 8 }}
+          className="absolute left-1/2 -translate-x-1/2 flex flex-col items-center gap-2 w-fit"
+          style={{ background: 'transparent', padding: 8, top: clusterTop }}
         >
           <div className="pointer-events-auto" data-overlay-interactive>
             <OverlayInputBox
@@ -289,6 +324,7 @@ const OverlayRoot = () => {
               dragOffset={boxOffsets.pill}
               registerDragEl={dragApi.pill.ref}
               onBoxDragStart={dragApi.pill.onStart}
+              compactRisePx={compactNotchRise}
             />
           </div>
           {/* Single shared status banner — workspace errors/warnings/status land

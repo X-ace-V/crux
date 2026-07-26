@@ -74,6 +74,8 @@ export interface UseLiveAssistReturn {
   isCapturing: boolean;
   /** What's being captured. 'voice' covers mic and system audio; 'frame' is screen. */
   captureKind: 'voice' | 'frame' | null;
+  /** Interim STT hypothesis of the words being spoken right now (mic only). */
+  interimText: string | null;
   error: UiError | null;
   resolvedProvider: ResolvedProviderInfo | null;
   costUsd: number;
@@ -162,6 +164,9 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
   const [currentSessionId, setCurrentSessionId] = useState<string | null>(null);
   const [sessionTitle, setSessionTitle] = useState<string | null>(null);
   const [audioPaused, setAudioPaused] = useState(false);
+  // Deepgram interim hypothesis of what the user is saying RIGHT NOW - the
+  // pill shows it live so understanding is visible before the turn ends.
+  const [interimText, setInterimText] = useState<string | null>(null);
   const [bubbleHidden, setBubbleHidden] = useState(false);
   const [retryStatus, setRetryStatus] = useState<{ attempt: number; maxAttempts: number } | null>(null);
   const [currentPersona, setCurrentPersona] = useState<string | null>(null);
@@ -406,6 +411,27 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
         // transcript arrival — transcripts are post-utterance and would only
         // flash for a moment after the user already stopped.
         pendingTranscriptsRef.current.push({ stream: ev.stream, text: ev.text });
+        // A final replaces the still-forming hypothesis line.
+        setInterimText(null);
+        break;
+      }
+      case 'transcript-interim': {
+        // Live "understood so far" — mic only (sys interims would flood the
+        // pill with the meeting's audio, not the user's own words).
+        if (ev.stream === 'mic' && ev.text) setInterimText(ev.text);
+        break;
+      }
+      case 'control-run': {
+        // Mac-control feedback; failures surface so "nothing happened" is
+        // never silent. Success needs no toast, the action IS the feedback.
+        if (!ev.ok) {
+          setError({
+            title: 'Mac control failed',
+            body: ev.summary.slice(0, 140),
+            terminal: false,
+            severity: 'warning',
+          });
+        }
         break;
       }
       case 'vad': {
@@ -463,6 +489,7 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
         // Voice is different: a previous turn's speech is stale the moment a
         // new answer starts streaming.
         playerRef.current?.stop();
+        setInterimText(null);
         // Flush any pending transcripts as a single user message. The raw
         // spoken text goes straight into the bubble — no "You:" / "Audio:"
         // prefixes, no emoji badges; the bubble's right-aligned styling
@@ -779,6 +806,7 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
     captureLoopRef.current = null;
     clearAnnotations();
     setIsMarkingScreen(false);
+    setInterimText(null);
     playerRef.current?.stop();
     if (sysUnmuteTimerRef.current) {
       clearTimeout(sysUnmuteTimerRef.current);
@@ -961,7 +989,7 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
   return {
     state, isLive, keyCheckDone, noKey, hasDeepgramKey,
     liveMessages, visionMessageIds, watchingScreen, screenError,
-    isCapturing, captureKind,
+    isCapturing, captureKind, interimText,
     error, resolvedProvider, costUsd,
     currentSessionId, sessionTitle, audioPaused, bubbleHidden,
     retryStatus,

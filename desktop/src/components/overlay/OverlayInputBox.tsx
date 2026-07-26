@@ -2,6 +2,7 @@ import { useState, useRef, useCallback, useEffect, useMemo, memo} from 'react';
 import { useWorkspace } from '../../context/WorkspaceContext';
 import { useLiveAssistContextOptional } from '../../context/LiveAssistContext';
 import { useDraggable } from '../../hooks/useDraggable';
+import { useIslandState } from '../../hooks/useIslandState';
 import { useScreenStream } from '../../hooks/useScreenStream';
 import { MODEL_PROVIDERS, resolveReasoningEfforts, getEffortOpacity, modelSupportsVision, REASONING_EFFORT_LABELS, type ReasoningEffort, type ModelProvider } from '../chat/ModelSelectMenu';
 import {
@@ -54,10 +55,28 @@ interface OverlayInputBoxProps {
   dragOffset?: { x: number; y: number };
   registerDragEl?: (el: HTMLElement | null) => void;
   onBoxDragStart?: (e: React.MouseEvent) => void;
+  /** Compact-island upward travel so it docks in the menu-bar/notch row. */
+  compactRisePx?: number;
 }
 
 const MIN_BOX_H = 48;
 const MAX_BOX_H = 200;
+
+// ── Dynamic Island geometry ──
+const PILL_WIDTH_PX = 520;
+const COMPACT_WIDTH_PX = 320;
+const COMPACT_HEIGHT_PX = 36;
+// Body width is pinned so text never rewraps while the wrapper animates, the
+// shrinking wrapper just clips it. Pill width minus the 1px border each side.
+const EXPANDED_BODY_WIDTH_PX = PILL_WIDTH_PX - 2;
+// Slightly past the 420ms open transition, after which the wrapper hands
+// height back to the fast typing-growth transition.
+const EXPAND_SETTLE_MS = 460;
+// Tail of the streaming answer shown in the compact island when no
+// tool/reasoning chip is available.
+const COMPACT_TAIL_CHARS = 42;
+// Interim speech hypothesis shown in the live status row - one line only.
+const INTERIM_TAIL_CHARS = 56;
 // Persona editor needs more vertical room — a 3000-char body can easily run
 // 30+ lines. Capped separately from the normal input so we don't make every
 // chat message box huge.
@@ -101,6 +120,13 @@ function getArcBackground(providerId: string | undefined): string {
   return `conic-gradient(from var(--arc-angle), transparent 0deg, transparent 260deg, ${colors}00 280deg, ${colors}B3 310deg, ${colors}E6 330deg, ${colors}B3 350deg, transparent 360deg)`;
 }
 
+// Static provider dot for compact-island moments when the arc is not spinning.
+function getProviderDotColor(providerId: string | undefined): string {
+  const colors = providerId ? PROVIDER_ARC_COLORS[providerId] : undefined;
+  if (!colors) return 'rgba(255,255,255,0.85)';
+  return Array.isArray(colors) ? colors[0] : colors;
+}
+
 // Live Assist uses a fixed amber arc — same pale amber the old halo glow
 // used (hsl(40 80% 80%)). Stays consistent regardless of which LLM the
 // resolver picks, so the visual signature "this is Live Assist listening"
@@ -108,6 +134,8 @@ function getArcBackground(providerId: string | undefined): string {
 // single-color arcs for visual consistency.
 const LIVE_ASSIST_ARC_BACKGROUND =
   `conic-gradient(from var(--arc-angle), transparent 0deg, transparent 260deg, hsl(40 80% 80% / 0) 280deg, hsl(40 80% 80% / 0.7) 310deg, hsl(40 80% 80% / 0.95) 330deg, hsl(40 80% 80% / 0.7) 350deg, transparent 360deg)`;
+// Same amber signature for the compact island's static dot.
+const LIVE_ASSIST_DOT_COLOR = 'hsl(40 80% 80%)';
 
 /**
  * Floating draggable input pill for overlay mode. Supports text input, file
@@ -115,7 +143,7 @@ const LIVE_ASSIST_ARC_BACKGROUND =
  * menus and settings bar render above or below the pill depending on which
  * screen half it occupies.
  */
-const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDesktop, windowed = false, dragOffset, registerDragEl, onBoxDragStart }: OverlayInputBoxProps) => {
+const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDesktop, windowed = false, dragOffset, registerDragEl, onBoxDragStart, compactRisePx = 0 }: OverlayInputBoxProps) => {
   // `isLoading` from useWorkspace() is intentionally NOT destructured: it
   // fires during the brief DB fetch when the overlay mounts / switches
   // session, which is not the same as "agent is producing a response"
@@ -260,6 +288,32 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
   const liveResolved = liveAssist?.resolvedProvider ?? null;
   const isEditingPersona = !!(liveAssist && liveAssist.isEditingPersona);
 
+  // ── Dynamic Island state ──
+  // Dragging the pill off its dock detaches it: island behavior fully off,
+  // always expanded. OverlayRoot snaps the offset back to zero when the pill
+  // is released near the dock, which re-enables the island.
+  const isDetached = windowed && (pillOffset.x !== 0 || pillOffset.y !== 0);
+  const [isInputFocused, setIsInputFocused] = useState(false);
+  // Live Assist deliberately does NOT fold into the island (reverted, a
+  // dedicated live surface is planned); only normal agent work compacts.
+  const islandMode = useIslandState({
+    enabled: windowed && !isDetached && !liveActive,
+    isBusy,
+    isHovered,
+    isInputActive: isInputFocused || isTyping || inputText.length > 0,
+    forceExpanded: !!pendingApproval || isEditingPersona,
+  });
+  const isCompact = islandMode === 'compact';
+
+  // The open transition has a slight overshoot; once it settles, hand height
+  // back to the fast 100ms transition so typing growth stays snappy.
+  const [islandSettled, setIslandSettled] = useState(true);
+  useEffect(() => {
+    if (isCompact) { setIslandSettled(false); return; }
+    const timer = setTimeout(() => setIslandSettled(true), EXPAND_SETTLE_MS);
+    return () => clearTimeout(timer);
+  }, [isCompact]);
+
   // Seed the draft when the editor opens; focus the textarea so the user can
   // type immediately. On close we clear the draft AND reset boxHeight so the
   // pill snaps back to its compact form — otherwise the auto-resize effect's
@@ -325,6 +379,12 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
   const liveStatusText = (() => {
     if (!liveActive || !liveAssist) return '';
     if (liveAssist.audioPaused) return 'Muted. Press Cmd/Ctrl+M to resume';
+    // Live hypothesis of what the user is saying beats every generic status:
+    // seeing your own words appear mid-sentence IS the "I hear you" signal.
+    if (liveAssist.interimText && liveCapturing) {
+      const tail = liveAssist.interimText.slice(-INTERIM_TAIL_CHARS);
+      return tail.length < liveAssist.interimText.length ? `…${tail}` : tail;
+    }
     if (liveSeeingScreen) return 'Looking at your screen…';
     if (liveCapturing) return 'Listening…';
     if (liveAssist.state === 'reconnecting') return 'Reconnecting…';
@@ -717,6 +777,19 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
   // mode it reflects whichever LLM the live resolver picked.
   const showArc = isSending || isWaiting || isActive || (liveActive && liveCapturing);
 
+  // One-line copy for the compact island: live status, tool/reasoning chip,
+  // or the tail of the streaming answer, in that order.
+  const lastMessage = messages[messages.length - 1];
+  const streamingBody = lastMessage?.role === 'agent' && lastMessage.isStreaming
+    ? lastMessage.content.trim()
+    : '';
+  const streamingTail = streamingBody.length > COMPACT_TAIL_CHARS
+    ? `…${streamingBody.slice(-COMPACT_TAIL_CHARS)}`
+    : streamingBody;
+  const compactStatusText = liveActive
+    ? liveStatusText
+    : (statusText || streamingTail || (isBusy ? 'Working' : 'Ready'));
+
   const plusIcon = PlusWhite;
 
   // Compute top position: if in bottom half, the box grows upward (anchor bottom edge)
@@ -728,14 +801,20 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
         // window, so the chat box stays put while the pill moves.
         position: 'relative',
         zIndex: (isPlusMenuOpen || isModelMenuOpen || isFileMenuOpen) ? 10001 : 9999,
-        width: 520,
-        transform: (pillOffset.x || pillOffset.y) ? `translate(${pillOffset.x}px, ${pillOffset.y}px)` : undefined,
+        // Container width follows the island morph so the interactive hover
+        // region stays tight to the visible capsule (no dead click zone).
+        width: isCompact ? COMPACT_WIDTH_PX : PILL_WIDTH_PX,
+        // Compact rides up into the menu-bar/notch row (compactRisePx from
+        // OverlayRoot); drag offsets win when the pill is detached.
+        transform: (pillOffset.x || pillOffset.y)
+          ? `translate(${pillOffset.x}px, ${pillOffset.y}px)`
+          : (isCompact && compactRisePx > 0 ? `translateY(-${compactRisePx}px)` : undefined),
       }
     : {
         position: 'fixed',
         left: position.x,
         zIndex: (isPlusMenuOpen || isModelMenuOpen || isFileMenuOpen) ? 10001 : 9999,
-        width: 520,
+        width: PILL_WIDTH_PX,
       };
 
   if (!windowed) {
@@ -762,13 +841,16 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
       // Anchor for overlay panels (search modal) so they open aligned to the pill.
       data-overlay-pill
       style={containerStyle}
-      className="flex flex-col items-center cursor-grab active:cursor-grabbing"
+      className={`flex flex-col items-center cursor-grab active:cursor-grabbing overlay-island-outer ${isCompact ? 'overlay-island-outer-compact' : ''}`}
     >
       {/* Avatar buddy — absolutely positioned above the pill, out of flow so
           the pill can be dragged (or initially render) flush to the viewport
           top; avatar simply clips above the screen when there's no room. */}
       {selectedAvatar && (
-        <div className="absolute bottom-full left-0 w-full px-6 pointer-events-none">
+        <div
+          className="absolute bottom-full left-0 w-full px-6 pointer-events-none"
+          style={{ opacity: isCompact ? 0 : 1, transition: 'opacity 160ms ease' }}
+        >
           <AvatarBuddy avatarName={selectedAvatar} state={avatarState} />
         </div>
       )}
@@ -807,7 +889,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
 
       {/* Vision-mode guard: screen viewing is on but the model can't read frames.
           Send is blocked until the user picks a vision model (or stops viewing). */}
-      {isScreenViewing && !modelHasVision && (
+      {isScreenViewing && !modelHasVision && !isCompact && (
         <div className="flex items-center gap-1.5 px-3 mb-1 self-start">
           <img src={OpenEyeWhite} alt="" className="w-3.5 h-3.5" style={{ filter: 'brightness(0) saturate(100%) invert(60%) sepia(60%) saturate(1200%) hue-rotate(355deg)' }} />
           <span className="text-xs font-family-satoshi" style={{ color: '#f59e0b' }}>
@@ -822,7 +904,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
             Assist audio/frame capture. Normal mode uses provider brand
             colors; Live Assist uses its own fixed palette so the visual
             identity doesn't flip between sessions. */}
-        {showArc && (() => {
+        {showArc && !isCompact && (() => {
           const useLiveArc = liveActive && liveCapturing;
           return (
             <div
@@ -833,14 +915,44 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
         })()}
 
         <div
-          style={{ height: (isIdle || isEditingPersona) ? boxHeight : MIN_BOX_H }}
+          style={{ height: isCompact ? COMPACT_HEIGHT_PX : ((isIdle || isEditingPersona) ? boxHeight : MIN_BOX_H) }}
           className={`
-            relative z-10 w-full rounded-[26px] flex flex-col overflow-hidden
-            overlay-frost
-            border border-white/15
-            transition-[height] duration-100 ease-out
+            relative z-10 w-full flex flex-col overflow-hidden
+            overlay-frost overlay-island border
+            ${isCompact
+              ? 'border-transparent overlay-island-compact'
+              : `border-white/15 ${islandSettled ? 'overlay-island-settled' : 'overlay-island-opening'}`}
           `}
         >
+          {/* Compact island row, crossfades in while the wrapper morphs. */}
+          <div className="overlay-island-compact-row" aria-hidden={!isCompact}>
+            {showArc ? (
+              <span
+                className={`overlay-arc-track rounded-full shrink-0 ${!liveActive && effectiveProviderId === 'google' ? 'google' : ''}`}
+                style={{
+                  width: 16,
+                  height: 16,
+                  background: liveActive ? LIVE_ASSIST_ARC_BACKGROUND : getArcBackground(effectiveProviderId),
+                }}
+              />
+            ) : (
+              <span
+                className="rounded-full shrink-0"
+                style={{
+                  width: 8,
+                  height: 8,
+                  backgroundColor: liveActive ? LIVE_ASSIST_DOT_COLOR : getProviderDotColor(effectiveProviderId),
+                }}
+              />
+            )}
+            <span className={`flex-1 min-w-0 truncate text-xs font-family-satoshi text-white/80 ${showArc ? 'animate-text-shimmer' : ''}`}>
+              {compactStatusText}
+            </span>
+          </div>
+
+          {/* Full pill body, width pinned so the shrinking wrapper clips it
+              instead of rewrapping its content mid-morph. */}
+          <div className="overlay-island-body flex flex-col flex-1 min-h-0" style={{ width: EXPANDED_BODY_WIDTH_PX }}>
           {isEditingPersona ? (
             // Persona editor: column layout — header · textarea · footer.
             // The textarea drives the pill's height (scrollHeight → inline
@@ -1053,6 +1165,8 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
                   }
                 }}
                 onKeyDown={handleKeyDown}
+                onFocus={() => setIsInputFocused(true)}
+                onBlur={() => setIsInputFocused(false)}
                 rows={1}
                 className="
                   flex-1 bg-transparent resize-none outline-none
@@ -1261,6 +1375,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
             )}
           </div>
           )}
+          </div>
 
         </div>
       </div>
@@ -1274,7 +1389,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
           never moves no matter where it's been dragged. */}
       <div
         className="w-full flex justify-center relative z-0"
-        style={{ visibility: isHovered ? 'visible' : 'hidden' }}
+        style={{ visibility: isHovered && !isCompact ? 'visible' : 'hidden' }}
       >
         <OverlaySettingsBar
           isVisible

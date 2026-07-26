@@ -32,6 +32,8 @@ export interface WalkthroughSegment {
 export type LiveAssistEvent =
   | { type: 'state'; state: 'idle' | 'connecting' | 'listening' | 'reconnecting' | 'stopped' | 'thinking' }
   | { type: 'transcript'; stream: 'mic' | 'sys'; text: string; durationMs: number; endedAt: number }
+  | { type: 'transcript-interim'; stream: 'mic' | 'sys'; text: string }
+  | { type: 'control-run'; ok: boolean; summary: string }
   | { type: 'error'; code: LiveAssistErrorCode | string; message: string; terminal: boolean; providerId?: string }
   | { type: 'provider-resolved'; providerId: string; modelId: string; source: string }
   | { type: 'frame-ack'; hash: string; ageMs: number }
@@ -376,6 +378,16 @@ export class LiveAssistClient {
           durationMs: Number(msg.durationMs || 0),
           endedAt: Number(msg.endedAt || Date.now()),
         });
+        break;
+      case 'transcript-interim':
+        this.emit({
+          type: 'transcript-interim',
+          stream: msg.stream === 'sys' ? 'sys' : 'mic',
+          text: String(msg.text || ''),
+        });
+        break;
+      case 'control-run':
+        this.emit({ type: 'control-run', ok: !!msg.ok, summary: String(msg.summary || '') });
         break;
       case 'provider-resolved':
         this.emit({

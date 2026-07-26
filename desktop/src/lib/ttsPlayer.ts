@@ -47,7 +47,7 @@ export class TtsPlayer {
    */
   enqueuePcm(audioBase64: string, sampleRate: number): void {
     try {
-      const ctx = this.ensureCtx();
+      const ctx = this.ensureCtx(sampleRate);
       const bytes = base64ToBytes(audioBase64);
       const sampleCount = bytes.length >> 1;
       if (sampleCount === 0) return;
@@ -98,9 +98,20 @@ export class TtsPlayer {
     this.ctx = null;
   }
 
-  private ensureCtx(): AudioContext {
-    if (!this.ctx || this.ctx.state === 'closed') {
-      this.ctx = new AudioContext();
+  private ensureCtx(sampleRate?: number): AudioContext {
+    // A context whose rate differs from the incoming PCM resamples each
+    // scheduled buffer independently, and the per-chunk resampler resets are
+    // audible as a rough, hoarse texture. Matching the context rate keeps one
+    // continuous stream (the OS does any device-rate conversion statefully).
+    const wrongRate = sampleRate !== undefined
+      && this.ctx !== null
+      && this.ctx.sampleRate !== sampleRate
+      && this.activeCount === 0;
+    if (!this.ctx || this.ctx.state === 'closed' || wrongRate) {
+      if (wrongRate) { try { void this.ctx?.close(); } catch { /* ignore */ } }
+      this.ctx = sampleRate !== undefined
+        ? new AudioContext({ sampleRate })
+        : new AudioContext();
       this.cursor = 0;
     }
     if (this.ctx.state === 'suspended') void this.ctx.resume();

@@ -1001,11 +1001,18 @@ function recreateOverlayAfterCrash(why) {
   if (wasVisible) pendingActivation = { sessionId };
 }
 
+// The menu-bar strip height for a display: full bounds minus work area at the
+// top. 0 on platforms/displays without a top strip (e.g. Windows taskbar is at
+// the bottom); larger on notched MacBooks.
+function menuBarHeightFor(display) {
+  return Math.max(0, display.workArea.y - display.bounds.y);
+}
+
 // Pre-create overlay window (hidden) so activation is instant
 function createOverlayWindow() {
   if (overlayWindow && !overlayWindow.isDestroyed()) return;
 
-  // Fixed full work-area transparent window — never moved or resized after
+  // Fixed full-display transparent window — never moved or resized after
   // creation. On Windows a transparent window whose geometry changes desyncs
   // from the Chromium paint by a frame (the OS moves/resizes on one frame, the
   // renderer repaints the new region a frame later), which is what made the
@@ -1013,14 +1020,16 @@ function createOverlayWindow() {
   // never changes geometry is laid out entirely in CSS, so nothing moves at the
   // OS level and there is nothing to desync. It can't black out the desktop:
   // it's transparent + content-protected, exactly like the annotation window.
+  // Full `bounds` (not workArea) so the window starts at y=0 and the DOM can
+  // paint the compact island inside the menu-bar/notch row.
   const primaryDisplay = screen.getPrimaryDisplay();
-  const wa = primaryDisplay.workArea;
+  const displayBounds = primaryDisplay.bounds;
 
   overlayWindow = new BrowserWindow({
-    x: wa.x,
-    y: wa.y,
-    width: wa.width,
-    height: wa.height,
+    x: displayBounds.x,
+    y: displayBounds.y,
+    width: displayBounds.width,
+    height: displayBounds.height,
     frame: false,
     transparent: true,
     backgroundColor: '#00000000',
@@ -1078,12 +1087,15 @@ function createOverlayWindow() {
 
   applyNavigationGuards(overlayWindow);
 
+  // menuBarHeight rides in on the URL so the renderer can lay out the docked
+  // cluster / notch island on first paint, before any IPC arrives.
+  const overlayQuery = `overlay=true&menuBarHeight=${menuBarHeightFor(primaryDisplay)}`;
   if (isDev) {
-    overlayWindow.loadURL('http://localhost:5173?overlay=true');
+    overlayWindow.loadURL(`http://localhost:5173?${overlayQuery}`);
   } else {
     const indexPath = path.join(__dirname, '../dist/index.html');
     const fileUrl = pathToFileURL(indexPath).href;
-    overlayWindow.loadURL(`${fileUrl}?overlay=true`);
+    overlayWindow.loadURL(`${fileUrl}?${overlayQuery}`);
   }
 
   overlayWindow.webContents.on('did-finish-load', () => {
@@ -1204,20 +1216,26 @@ function activateOverlay(sessionId) {
   activeOverlaySessionId = sessionId;
   currentSessionId = sessionId;
 
-  // Pin the overlay to the full work-area of the display the desktop window is
-  // on, so it covers exactly one monitor and the CSS-positioned cluster lands
-  // where expected. mainWindow can be null if the desktop window was closed but
-  // the overlay survived — fall back to the primary display. This is the only
-  // setBounds call; the window never moves or resizes again while shown, which
-  // is what keeps the cluster from flickering/left-shifting.
+  // Pin the overlay to the full bounds (y=0, menu-bar row included) of the
+  // display the desktop window is on, so it covers exactly one monitor and the
+  // CSS-positioned cluster lands where expected. mainWindow can be null if the
+  // desktop window was closed but the overlay survived — fall back to the
+  // primary display. This is the only setBounds call; the window never moves or
+  // resizes again while shown, which is what keeps the cluster from
+  // flickering/left-shifting.
   const mainBounds = (mainWindow && !mainWindow.isDestroyed())
     ? mainWindow.getBounds()
     : null;
   const display = mainBounds
     ? screen.getDisplayMatching(mainBounds)
     : screen.getPrimaryDisplay();
-  const wa = display.workArea;
-  overlayWindow.setBounds({ x: wa.x, y: wa.y, width: wa.width, height: wa.height }, false);
+  const displayBounds = display.bounds;
+  overlayWindow.setBounds({
+    x: displayBounds.x,
+    y: displayBounds.y,
+    width: displayBounds.width,
+    height: displayBounds.height,
+  }, false);
 
   // Re-assert float-above-everything right before showing — macOS may have
   // dropped it since the last show (app/Space switch, fullscreen entry).
@@ -1274,11 +1292,20 @@ app.whenReady().then(() => {
     return isPermissionAllowed(permission, requestingOrigin || webContents?.getURL?.());
   });
 
-  // Request macOS system-level microphone access
+  // Prime every macOS permission at startup so nothing prompts mid-response:
+  // mic (STT), Screen Recording (frames + grounding captures), Accessibility
+  // (AX-tree annotation grounding). The screen prompt only fires on a real
+  // capture attempt, so make a throwaway 1x1 request when not yet granted.
   if (process.platform === 'darwin') {
     systemPreferences.askForMediaAccess('microphone').then((granted) => {
       console.log(`[Mic] macOS microphone access: ${granted ? 'granted' : 'denied'}`);
     });
+    if (systemPreferences.getMediaAccessStatus('screen') !== 'granted') {
+      desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 1, height: 1 } })
+        .catch(() => { /* denied - the in-app permission banner handles guidance */ });
+    }
+    const axTrusted = systemPreferences.isTrustedAccessibilityClient(true);
+    console.log(`[AX] macOS accessibility access: ${axTrusted ? 'granted' : 'prompted'}`);
   }
 
   // Initialize live-assist loopback early so the first renderer start() call
