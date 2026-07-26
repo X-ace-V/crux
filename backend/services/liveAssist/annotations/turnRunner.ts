@@ -29,6 +29,7 @@ import {
 } from './grounding.js';
 import { synthesizePlan, type AnnotationCheck } from './synthesize.js';
 import type { DrawBlock } from './fenceFilter.js';
+import { matchTargetsViaAx } from '../ax/axGrounding.js';
 
 // 0 = marks are persistent. They go away only when the user erases them,
 // asks the assistant to clear, new marks replace them, or the screen
@@ -66,6 +67,7 @@ const estimateSpeechMs = (text: string): number => {
   if (chars === 0) return 0;
   return Math.min(PACE_MAX_MS, Math.max(PACE_MIN_MS, Math.round(chars * SPEECH_MS_PER_CHAR)));
 };
+
 
 /** A frame the renderer sent in response to a backend request. */
 export interface ClientFrame {
@@ -143,6 +145,8 @@ export class AnnotationTurnRunner {
   /** Hand over a completed block — processing starts immediately, mid-stream. */
   addBlock(block: DrawBlock): void {
     if (this.deps.isClosed() || this.finished) return;
+    // ```control blocks are executed by the session (Tier 1 hook), never drawn.
+    if (block.tag === 'control') return;
     const slotIdx = this.slots.length;
     this.slots.push({ items: [] });
     const run = block.tag === 'draw'
@@ -221,30 +225,15 @@ export class AnnotationTurnRunner {
       return;
     }
 
-    this.deps.send({ type: 'annotation-status', turnId, phase: 'grounding' });
     this.prefetchGroundFrame();
-    // Prefer the sharp HD frame for coarse grounding, but bound the wait: if the
-    // prefetch hasn't landed within the grace window, ground on the stream frame
-    // so a slow capture can't stall the first marks. The full prefetch promise
-    // still resolves later for the zoom-refine pass.
-    if (!this.hdFrame && this.groundFramePromise) {
-      const hd = await Promise.race([
-        this.groundFramePromise,
-        new Promise<null>((resolve) => setTimeout(() => resolve(null), COARSE_HD_WAIT_MS)),
-      ]);
-      if (hd?.jpegBase64) {
-        this.hdFrame = hd;
-        if (hd.displayId) this.displayId = hd.displayId;
-      }
-    }
-    if (this.deps.isClosed()) return;
-    const coarseJpeg = this.hdFrame?.jpegBase64 ?? frame.jpegBase64;
-    this.deps.log.info(`[annotate] coarse grounding on ${this.hdFrame ? 'full-res' : 'stream'} frame via ${groundingResolved.modelId}`);
 
-    // Flatten every action's target(s) into one numbered list so a single
-    // vision call grounds the whole block.
+    // Flatten every action's target(s) into one numbered list. Targets whose
+    // action carries a planner-supplied inline box are already located — they
+    // skip the vision call entirely, so those marks draw the instant the block
+    // closes; only the rest go through grounding.
     const targets: GroundTarget[] = [];
     const actionTargetIds: number[][] = [];
+    const boxes = new Map<number, NormBox>();
     let nextId = 1;
     for (const a of actions) {
       const descs = a.action === 'path' ? a.waypoints : [a.target];
@@ -254,15 +243,30 @@ export class AnnotationTurnRunner {
       }));
     }
 
-    const slot = this.slots[slotIdx];
-    let boxes: Map<number, NormBox>;
+    // Accessibility-tree grounding first: a confident text match against the
+    // frontmost app's real elements is pixel-exact and beats any vision call.
+    // AX-grounded targets skip refine entirely - there is nothing more
+    // accurate to correct with. Everything else waits for real vision
+    // grounding: a mark is drawn only from a measured box, never a guess.
+    const axIds = new Set<number>();
     try {
-      const res = await groundTargets(groundingResolved, coarseJpeg, targets);
-      this.deps.addCost(groundingResolved, res.usage);
-      boxes = res.boxes;
+      const axBoxes = await matchTargetsViaAx(targets, this.displayId);
+      for (const [id, box] of axBoxes) {
+        boxes.set(id, box);
+        axIds.add(id);
+      }
+    } catch (err) {
+      this.deps.log.warn('[annotate] ax grounding failed', err);
+    }
+
+    const ungrounded = targets.filter((t) => !boxes.has(t.id));
+
+    const slot = this.slots[slotIdx];
+    slot.actions = actions;
+
+    const applyBoxes = (drawnHow: string): void => {
       const boxesByAction = actionTargetIds.map((ids) => ids.map((id) => boxes.get(id)));
       const plan = synthesizePlan(actions, boxesByAction);
-      slot.actions = actions;
       slot.boxesByAction = boxesByAction;
       slot.checks = plan.checks;
       slot.items = plan.items;
@@ -271,11 +275,44 @@ export class AnnotationTurnRunner {
         // perfection; the refine pass nudges them right afterwards.
         this.sendCurrent();
         this.deps.send({ type: 'annotation-status', turnId, phase: 'drawn' });
-        this.deps.log.info(`[annotate] drawn turn=${turnId} slot=${slotIdx} items=${plan.items.length} (coarse)`);
+        this.deps.log.info(`[annotate] drawn turn=${turnId} slot=${slotIdx} items=${plan.items.length} (${drawnHow})`);
       }
-    } catch (err) {
-      this.deps.log.warn('[annotate] grounding failed', err);
-      return;
+    };
+
+    // AX-exact marks are visible immediately; vision-grounded ones follow as
+    // their measured boxes land.
+    if (boxes.size > 0) applyBoxes('ax');
+
+    if (ungrounded.length > 0) {
+      this.deps.send({ type: 'annotation-status', turnId, phase: 'grounding' });
+      // Prefer the sharp HD frame for coarse grounding, but bound the wait: if the
+      // prefetch hasn't landed within the grace window, ground on the stream frame
+      // so a slow capture can't stall the first marks. The full prefetch promise
+      // still resolves later for the zoom-refine pass.
+      if (!this.hdFrame && this.groundFramePromise) {
+        const hd = await Promise.race([
+          this.groundFramePromise,
+          new Promise<null>((resolve) => setTimeout(() => resolve(null), COARSE_HD_WAIT_MS)),
+        ]);
+        if (hd?.jpegBase64) {
+          this.hdFrame = hd;
+          if (hd.displayId) this.displayId = hd.displayId;
+        }
+      }
+      if (this.deps.isClosed()) return;
+      const coarseJpeg = this.hdFrame?.jpegBase64 ?? frame.jpegBase64;
+      this.deps.log.info(`[annotate] coarse grounding ${ungrounded.length}/${targets.length} targets on ${this.hdFrame ? 'full-res' : 'stream'} frame via ${groundingResolved.modelId}`);
+      try {
+        const res = await groundTargets(groundingResolved, coarseJpeg, ungrounded);
+        this.deps.addCost(groundingResolved, res.usage);
+        for (const [id, box] of res.boxes) boxes.set(id, box);
+        applyBoxes('coarse');
+      } catch (err) {
+        this.deps.log.warn('[annotate] grounding failed', err);
+        // Inline-boxed marks (if any) stay on screen; only the vision-call
+        // targets are lost this turn.
+        if (boxes.size === 0) return;
+      }
     }
 
     // ── background zoom refinement (marks already visible) ──
@@ -283,7 +320,11 @@ export class AnnotationTurnRunner {
     const hd = this.groundFramePromise ? await this.groundFramePromise : null;
     if (!hd || this.deps.isClosed()) return; // no full-res frame → nothing sharper to refine against
     try {
-      const ref = await refineTargets(groundingResolved, hd.jpegBase64, targets, boxes);
+      // AX-grounded targets are exact by construction - refining them against
+      // a vision model could only make them worse.
+      const refinable = targets.filter((t) => !axIds.has(t.id));
+      if (refinable.length === 0) return;
+      const ref = await refineTargets(groundingResolved, hd.jpegBase64, refinable, boxes);
       this.deps.addCost(groundingResolved, ref.usage);
       if (!ref.changed || this.deps.isClosed()) return;
       slot.boxesByAction = actionTargetIds.map((ids) => ids.map((id) => ref.boxes.get(id)));

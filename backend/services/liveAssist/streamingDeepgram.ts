@@ -28,6 +28,8 @@ export interface TranscriptEvent {
   durationMs: number;
   /** Monotonic timestamp when segment ended, for ordering across streams. */
   endedAt: number;
+  /** Partial (still-being-spoken) hypothesis — UI feedback only, never buffered for dispatch. */
+  interim?: boolean;
 }
 
 export type OnTranscript = (ev: TranscriptEvent) => void;
@@ -58,13 +60,15 @@ const DEFAULT_PARAMS = (): Record<string, string> => ({
   channels: '1',
   punctuate: 'true',
   smart_format: 'true',
-  interim_results: 'false',
+  // Interims drive the live "understood so far" line in the pill — the user
+  // SEES comprehension while still talking. Dispatch still keys off finals +
+  // VAD, so premature finals only split text, never fire an early turn.
+  interim_results: 'true',
   // Endpointing is the silence gap after which Deepgram finalizes a transcript.
-  // 300ms was too aggressive — natural mid-sentence breaths/pauses were getting
-  // chopped into separate finals and triggering premature dispatch. 1000ms
-  // matches the cadence VAD uses for "speech really ended" so the two stay in
-  // sync, and the dispatcher's grace window catches any lingering finalizations.
-  endpointing: '1000',
+  // With interims on, an early final costs nothing (text just splits), so 300ms
+  // is safe again and finals land well inside the dispatcher's window (VAD
+  // silence 550 + grace 350 = 900ms).
+  endpointing: '300',
 });
 
 const buildUrl = (extra?: Record<string, string>): string => {
@@ -209,12 +213,14 @@ export class StreamingDeepgramSession {
         if (!msg || typeof msg.type !== 'string') return;
 
         if (msg.type === 'Results') {
-          // Only finals — interim_results=false but defensive.
           const isFinal = msg.is_final === true || msg.speech_final === true;
-          if (!isFinal) return;
           const alt = msg.channel?.alternatives?.[0];
           const text = (alt?.transcript || '').trim();
           if (!text || isLikelyHallucination(text)) return;
+          if (!isFinal) {
+            this.onTranscript({ stream: this.stream, text, durationMs: 0, endedAt: Date.now(), interim: true });
+            return;
+          }
           // Deepgram gives us word timings; we approximate duration from the
           // last word's `end` minus the first's `start`, falling back to 0.
           const words = alt.words ?? [];

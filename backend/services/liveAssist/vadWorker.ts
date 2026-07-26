@@ -24,7 +24,9 @@ const SPEECH_ENERGY = 0.015;
 const SILENCE_ENERGY = 0.006;
 
 const MIN_SPEECH_MS = 200;
-const MIN_SILENCE_TO_END_MS = 700;
+// 550ms + the dispatcher's 350ms grace ≈ 900ms perceived turn end. Deepgram
+// endpointing (600ms) must finalize inside that window, keep the three in sync.
+const MIN_SILENCE_TO_END_MS = 550;
 const MAX_SEGMENT_MS = 30_000;
 
 export const warmUpVad = (): void => {

@@ -236,6 +236,7 @@ export const activateConnectorRoute = async (
       session_id: sessionState.sessionId,
     });
 
+    sessionState.agentActivatedMcpIds.add(id);
     log.info(`Agent activated connector ${id} for session ${sessionState.sessionId} (${tools.length} tools)`);
     return reply.send({ ok: true, id, name: authConfig.name, tools });
   } catch (err) {
@@ -291,6 +292,7 @@ export const deactivateConnectorRoute = async (
     }
     sessionState.activeMcpIds.delete(id);
     sessionState.connectedMcpIds.delete(id);
+    sessionState.agentActivatedMcpIds.delete(id);
 
     // Tells the model its tools are gone + invalidates the tools cache.
     await notifyAgentOfToolChange(sessionState, id, name, 'disconnected');

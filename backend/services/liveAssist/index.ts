@@ -38,6 +38,7 @@ import { runWithUserDb } from '../storage/database.js';
 import { generateTitle } from '../ai/titleGenerator.js';
 import { recordLiveAssistHint } from '../usage/liveAssistUsage.js';
 import { StreamFenceFilter, type DrawBlock } from './annotations/fenceFilter.js';
+import { parseControlBlock, runControlCommands, controlSummary } from './control.js';
 import type { AnnotationPrimitive } from './annotations/types.js';
 import type { LlmUsage } from './annotations/grounding.js';
 import { AnnotationTurnRunner, GROUND_FRAME_TIMEOUT_MS, type ClientFrame } from './annotations/turnRunner.js';
@@ -56,20 +57,27 @@ const VISUAL_REFERENCE_PATTERN = /\b(this|that|these|those|here|screen|page|tab|
 const log = createLogger('LIVE-ASSIST');
 
 const MAX_OUTPUT_TOKENS = 4096;
+// Explicit marking/drawing intent. The Tier 2 planner only runs when the
+// user's words match — drawing is opt-in, never a side effect of a normal
+// question or an action request.
+const DRAW_INTENT_PATTERN = /\b(circle|underline|highlight|mark|annotate|label|draw|sketch|diagram|flowchart|show me|point (?:at|to|out)|where(?:'s| is| are| do| can)|which (?:one|button|icon|field|option|tab)|guide me|walk me through|trace|erase|clear (?:the )?(?:marks?|drawings?|annotations?|screen))\b/i;
 // The Tier 2 planner only emits small JSON drawing blocks (or nothing), so it
 // needs far fewer tokens than the conversational answer.
 const ANNOTATION_PLAN_MAX_TOKENS = 512;
 // Grace window after VAD reports BOTH streams silent. Catches late Deepgram
 // finalizations (which can lag the actual silence by a few hundred ms) so
 // they land in the same turn instead of triggering a second one. Combined
-// with VAD's 700ms speech-end threshold and Deepgram's 1000ms endpointing,
-// the user has to be silent for ~1.2s before the LLM is asked anything —
-// matches Siri/push-to-talk feel, prevents mid-breath cuts.
-const DISPATCH_GRACE_MS = 500;
+// with VAD's 550ms speech-end threshold and Deepgram's 600ms endpointing,
+// the user has to be silent for ~0.9s before the LLM is asked anything —
+// endpointing must stay under VAD silence + this grace or the turn's final
+// transcript misses its own dispatch.
+const DISPATCH_GRACE_MS = 350;
 
 export type LiveAssistOutbound =
   | { type: 'ready' }
   | { type: 'transcript'; stream: 'mic' | 'sys'; text: string; durationMs: number; endedAt: number }
+  | { type: 'transcript-interim'; stream: 'mic' | 'sys'; text: string }
+  | { type: 'control-run'; turnId: string; ok: boolean; summary: string }
   | { type: 'status'; state: 'listening' | 'thinking' | 'idle' }
   | { type: 'error'; code: string; message: string; terminal: boolean; providerId?: string; retryAfterMs?: number }
   | { type: 'provider-resolved'; providerId: string; modelId: string; source: string }
@@ -219,6 +227,12 @@ export class LiveAssistSession {
       // ever fire for it). Matches the user's mental model: while composing
       // the persona, this slice of time is off the record.
       if (this.personaEditing) return;
+      // Interim hypotheses only feed the pill's "understood so far" line —
+      // they never reach the turn buffer or paint a user bubble.
+      if (ev.interim) {
+        this.deps.send({ type: 'transcript-interim', stream: ev.stream, text: ev.text });
+        return;
+      }
       // Forward raw transcript to the UI so the frontend's pendingTranscripts
       // buffer can paint the user message at the next hint-start. Transcripts
       // arrive over WS in the same order as they accumulate here, so the
@@ -863,6 +877,31 @@ export class LiveAssistSession {
     }
   }
 
+  /**
+   * Execute a ```control block the conversational model emitted (Mac control:
+   * open app / play / volume). parseControlBlock enforces the allowlist — an
+   * empty parse means everything was rejected, which is silently a no-op so a
+   * hallucinated block can't produce side effects or errors.
+   */
+  private async runControlBlock(turnId: string, content: string): Promise<void> {
+    if (this.closed) return;
+    const { commands, rejected } = parseControlBlock(content);
+    // Allowlist refusals surface as failures - the model has already spoken a
+    // confident "Saving your file", so a silent no-op would gaslight the user.
+    for (const summary of rejected) {
+      this.deps.send({ type: 'control-run', turnId, ok: false, summary: summary.slice(0, 120) });
+    }
+    if (commands.length === 0) return;
+    try {
+      const results = await runControlCommands(commands);
+      for (const result of results) {
+        this.deps.send({ type: 'control-run', turnId, ok: result.ok, summary: controlSummary(result.command).slice(0, 120) });
+      }
+    } catch (err) {
+      log.warn('control block execution failed', err);
+    }
+  }
+
   // ── internals ──
 
   /**
@@ -1022,12 +1061,14 @@ export class LiveAssistSession {
       log: { info: (m) => log.info(m), warn: (m, e) => log.warn(m, e) },
     });
 
-    // Tier 1's lean prompt never emits drawing blocks, but keep a fence as a
-    // defensive strip so a stray ```annotate/```draw can't leak into the
-    // visible/spoken text. The runner is fed by the Tier 2 planner instead.
+    // Tier 1's fence strips our block types out of the visible/spoken text.
+    // ```control blocks execute here (Mac control is a Tier 1 responsibility);
+    // stray ```annotate/```draw are swallowed — the runner is fed by Tier 2.
     const fence = new StreamFenceFilter({
       onBlockStart: () => {},
-      onBlock: () => {},
+      onBlock: (block) => {
+        if (block.tag === 'control') void this.runControlBlock(turnId, block.content);
+      },
     });
 
     // Tier 2 — fire the annotation planner in parallel. It feeds `runner` and
@@ -1341,12 +1382,16 @@ export class LiveAssistSession {
     const { turn, frameJpegBase64, groundingResolved, runner } = args;
     // The planner can only mark what it can see — no frame, no marks.
     if (!frameJpegBase64 || this.closed) return [];
+    const userText = formatTurnLines(turn);
+    // Drawing is strictly opt-in: unless the turn explicitly asks for marks
+    // (or to clear them), the planner never runs. Kills both the spurious
+    // marks on ordinary turns and a whole LLM call per turn.
+    if (!DRAW_INTENT_PATTERN.test(userText)) return [];
 
     const fence = new StreamFenceFilter({
       onBlockStart: (tag) => { if (tag === 'annotate') runner.prefetchGroundFrame(); },
       onBlock: (block) => runner.addBlock(block),
     });
-    const userText = formatTurnLines(turn);
 
     let usage: LlmUsage | null = null;
     try {
