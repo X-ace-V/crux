@@ -1,7 +1,14 @@
+// components/overlay/OverlayResponseBox.tsx
+// The overlay's single conversation surface: typed-agent messages and voice
+// (Live Assist) turns render as one arrival-ordered thread, so switching the
+// mic on/off never swaps the user to a different box.
+
 import { useRef, useEffect, useState, memo, type CSSProperties } from 'react';
 import type React from 'react';
 import { useDraggable } from '../../hooks/useDraggable';
 import { useWorkspace } from '../../context/WorkspaceContext';
+import { useLiveAssistContextOptional } from '../../context/LiveAssistContext';
+import { useMergedOverlayThread } from '../../hooks/useMergedOverlayThread';
 import OverlayMessageBubble from './OverlayMessageBubble';
 import CruxLogoLoader from '../chat/CruxLogoLoader';
 import ContextMeter from '../chat/ContextMeter';
@@ -44,8 +51,19 @@ const PROVIDER_ICON: Record<string, string> = {
   openrouter: OpenRouterWhite,
 };
 
+const formatUsd = (usd: number): string => {
+  if (usd === 0) return '$0.00';
+  if (usd < 0.001) return '<$0.001';
+  if (usd < 1) return `$${usd.toFixed(3)}`;
+  return `$${usd.toFixed(2)}`;
+};
+
 const OverlayResponseBox = ({ isVisible, windowed = false, dragOffset, registerDragEl, onBoxDragStart }: OverlayResponseBoxProps) => {
   const { messages, selectedModel, isLoading } = useWorkspace();
+  const liveAssist = useLiveAssistContextOptional();
+  const liveMessages = liveAssist?.liveMessages ?? [];
+  const liveActive = !!liveAssist?.isLive;
+  const thread = useMergedOverlayThread(messages, liveMessages);
   const scrollRef = useRef<HTMLDivElement>(null);
   const [isExpanded, setIsExpanded] = useState(false);
 
@@ -79,20 +97,32 @@ const OverlayResponseBox = ({ isVisible, windowed = false, dragOffset, registerD
     },
   });
 
-  // Auto-scroll to bottom when new messages arrive
+  // Auto-scroll to bottom when new messages arrive (either lane, and as
+  // voice tokens stream in).
   useEffect(() => {
     if (scrollRef.current) {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     }
-  }, [messages, isLoading]);
+  }, [thread, isLoading]);
 
-  if (!isVisible || messages.length === 0) return null;
+  if (!isVisible || thread.length === 0) return null;
 
   const width = isExpanded ? EXPANDED_WIDTH : COLLAPSED_WIDTH;
   // Collapsed uses soft maxHeight (content-fit, grows up to cap); expanded
   // locks to a fixed height so the box can't escape the viewport.
   const outerMaxHeight = isExpanded ? undefined : COLLAPSED_MAX_HEIGHT;
-  const providerIcon = selectedModel ? PROVIDER_ICON[selectedModel.providerId] : null;
+
+  // Header identity follows the lane that is actually answering: the live
+  // resolver's pick while voice is on, the workspace model otherwise.
+  const liveResolved = liveActive ? liveAssist?.resolvedProvider ?? null : null;
+  const headerProviderId = liveResolved?.providerId ?? selectedModel?.providerId;
+  const headerModelName = liveResolved?.modelId ?? selectedModel?.modelName ?? 'Chat';
+  const providerIcon = headerProviderId ? PROVIDER_ICON[headerProviderId] : null;
+
+  const lastEntry = thread[thread.length - 1];
+  const waitingOnTypedLane = isLoading && lastEntry.source === 'chat' && lastEntry.message.role === 'user';
+  const waitingOnVoiceLane = liveActive && liveAssist?.state === 'thinking'
+    && lastEntry.source === 'live' && lastEntry.message.role === 'user';
 
   // Windowed: in flow inside the shared window, but draggable to its own offset
   // so it can sit independently of the pill (drag translates only this box).
@@ -129,14 +159,19 @@ const OverlayResponseBox = ({ isVisible, windowed = false, dragOffset, registerD
               src={providerIcon}
               alt=""
               className="w-3.5 h-3.5 shrink-0"
-              title={selectedModel?.modelName}
+              title={headerModelName}
             />
           )}
           <span className="text-xs text-white/50 tracking-wide truncate flex-1 min-w-0">
-            {selectedModel?.modelName ?? 'Chat'}
+            {headerModelName}
           </span>
         </div>
         <div className="flex items-center gap-2.5 shrink-0">
+          {liveActive && (
+            <span className="text-[10px] text-white/40 tabular-nums" title="Voice session cost">
+              {formatUsd(liveAssist?.costUsd ?? 0)}
+            </span>
+          )}
           <ContextMeter variant="overlay" onMouseDown={(e) => e.stopPropagation()} />
           <button
             type="button"
@@ -164,17 +199,15 @@ const OverlayResponseBox = ({ isVisible, windowed = false, dragOffset, registerD
             : { maxHeight: COLLAPSED_INNER_MAX_HEIGHT }
         }
       >
-        {messages.map((msg, i) => (
-          <OverlayMessageBubble key={i} message={msg} />
+        {thread.map((entry) => (
+          <OverlayMessageBubble key={entry.key} message={entry.message} />
         ))}
         {/* Top-level "waiting" loader — mirrors the desktop ChatStream so the
             crux mark appears the instant a message is sent, during the gap
             before the agent's first thinking/tool event lands. Once the agent
             bubble is appended the last message is no longer the user's, so this
-            hands off cleanly to the InlineSteps streaming loader. */}
-        {isLoading && messages.length > 0 && messages[messages.length - 1].role === 'user' && (
-          <CruxLogoLoader />
-        )}
+            hands off cleanly to the streaming loaders of either lane. */}
+        {(waitingOnTypedLane || waitingOnVoiceLane) && <CruxLogoLoader />}
       </div>
     </div>
   );

@@ -12,7 +12,6 @@ import AppearanceWhite from '../../assets/appearance-white.svg';
 import WorkspaceWhite from '../../assets/workspace-white.svg';
 import BuildIcon from '../../assets/build.svg';
 import PlanIcon from '../../assets/plan.svg';
-import StreamWhite from '../../assets/stream-white.svg';
 import PersonaIcon from '../../assets/persona.svg';
 import CursorIcon from '../../assets/cursor.svg';
 import EraseIcon from '../../assets/erase.svg';
@@ -55,15 +54,12 @@ const OverlaySettingsBar = ({
   const { cloudOnline } = useCloudStatus();
   const [showConfirm, setShowConfirm] = useState(false);
 
-  // Local (Ollama/etc.) models have no cloud realtime endpoint and only the
-  // capabilities Ollama reports. Gate overlay features accordingly: Live Assist
-  // is cloud-only, and screen viewing needs vision.
+  // Screen viewing in the typed lane needs a vision model. Vision uses the
+  // backend's per-model caps for dynamic providers (local, opencode, Copilot)
+  // when present, else the static capability map (not assumed true).
   // opencode Free renders as its own menu group but is the raw `opencode` provider.
   const rawProviderId = selectedModel?.providerId === 'opencode-free' ? 'opencode' : selectedModel?.providerId;
   const activeProvider = availableProviders?.find((p) => p.id === rawProviderId);
-  const isLocalModel = !!activeProvider?.isLocal;
-  // Vision uses the backend's per-model caps for dynamic providers (local, opencode,
-  // Copilot) when present, else the static capability map (not assumed true).
   const detectedCaps = activeProvider?.modelCapabilities?.[selectedModel?.modelName ?? ''];
   const modelHasVision = modelSupportsVision(selectedModel?.modelName ?? '', detectedCaps);
 
@@ -76,34 +72,12 @@ const OverlaySettingsBar = ({
   };
 
   const liveActive = liveAssist?.isLive ?? false;
-  const liveState = liveAssist?.state ?? 'idle';
 
-  const handleLiveAssistToggle = async () => {
-    if (!liveAssist) return;
-    // Live Assist runs only on cloud realtime models — never start it while a
-    // local model is selected. (The toggle is also disabled in this state.)
-    if (!liveAssist.isLive && isLocalModel) return;
-    // Pre-flight: if no key for any of our 5 supported providers, refuse to
-    // toggle on. The hook also surfaces an error toast so the user sees why.
-    if (!liveAssist.isLive && liveAssist.noKey) {
-      // Re-trigger the error so it shows even if previously dismissed.
-      await liveAssist.start();
-      return;
-    }
-    try {
-      await liveAssist.toggle();
-    } catch (err) {
-      console.warn('[OverlaySettingsBar] live-assist toggle failed', err);
-    }
-  };
-
+  // One thread, so one "new chat": reset the typed lane and, when voice is on,
+  // roll the live session too (the backend drops it if empty).
   const handleNewChat = () => {
-    if (liveActive && liveAssist) {
-      // Live mode: end the current live session (drop if empty) and start fresh.
-      liveAssist.newSession();
-      return;
-    }
     window.dispatchEvent(new CustomEvent('workspace-new-chat'));
+    if (liveActive && liveAssist) liveAssist.newSession();
   };
 
   const [searchOpen, setSearchOpen] = useState(false);
@@ -168,23 +142,19 @@ const OverlaySettingsBar = ({
           <img src={NewChatWhite} alt="New chat" className="w-4 h-4" />
         </button>
 
-        {/* Tab Toggle — in live mode it hides/shows the live bubble; in
-            normal mode it hides/shows the response box. Visible whenever
-            there's something to toggle. */}
-        {(liveActive ? liveAssist?.isLive : hasMessages) && (
+        {/* Tab Toggle — hides/shows the one merged thread view. Visible
+            whenever there's something to toggle. */}
+        {hasMessages && (
           <button
-            onClick={() => {
-              if (liveActive && liveAssist) liveAssist.toggleBubbleHidden();
-              else onToggleResponseBox();
-            }}
+            onClick={onToggleResponseBox}
             className={iconBtnClass}
-            title={liveActive ? 'Toggle Live Assist bubble' : 'Toggle response'}
+            title="Toggle response"
           >
             <img
               src={TabIcon}
               alt="Toggle"
               className="w-4 h-4"
-              style={(liveActive ? !liveAssist?.bubbleHidden : showResponseBox)
+              style={showResponseBox
                 ? { filter: 'brightness(0) saturate(100%) invert(55%) sepia(65%) saturate(500%) hue-rotate(180deg)' }
                 : undefined
               }
@@ -192,17 +162,15 @@ const OverlaySettingsBar = ({
           </button>
         )}
 
-        {/* Desktop Switch — hidden while live mode is on (overlay-only feature) */}
-        {!liveActive && (
-          <button
-            onClick={handleDesktopClick}
-            disabled={isAgentWorking}
-            className={`${iconBtnClass} ${isAgentWorking ? 'opacity-30 cursor-not-allowed hover:bg-transparent' : ''}`}
-            title={isAgentWorking ? 'Wait for the agent to finish before switching modes' : 'Desktop mode'}
-          >
-            <img src={DesktopWhite} alt="Desktop" className="w-4 h-4" />
-          </button>
-        )}
+        {/* Desktop Switch — leaving the overlay shuts voice down on the way out. */}
+        <button
+          onClick={handleDesktopClick}
+          disabled={isAgentWorking}
+          className={`${iconBtnClass} ${isAgentWorking ? 'opacity-30 cursor-not-allowed hover:bg-transparent' : ''}`}
+          title={isAgentWorking ? 'Wait for the agent to finish before switching modes' : 'Desktop mode'}
+        >
+          <img src={DesktopWhite} alt="Desktop" className="w-4 h-4" />
+        </button>
 
         {/* Search — opens session list in correct mode */}
         <button
@@ -224,59 +192,35 @@ const OverlaySettingsBar = ({
           <img src={AppearanceWhite} alt="Appearance" className="w-4 h-4" />
         </button>
 
-        {/* Screen View Mode — hidden while live mode is on (live already watches
-            screen). Disabled on a local model without vision: it can't read
-            screen frames. */}
-        {!liveActive && (
-          <button
-            onClick={onToggleScreenViewing}
-            disabled={!modelHasVision && !isScreenViewing}
-            className={iconBtnClass}
-            title={
-              !modelHasVision
-                ? (isScreenViewing
-                    ? 'Selected model has no vision - switch to a vision model or stop screen viewing'
-                    : "Selected model has no vision - switch to a vision model to use screen viewing")
-                : isScreenViewing ? 'Stop screen viewing' : 'Start screen viewing'
-            }
-            style={(!modelHasVision && !isScreenViewing) ? { opacity: 0.4, cursor: 'not-allowed' } : undefined}
-          >
-            <img
-              src={OpenEyeWhite}
-              alt="Screen viewing"
-              className="w-4 h-4"
-              style={isScreenViewing && modelHasVision
-                ? { filter: 'brightness(0) saturate(100%) invert(55%) sepia(65%) saturate(500%) hue-rotate(180deg)' }
-                : undefined
-              }
-            />
-          </button>
-        )}
-
-        {/* Live Assist Mode — always-on listener + screen-aware hints.
-            Active state is conveyed by the blue filter alone — no status dot. */}
-        {liveAssist && (() => {
-          // Live Assist is cloud-only; block it while a local model is selected.
-          const liveDisabled = !liveActive && isLocalModel;
+        {/* Screen on/off — one eye for both lanes. While voice is on it
+            pauses/resumes the live 1fps capture loop; otherwise it drives the
+            typed lane's screen viewing (which needs a vision model). */}
+        {(() => {
+          const typedLaneBlocked = !liveActive && !modelHasVision && !isScreenViewing;
           return (
             <button
-              onClick={handleLiveAssistToggle}
-              disabled={liveDisabled}
+              onClick={onToggleScreenViewing}
+              disabled={typedLaneBlocked}
               className={iconBtnClass}
-              title={liveDisabled
-                ? "Live Assist isn't available with a local model - switch to a cloud model"
-                : liveActive
-                  ? `Stop Live Assist${liveState === 'reconnecting' ? ' (reconnecting…)' : ''}`
-                  : 'Start Live Assist'}
-              style={liveDisabled ? { opacity: 0.4, cursor: 'not-allowed' } : undefined}
+              title={
+                liveActive
+                  ? (isScreenViewing ? 'Stop watching the screen' : 'Resume watching the screen')
+                  : !modelHasVision
+                    ? (isScreenViewing
+                        ? 'Selected model has no vision - switch to a vision model or stop screen viewing'
+                        : "Selected model has no vision - switch to a vision model to use screen viewing")
+                    : isScreenViewing ? 'Stop screen viewing' : 'Start screen viewing'
+              }
+              style={typedLaneBlocked ? { opacity: 0.4, cursor: 'not-allowed' } : undefined}
             >
               <img
-                src={StreamWhite}
-                alt="Live assist"
+                src={OpenEyeWhite}
+                alt="Screen viewing"
                 className="w-4 h-4"
-                style={liveActive
+                style={isScreenViewing && (liveActive || modelHasVision)
                   ? { filter: 'brightness(0) saturate(100%) invert(55%) sepia(65%) saturate(500%) hue-rotate(180deg)' }
-                  : undefined}
+                  : undefined
+                }
               />
             </button>
           );
@@ -305,10 +249,11 @@ const OverlaySettingsBar = ({
           </button>
         )}
 
-        {/* Voice responses — live-assist only. Toggles hearing replies aloud
-            (Deepgram Aura TTS, same key as transcription) vs reading only.
-            Blue filter when voice is on. */}
-        {liveActive && liveAssist && (
+        {/* Voice responses — toggles hearing replies aloud (Deepgram Aura TTS,
+            same key as transcription) vs reading only. A persisted preference,
+            so it's settable before the mic is ever turned on. Blue filter when
+            voice is on. */}
+        {liveAssist && (
           <button
             onClick={() => liveAssist.toggleTts()}
             className={iconBtnClass}
@@ -336,12 +281,10 @@ const OverlaySettingsBar = ({
           </button>
         )}
 
-        {/* Persona editor — overlay + live-assist only. Click toggles an
-            in-pill editor where the user defines the agent's voice/style
-            for this session. Blue filter signals that a persona is active.
-            Gated on currentSessionId so users can't open it during the brief
-            "connecting" window before the backend has assigned a session. */}
-        {liveActive && liveAssist && liveAssist.currentSessionId && (
+        {/* Persona editor — always available: with a voice session it edits
+            that session's persona; without one it edits the user-level default
+            applied to the next session. Blue filter signals an active persona. */}
+        {liveAssist && (
           <button
             onClick={() => {
               if (liveAssist.isEditingPersona) liveAssist.cancelEditingPersona();
@@ -349,8 +292,8 @@ const OverlaySettingsBar = ({
             }}
             className={iconBtnClass}
             title={liveAssist.currentPersona
-              ? 'Edit session persona (active)'
-              : 'Set session persona'}
+              ? 'Edit persona (active)'
+              : 'Set persona'}
           >
             <img
               src={PersonaIcon}
@@ -363,39 +306,35 @@ const OverlaySettingsBar = ({
           </button>
         )}
 
-        {/* Workspace / Folder connect — hidden in live mode */}
-        {!liveActive && (
-          <button onClick={handleWorkspaceClick} className={iconBtnClass} title={isFolderConnected ? 'Disconnect folder' : 'Connect folder'}>
-            <img
-              src={WorkspaceWhite}
-              alt="Workspace"
-              className="w-4 h-4"
-              style={isFolderConnected ? { filter: 'brightness(0) saturate(100%) invert(55%) sepia(65%) saturate(500%) hue-rotate(180deg)' } : undefined}
-            />
-          </button>
-        )}
+        {/* Workspace / Folder connect */}
+        <button onClick={handleWorkspaceClick} className={iconBtnClass} title={isFolderConnected ? 'Disconnect folder' : 'Connect folder'}>
+          <img
+            src={WorkspaceWhite}
+            alt="Workspace"
+            className="w-4 h-4"
+            style={isFolderConnected ? { filter: 'brightness(0) saturate(100%) invert(55%) sepia(65%) saturate(500%) hue-rotate(180deg)' } : undefined}
+          />
+        </button>
 
-        {/* Local / Cloud runtime — hidden in live mode. Local is always shown
-            (default); Cloud appears only when a Crux Cloud is online. Blue marks
-            the active runtime; locked once the session has messages. */}
-        {!liveActive && (
-          <button
-            onClick={() => handleRuntimeSelect('local')}
-            className={`${iconBtnClass} ${!isSessionEmpty ? 'cursor-not-allowed hover:bg-transparent' : ''}`}
-            title={!isSessionEmpty
-              ? `Running on ${runtime === 'cloud' ? 'Cloud' : 'Local'}, start a new chat to switch`
-              : 'Run on this device (Local)'}
-          >
-            <img
-              src={LocalWhite}
-              alt="Local"
-              className="w-4 h-4"
-              style={runtime === 'local' ? { filter: BLUE_FILTER } : { opacity: 0.5 }}
-            />
-          </button>
-        )}
+        {/* Local / Cloud runtime. Local is always shown (default); Cloud
+            appears only when a Crux Cloud is online. Blue marks the active
+            runtime; locked once the session has messages. */}
+        <button
+          onClick={() => handleRuntimeSelect('local')}
+          className={`${iconBtnClass} ${!isSessionEmpty ? 'cursor-not-allowed hover:bg-transparent' : ''}`}
+          title={!isSessionEmpty
+            ? `Running on ${runtime === 'cloud' ? 'Cloud' : 'Local'}, start a new chat to switch`
+            : 'Run on this device (Local)'}
+        >
+          <img
+            src={LocalWhite}
+            alt="Local"
+            className="w-4 h-4"
+            style={runtime === 'local' ? { filter: BLUE_FILTER } : { opacity: 0.5 }}
+          />
+        </button>
 
-        {!liveActive && cloudOnline && (
+        {cloudOnline && (
           <button
             onClick={() => handleRuntimeSelect('cloud')}
             className={`${iconBtnClass} ${!isSessionEmpty ? 'cursor-not-allowed hover:bg-transparent' : ''}`}
@@ -412,36 +351,32 @@ const OverlaySettingsBar = ({
           </button>
         )}
 
-        {/* Build / Plan modes — hidden in live mode (live has its own model picker) */}
-        {!liveActive && (
-          <>
-            <button
-              onClick={() => setWorkspaceMode('build')}
-              className={iconBtnClass}
-              title="Build mode"
-            >
-              <img
-                src={BuildIcon}
-                alt="Build"
-                className="w-4 h-4"
-                style={workspaceMode === 'build' ? { filter: 'brightness(0) saturate(100%) invert(55%) sepia(65%) saturate(500%) hue-rotate(180deg)' } : { opacity: 0.5 }}
-              />
-            </button>
+        {/* Build / Plan modes for the typed agent lane */}
+        <button
+          onClick={() => setWorkspaceMode('build')}
+          className={iconBtnClass}
+          title="Build mode"
+        >
+          <img
+            src={BuildIcon}
+            alt="Build"
+            className="w-4 h-4"
+            style={workspaceMode === 'build' ? { filter: 'brightness(0) saturate(100%) invert(55%) sepia(65%) saturate(500%) hue-rotate(180deg)' } : { opacity: 0.5 }}
+          />
+        </button>
 
-            <button
-              onClick={() => setWorkspaceMode('plan')}
-              className={iconBtnClass}
-              title="Plan mode"
-            >
-              <img
-                src={PlanIcon}
-                alt="Plan"
-                className="w-4 h-4"
-                style={workspaceMode === 'plan' ? { filter: 'brightness(0) saturate(100%) invert(55%) sepia(65%) saturate(500%) hue-rotate(180deg)' } : { opacity: 0.5 }}
-              />
-            </button>
-          </>
-        )}
+        <button
+          onClick={() => setWorkspaceMode('plan')}
+          className={iconBtnClass}
+          title="Plan mode"
+        >
+          <img
+            src={PlanIcon}
+            alt="Plan"
+            className="w-4 h-4"
+            style={workspaceMode === 'plan' ? { filter: 'brightness(0) saturate(100%) invert(55%) sepia(65%) saturate(500%) hue-rotate(180deg)' } : { opacity: 0.5 }}
+          />
+        </button>
       </div>
 
       <OverlayConfirmDialog

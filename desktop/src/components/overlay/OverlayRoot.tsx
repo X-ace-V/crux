@@ -5,19 +5,15 @@ import { useWorkspace } from '../../context/WorkspaceContext';
 import { useLiveAssistContext } from '../../context/LiveAssistContext';
 import { useOverlayShortcut } from '../../hooks/useOverlayShortcut';
 import { useLiveAssistHotkey } from '../../hooks/useLiveAssistHotkey';
-import { endSessionApi } from '../../api/workspaceApi';
 import OverlayInputBox from './OverlayInputBox';
 import OverlayResponseBox from './OverlayResponseBox';
-import OverlayLiveHintBubble from './OverlayLiveHintBubble';
-import OverlayTypingPill from './OverlayTypingPill';
+import OverlayLiveBanners from './OverlayLiveBanners';
 import OverlayAppearancePopover from './OverlayAppearancePopover';
 import OverlayStatusBanner from './OverlayStatusBanner';
 import { useOverlayBlur } from '../../hooks/useOverlayBlur';
 
-// Draggable boxes inside the content window. Module-scoped so it's a stable
-// reference (not a hook dependency).
-const DRAG_IDS = ['pill', 'chat', 'live'] as const;
-type DragId = (typeof DRAG_IDS)[number];
+// Draggable boxes inside the content window.
+type DragId = 'pill' | 'chat';
 type DragOffset = { x: number; y: number };
 
 // Releasing the pill within this distance of its docked top-center spot snaps
@@ -48,19 +44,19 @@ const parseMenuBarHeightParam = (): number => {
  */
 const OverlayRoot = () => {
   const { setOverlayMode } = useEnvironment();
-  const { sessionId, messages, isAgentWorking } = useWorkspace();
+  const { sessionId, messages } = useWorkspace();
   const liveAssist = useLiveAssistContext();
-  const { isLive: liveActive, isCursorLocked, stop: stopLiveAssist } = liveAssist;
+  const { isLive: liveActive, isCursorLocked, liveMessages, currentSessionId: liveSessionId, stop: stopLiveAssist } = liveAssist;
   const [menuBarHeight] = useState(parseMenuBarHeightParam);
-  // The answer surface is shown whenever the active (non-live) session has any
-  // messages — so opening the overlay on an EXISTING chat shows the whole
-  // conversation immediately, and switching sessions reflects the new one. A
-  // user collapse is remembered against the current (session, message-count)
-  // signature, so it auto-clears on a new message or a session switch (no reset
-  // effects needed — purely derived).
+  // The answer surface is shown whenever the merged thread (typed session +
+  // voice turns) has any messages — so opening the overlay on an EXISTING chat
+  // shows the whole conversation immediately, and switching sessions reflects
+  // the new one. A user collapse is remembered against the current
+  // (sessions, message-counts) signature, so it auto-clears on a new message
+  // or a session switch (no reset effects needed — purely derived).
   const [collapseSig, setCollapseSig] = useState<string | null>(null);
-  const responseSig = `${sessionId ?? ''}:${messages.length}`;
-  const showResponseBox = !liveActive && messages.length > 0 && collapseSig !== responseSig;
+  const responseSig = `${sessionId ?? ''}:${messages.length}:${liveSessionId ?? ''}:${liveMessages.length}`;
+  const showResponseBox = (messages.length > 0 || liveMessages.length > 0) && collapseSig !== responseSig;
 
   // Initialize the --overlay-blur CSS variable from persisted user setting
   // on overlay mount so every frost-glass surface paints with the right
@@ -75,59 +71,6 @@ const OverlayRoot = () => {
     window.electronAPI?.notifyCurrentSession?.(sessionId ?? null);
   }, [sessionId]);
 
-
-  // Mode switch plumbing. Two things happen separately:
-  //   1. Backend session termination (silent, mid-LA). When the user switches
-  //      to Live Assist, we end the normal-agent session on the backend via
-  //      endSessionApi. If a stream is mid-flight, we defer the call until
-  //      the stream finishes (isAgentWorking true→false) so the response is
-  //      written to history first. No UI changes during this — the user is
-  //      in LA and the response box is already hidden.
-  //   2. Frontend UI reset (on LA exit only). workspace-new-chat dispatches
-  //      when the user leaves Live Assist, at which point local state
-  //      (sessionId, messages) clears and the response box shows a fresh
-  //      empty new-chat page. Previous conversations are still in the DB
-  //      and resumable via the search icon.
-  const prevLiveActiveRef = useRef(false);
-  const prevIsWorkingRef = useRef(false);
-  const pendingEndSessionIdRef = useRef<string | null>(null);
-  useEffect(() => {
-    const wasActive = prevLiveActiveRef.current;
-    const wasWorking = prevIsWorkingRef.current;
-    prevLiveActiveRef.current = liveActive;
-    prevIsWorkingRef.current = isAgentWorking;
-
-    // Live Assist just turned ON
-    if (!wasActive && liveActive) {
-      const idAtSwitch = sessionId;
-      if (!idAtSwitch) return;
-      if (isAgentWorking) {
-        // Mid-flight: end after the stream completes so the response makes
-        // it into the session's history.
-        pendingEndSessionIdRef.current = idAtSwitch;
-      } else {
-        // Idle: end immediately — no reason to keep the session open.
-        void endSessionApi(idAtSwitch);
-      }
-      return;
-    }
-
-    // Live Assist just turned OFF — reset the normal-chat UI to new chat.
-    if (wasActive && !liveActive) {
-      pendingEndSessionIdRef.current = null;
-      window.dispatchEvent(new CustomEvent('workspace-new-chat'));
-      setCollapseSig(null); // fresh chat: cleared messages already hide the box
-      return;
-    }
-
-    // Still in LA: stream just finished (working → idle) — end the deferred
-    // session now that the response is saved.
-    if (liveActive && wasWorking && !isAgentWorking && pendingEndSessionIdRef.current) {
-      const id = pendingEndSessionIdRef.current;
-      pendingEndSessionIdRef.current = null;
-      void endSessionApi(id);
-    }
-  }, [liveActive, isAgentWorking, sessionId]);
 
   // Make the document body transparent so the Electron window shows through
   useEffect(() => {
@@ -196,18 +139,15 @@ const OverlayRoot = () => {
     };
   }, []);
 
+  // Voice is a capability of the one overlay surface, not a mode — switching
+  // to the desktop simply shuts the capture pipeline down on the way out.
   const handleSwitchToDesktop = useCallback(() => {
+    if (liveActive) void stopLiveAssist();
     setOverlayMode(false, { sessionId });
-  }, [setOverlayMode, sessionId]);
+  }, [liveActive, stopLiveAssist, setOverlayMode, sessionId]);
 
-  // Ctrl+Shift+Space (Cmd+Shift+Space on macOS) to close overlay. Disabled
-  // while Live Assist is on — matches the desktop icon being hidden in the
-  // settings bar in LA mode. User must exit LA before switching windows.
-  const handleShortcutSwitch = useCallback(() => {
-    if (liveActive) return;
-    handleSwitchToDesktop();
-  }, [liveActive, handleSwitchToDesktop]);
-  useOverlayShortcut(handleShortcutSwitch);
+  // Ctrl+Shift+Space (Cmd+Shift+Space on macOS) to close overlay.
+  useOverlayShortcut(handleSwitchToDesktop);
 
   // Ctrl/Cmd + \ to fire a manual Live Assist hint while live mode is active.
   useLiveAssistHotkey();
@@ -230,9 +170,9 @@ const OverlayRoot = () => {
   // moves) — then the final offset is committed to state on release so a later
   // re-render keeps the box where the user left it. Offsets live here (not
   // per-box) so a future pass could shift every box together.
-  const dragElRefs = useRef<Record<DragId, HTMLElement | null>>({ pill: null, chat: null, live: null });
+  const dragElRefs = useRef<Record<DragId, HTMLElement | null>>({ pill: null, chat: null });
   const [boxOffsets, setBoxOffsets] = useState<Record<DragId, DragOffset>>({
-    pill: { x: 0, y: 0 }, chat: { x: 0, y: 0 }, live: { x: 0, y: 0 },
+    pill: { x: 0, y: 0 }, chat: { x: 0, y: 0 },
   });
   // Source of truth during a drag (mutated without re-rendering). Kept in sync
   // wherever setBoxOffsets is called, so it never needs a render write.
@@ -287,7 +227,6 @@ const OverlayRoot = () => {
   const dragApi = useMemo(() => ({
     pill: { ref: (el: HTMLElement | null) => { dragElRefs.current.pill = el; }, onStart: startBoxDrag('pill') },
     chat: { ref: (el: HTMLElement | null) => { dragElRefs.current.chat = el; }, onStart: startBoxDrag('chat') },
-    live: { ref: (el: HTMLElement | null) => { dragElRefs.current.live = el; }, onStart: startBoxDrag('live') },
   }), [startBoxDrag]);
   if (windowed) {
     // The window is a fixed full work-area transparent sheet (see main.js), so
@@ -330,32 +269,27 @@ const OverlayRoot = () => {
           {/* Single shared status banner — workspace errors/warnings/status land
               here, the same spot as the Live Assist marking line. */}
           <OverlayStatusBanner />
-          {/* Chat answer — in the same window (no separate window, so no second
-              app instance to overwhelm the backend). */}
-          {!liveActive && (
-            <div className="pointer-events-auto" data-overlay-interactive>
-              <OverlayResponseBox
-                isVisible={showResponseBox}
-                windowed
-                dragOffset={boxOffsets.chat}
-                registerDragEl={dragApi.chat.ref}
-                onBoxDragStart={dragApi.chat.onStart}
-              />
-            </div>
-          )}
-          <OverlayLiveHintBubble
-            windowed
-            dragOffset={boxOffsets.live}
-            registerDragEl={dragApi.live.ref}
-            onBoxDragStart={dragApi.live.onStart}
-          />
+          {/* Voice-pipeline banners (retry/marking/errors) — transient signals
+              only; the conversation renders in the merged response box. */}
+          <OverlayLiveBanners />
+          {/* One conversation surface for both lanes — in the same window (no
+              separate window, so no second app instance to overwhelm the
+              backend). */}
+          <div className="pointer-events-auto" data-overlay-interactive>
+            <OverlayResponseBox
+              isVisible={showResponseBox}
+              windowed
+              dragOffset={boxOffsets.chat}
+              registerDragEl={dragApi.chat.ref}
+              onBoxDragStart={dragApi.chat.onStart}
+            />
+          </div>
         </div>
         {/* Rendered OUTSIDE the cluster: the cluster's -translate-x-1/2 transform
-            is a containing block for position:fixed, so a pill/popover nested in
-            it would anchor to the cluster, not the screen. As siblings of the
-            cluster (no `windowed` prop) they use their own default
-            `fixed left-1/2 bottom-6` and sit at the bottom of the screen. */}
-        <OverlayTypingPill />
+            is a containing block for position:fixed, so a popover nested in
+            it would anchor to the cluster, not the screen. As a sibling of the
+            cluster (no `windowed` prop) it uses its own default
+            `fixed left-1/2 bottom-6` and sits at the bottom of the screen. */}
         <OverlayAppearancePopover />
       </div>
     );
@@ -382,20 +316,13 @@ const OverlayRoot = () => {
           here, the same spot as the Live Assist marking line. */}
       <OverlayStatusBanner />
 
-      {/* Response box — rendered locally (legacy full-screen path). Hidden while
-          Live Assist is on so only one mode's chat ever shows. */}
-      {!liveActive && (
-        <div className="pointer-events-auto" data-overlay-interactive>
-          <OverlayResponseBox isVisible={showResponseBox} />
-        </div>
-      )}
+      {/* Voice-pipeline banners (retry/marking/errors) — transient signals only. */}
+      <OverlayLiveBanners />
 
-      {/* Live Assist transcript/hint bubble (only renders when live mode is active) */}
-      <OverlayLiveHintBubble />
-
-      {/* Text-only typing pill (Cmd/Ctrl+K or keyboard icon in the bubble header).
-          Self-gates on liveActive + open state. */}
-      <OverlayTypingPill />
+      {/* One conversation surface for both lanes (legacy full-screen path). */}
+      <div className="pointer-events-auto" data-overlay-interactive>
+        <OverlayResponseBox isVisible={showResponseBox} />
+      </div>
 
       {/* Appearance slider popover — opens from the appearance icon in the
           settings bar. Self-gates on its own open state. */}

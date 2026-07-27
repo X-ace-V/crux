@@ -392,14 +392,6 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
     if (liveAssist.state === 'thinking') return 'Got it. Thinking…';
     return LIVE_ROTATION[liveRotationIndex];
   })();
-  // Shimmer whenever something transient is happening — captures, thinking,
-  // vision, and connection wrestling all get the same sweep as desktop
-  // tool-calls/reasoning. Only the rotating idle copy stays static.
-  const liveShimmer = liveCapturing
-    || liveSeeingScreen
-    || liveAssist?.state === 'thinking'
-    || liveAssist?.state === 'connecting'
-    || liveAssist?.state === 'reconnecting';
   const liveDotMuted = !!(liveAssist && liveAssist.audioPaused);
   const liveDotThinking = !!(liveAssist && liveAssist.state === 'thinking');
   // Hide the status dot whenever the halo or the watch icon is carrying the
@@ -543,7 +535,9 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
   const handleCloseEffortMenu = useCallback(() => setIsEffortMenuOpen(false), []);
   const handleCloseFileMenu = useCallback(() => setIsFileMenuOpen(false), []);
 
-  const canSend = inputText.trim().length > 0 && !isBusy;
+  // Voice-on typed sends go to the live WS, so the typed lane's busy state
+  // doesn't gate them.
+  const canSend = inputText.trim().length > 0 && (liveActive || !isBusy);
 
   // --- Auto-focus textarea on mount and when agent finishes ---
   useEffect(() => {
@@ -707,10 +701,29 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
     setIsSending(false);
   };
 
+  // Mic = voice on/off, right on the pill — the live engine is a capability
+  // of the one surface, not a separate mode. Start keeps the old settings-bar
+  // preflight: blocked on a local model (the voice pipeline is cloud-only),
+  // and a start attempt with no Deepgram key re-surfaces the key error.
+  const micDisabled = !liveAssist || (!liveActive && isLocalModel);
+  const handleMicToggle = useCallback(async () => {
+    if (!liveAssist) return;
+    if (!liveAssist.isLive && isLocalModel) return;
+    if (!liveAssist.isLive && liveAssist.noKey) {
+      await liveAssist.start(); // surfaces the missing-key error toast
+      return;
+    }
+    try {
+      await liveAssist.toggle();
+    } catch (err) {
+      console.warn('[OverlayInputBox] voice toggle failed', err);
+    }
+  }, [liveAssist, isLocalModel]);
+
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
-      if (!isAgentWorking) handleSend();
+      if (liveActive || !isAgentWorking) handleSend();
     }
   };
 
@@ -761,14 +774,21 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
     }
   }, [isAgentWorking, messages, isSending]);
 
+  // The eye is one control for "screen on/off" in both lanes: while voice is
+  // on it pauses/resumes the live 1fps capture loop; otherwise it drives the
+  // typed lane's screen-viewing stream.
   const handleToggleScreenViewing = useCallback(() => {
+    if (liveActive && liveAssist) {
+      liveAssist.toggleScreenWatch();
+      return;
+    }
     setIsScreenViewing(prev => {
       const next = !prev;
       if (next) startStream();
       else stopStream();
       return next;
     });
-  }, [startStream, stopStream]);
+  }, [liveActive, liveAssist, startStream, stopStream]);
 
   // Show the revolving arc whenever the pill is actively doing work:
   //   - Normal agent: sending / waiting for first token / streaming a reply
@@ -1116,45 +1136,42 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
               );
             })()}
 
-            {/* Textarea / Status text */}
+            {/* Textarea / Status text. Voice is a capability, not a mode: the
+                textarea stays typeable while the mic is live — a leading
+                dot/watch icon plus the placeholder carry the "I hear you"
+                status, and typed text still sends (routed to the voice
+                session). */}
             {folderStatus ? (
               <FadeClip as="div" className="flex-1 text-xs font-family-satoshi text-white/70 px-1 leading-7">
                 <span className="shimmer-muted">{folderStatus}</span>
               </FadeClip>
-            ) : liveActive ? (
-              // Live Assist owns the whole content row — no typing, no
-              // placeholder. Dot conveys idle state; the pill's outer halo
-              // takes over as the "I hear you" signal during capture, which
-              // is why we hide the dot in that moment and shimmer the text.
-              <div className="flex-1 flex items-center gap-2 text-xs font-family-satoshi text-white/70 px-1 leading-7 min-w-0">
-                {liveSeeingScreen ? (
-                  <img
-                    src={WatchIcon}
-                    alt=""
-                    aria-hidden
-                    className="w-5 h-5 shrink-0 opacity-90"
-                  />
-                ) : (
-                  !liveHideDot && (
-                    <span
-                      className={`inline-block w-1.5 h-1.5 rounded-full shrink-0 ${
-                        liveDotMuted
-                          ? 'bg-white/40'
-                          : liveDotThinking
-                            ? 'bg-blue-400 animate-pulse'
-                            : 'bg-red-500 animate-pulse'
-                      }`}
+            ) : isIdle ? (
+              <>
+                {liveActive && (
+                  liveSeeingScreen ? (
+                    <img
+                      src={WatchIcon}
+                      alt=""
+                      aria-hidden
+                      className="w-5 h-5 shrink-0 self-start mt-1 opacity-90"
                     />
+                  ) : (
+                    !liveHideDot && (
+                      <span
+                        className={`inline-block w-1.5 h-1.5 rounded-full shrink-0 self-start mt-3 ${
+                          liveDotMuted
+                            ? 'bg-white/40'
+                            : liveDotThinking
+                              ? 'bg-blue-400 animate-pulse'
+                              : 'bg-red-500 animate-pulse'
+                        }`}
+                      />
+                    )
                   )
                 )}
-                <FadeClip className={`flex-1 min-w-0 ${liveShimmer ? 'animate-text-shimmer' : ''}`}>
-                  {liveStatusText}
-                </FadeClip>
-              </div>
-            ) : isIdle ? (
               <textarea
                 ref={textareaRef}
-                placeholder="Ask anything"
+                placeholder={liveActive ? liveStatusText : 'Ask anything'}
                 value={inputText}
                 onChange={(e) => {
                   setInputText(e.target.value);
@@ -1180,6 +1197,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
                   overflowY: boxHeight >= MAX_BOX_H ? 'auto' : 'hidden',
                 }}
               />
+              </>
             ) : isWaiting ? (
               <div className="flex-1 h-7" />
             ) : (
@@ -1310,55 +1328,64 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
               );
             })()}
 
-            {/* Send / Mic / Stop button */}
+            {/* Mic — voice on/off. Red pulse while listening; slashed while
+                muted (Cmd/Ctrl+M). Sits beside send so voice and typing are
+                visibly parallel capabilities of the same pill. */}
+            <button
+              onClick={() => void handleMicToggle()}
+              disabled={micDisabled}
+              className={`
+                w-8 h-8 rounded-full flex items-center justify-center shrink-0 self-start relative
+                transition-colors duration-200
+                ${micDisabled ? 'opacity-40 cursor-not-allowed bg-white/10' : 'cursor-pointer'}
+                ${liveActive
+                  ? (liveAssist?.audioPaused ? 'bg-white/10 hover:bg-white/20' : 'bg-red-500/20 animate-pulse hover:bg-red-500/30')
+                  : 'bg-white/10 hover:bg-white/20'}
+              `}
+              title={micDisabled
+                ? "Voice isn't available with a local model - switch to a cloud model"
+                : liveActive
+                  ? (liveAssist?.audioPaused
+                      ? 'Mic muted (Cmd/Ctrl+M to unmute) - click to turn voice off'
+                      : 'Turn voice off (Cmd/Ctrl+M mutes)')
+                  : 'Turn voice on'}
+            >
+              <img
+                src={MicWhite}
+                alt="Voice"
+                className="w-4 h-4"
+                style={liveActive && !liveAssist?.audioPaused ? undefined : { opacity: 0.6 }}
+              />
+              {liveActive && liveAssist?.audioPaused && (
+                // Diagonal slash to indicate the mic is muted.
+                <span
+                  aria-hidden
+                  className="absolute inset-0 flex items-center justify-center pointer-events-none"
+                >
+                  <span className="block w-5 h-px bg-white/80 rotate-45" />
+                </span>
+              )}
+            </button>
+
+            {/* Send / Stop button */}
             {isIdle ? (
-              // Live Assist mode: empty input → pause-toggle mic; typed text →
-              // send-as-typed-message.
-              liveActive && liveAssist && !inputText.trim() ? (
-                <button
-                  onClick={() => liveAssist.toggleAudioPause()}
-                  className={`
-                    w-8 h-8 rounded-full flex items-center justify-center shrink-0 self-start relative
-                    transition-colors duration-200 cursor-pointer
-                    ${liveAssist.audioPaused ? 'bg-white/10 hover:bg-white/20' : 'bg-red-500/20 animate-pulse hover:bg-red-500/30'}
-                  `}
-                  title={liveAssist.audioPaused ? 'Resume listening (Cmd/Ctrl+M)' : 'Pause listening (Cmd/Ctrl+M)'}
-                >
-                  <img
-                    src={MicWhite}
-                    alt={liveAssist.audioPaused ? 'Mic muted' : 'Mic listening'}
-                    className="w-4 h-4"
-                    style={liveAssist.audioPaused ? { opacity: 0.5 } : undefined}
-                  />
-                  {liveAssist.audioPaused && (
-                    // Diagonal slash to indicate the mic is muted.
-                    <span
-                      aria-hidden
-                      className="absolute inset-0 flex items-center justify-center pointer-events-none"
-                    >
-                      <span className="block w-5 h-px bg-white/80 rotate-45" />
-                    </span>
-                  )}
-                </button>
-              ) : (
-                <button
-                  onClick={handleSend}
-                  className={`
-                    w-8 h-8 rounded-full flex items-center justify-center shrink-0 self-start
-                    transition-colors duration-200 cursor-pointer
-                    ${canSend
-                      ? 'bg-white'
-                      : 'bg-white/10'
-                    }
-                  `}
-                >
-                  <img
-                    src={canSend ? UpArrowBlack : UpArrowWhite}
-                    alt="Send"
-                    className="w-4 h-4"
-                  />
-                </button>
-              )
+              <button
+                onClick={handleSend}
+                className={`
+                  w-8 h-8 rounded-full flex items-center justify-center shrink-0 self-start
+                  transition-colors duration-200 cursor-pointer
+                  ${canSend
+                    ? 'bg-white'
+                    : 'bg-white/10'
+                  }
+                `}
+              >
+                <img
+                  src={canSend ? UpArrowBlack : UpArrowWhite}
+                  alt="Send"
+                  className="w-4 h-4"
+                />
+              </button>
             ) : (
               <button
                 onClick={handleStop}
@@ -1397,9 +1424,9 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
           onToggleResponseBox={onToggleResponseBox}
           onSwitchToDesktop={onSwitchToDesktop}
           onFolderStatus={setFolderStatus}
-          isScreenViewing={isScreenViewing}
+          isScreenViewing={liveActive ? !!liveAssist?.screenWatchEnabled : isScreenViewing}
           onToggleScreenViewing={handleToggleScreenViewing}
-          hasMessages={messages.length > 0}
+          hasMessages={messages.length > 0 || (liveAssist?.liveMessages.length ?? 0) > 0}
           position="below"
           onDialogChange={(open) => { dialogOpenRef.current = open; }}
         />

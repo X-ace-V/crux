@@ -22,14 +22,6 @@ const isMuteCombo = (e: KeyboardEvent): boolean => {
   return mod && !e.shiftKey && !e.altKey && e.code === 'KeyM';
 };
 
-// Cmd/Ctrl + K toggles the text-only typing pill — a quick way to send a
-// typed message to Live Assist without speaking. Only fires while live mode
-// is active so it never hijacks the key outside this context.
-const isTypingComboToggle = (e: KeyboardEvent): boolean => {
-  const mod = e.ctrlKey || e.metaKey;
-  return mod && !e.shiftKey && !e.altKey && e.code === 'KeyK';
-};
-
 export const useLiveAssistHotkey = (): void => {
   const liveAssist = useLiveAssistContextOptional();
 
@@ -47,12 +39,6 @@ export const useLiveAssistHotkey = (): void => {
         e.preventDefault();
         e.stopPropagation();
         liveAssist.toggleAudioPause();
-        return;
-      }
-      if (isTypingComboToggle(e)) {
-        e.preventDefault();
-        e.stopPropagation();
-        window.dispatchEvent(new CustomEvent('crux-toggle-live-type'));
         return;
       }
     };
