@@ -31,6 +31,29 @@ const LOGIN_OTP_EXPIRY_MINUTES = 5;
 const LOGIN_OTP_MAX_ATTEMPTS = 5;
 const LOGIN_OTP_RESEND_COOLDOWN_SECONDS = 60;
 
+// ── Demo-account OTP bypass ──
+// Reviewer/demo accounts (YC, investor walkthroughs) sign in on a mailbox that
+// receives nothing, so the login OTP would lock them out permanently. Emails
+// listed here skip the gate and keep the session better-auth already issued.
+// Password is still fully enforced — this waives the second factor, not the first.
+//
+// Set via env only, never hardcoded: DEMO_NO_OTP_EMAILS=demo@crux.test
+// Comma-separated. Unset (the default) means no account can bypass, so dev and
+// any environment that forgets to set it keep the normal OTP flow.
+const DEMO_NO_OTP_EMAILS = new Set(
+  (process.env.DEMO_NO_OTP_EMAILS || '')
+    .split(',')
+    .map((entry) => entry.trim().toLowerCase())
+    .filter(Boolean),
+);
+
+if (DEMO_NO_OTP_EMAILS.size > 0) {
+  log.warn(
+    `Login OTP bypass active for ${DEMO_NO_OTP_EMAILS.size} demo account(s): ` +
+    `${[...DEMO_NO_OTP_EMAILS].join(', ')} — unset DEMO_NO_OTP_EMAILS to disable.`,
+  );
+}
+
 const EMAIL_NOT_VERIFIED_RESPONSE = {
   code: 'EMAIL_NOT_VERIFIED',
   message: 'Please verify your email address before signing in. Check your inbox for the verification link.',
@@ -189,24 +212,31 @@ export const registerAuthRoutes = (fastify: FastifyInstance): void => {
           // Non-JSON — fall through to normal handling
         }
         if (json?.user?.id) {
-          // The cookie in this response is never forwarded; drop its session row too.
-          await discardValidationSession(json);
-
           const bodyEmail = (request.body as any)?.email;
           const otpEmail = String(
             typeof bodyEmail === 'string' && bodyEmail ? bodyEmail : json.user.email,
           ).toLowerCase().trim();
 
-          try {
-            const loginOtp = await storeOtp(`${LOGIN_OTP_PREFIX}${otpEmail}`, LOGIN_OTP_EXPIRY_MINUTES);
-            await sendLoginOtpEmail(otpEmail, loginOtp);
-          } catch (err: any) {
-            log.error(`Failed to send login OTP to ${otpEmail}:`, err?.message || err);
-            return reply.status(500).send({ message: 'Failed to send verification code' });
-          }
+          // Demo accounts fall straight through to the normal success path below,
+          // keeping the session cookie better-auth just set — no discard, no email.
+          if (DEMO_NO_OTP_EMAILS.has(otpEmail)) {
+            log.info(`Login OTP bypassed for demo account ${otpEmail}`);
+            perfLog('demo account — login OTP bypassed');
+          } else {
+            // The cookie in this response is never forwarded; drop its session row too.
+            await discardValidationSession(json);
 
-          perfLog('login OTP stored + emailed');
-          return reply.status(200).send({ status: 'LOGIN_OTP_REQUIRED' });
+            try {
+              const loginOtp = await storeOtp(`${LOGIN_OTP_PREFIX}${otpEmail}`, LOGIN_OTP_EXPIRY_MINUTES);
+              await sendLoginOtpEmail(otpEmail, loginOtp);
+            } catch (err: any) {
+              log.error(`Failed to send login OTP to ${otpEmail}:`, err?.message || err);
+              return reply.status(500).send({ message: 'Failed to send verification code' });
+            }
+
+            perfLog('login OTP stored + emailed');
+            return reply.status(200).send({ status: 'LOGIN_OTP_REQUIRED' });
+          }
         }
       }
 

@@ -16,10 +16,14 @@ import '../config/env.js';
 import { prisma } from '../lib/prisma.js';
 import { hashPassword } from 'better-auth/crypto';
 
-const TEST_EMAIL    = 'demo@crux.test';
-const TEST_PASSWORD = 'CruxDemo!2026';
-const TEST_NAME     = 'Crux Demo';
-const TEST_SLUG     = 'demo';
+// Overridable so the same script can seed hosted prod without editing code:
+//   DATABASE_URL=<prod> TEST_EMAIL=demo@crux.test tsx backend/scripts/seedTestUser.ts
+// Note: User.slug is @unique — if TEST_SLUG is already taken by a real user the
+// upsert fails, so pass a distinct TEST_SLUG when seeding a populated database.
+const TEST_EMAIL    = (process.env.TEST_EMAIL || 'demo@crux.test').toLowerCase().trim();
+const TEST_PASSWORD = process.env.TEST_PASSWORD || 'CruxDemo!2026';
+const TEST_NAME     = process.env.TEST_NAME     || 'Crux Demo';
+const TEST_SLUG     = process.env.TEST_SLUG     || 'demo';
 
 const main = async (): Promise<void> => {
   if (!process.env.DATABASE_URL) {
@@ -103,6 +107,10 @@ const main = async (): Promise<void> => {
     });
 
     console.log('\nDone. Sign in with the email + password above.');
+    console.log('\nThis account still hits the login OTP gate until you set, on the');
+    console.log('backend service (Render → Environment) and redeploy:');
+    console.log(`\n  DEMO_NO_OTP_EMAILS=${TEST_EMAIL}\n`);
+    console.log('Remove that variable to put the account back behind the OTP.');
   } catch (err) {
     console.error('Seed failed:', err);
     process.exit(1);
