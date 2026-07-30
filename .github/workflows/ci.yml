@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [prod, master]
+  push:
+    branches: [master]
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+
+      # postinstall runs `prisma generate`, so tsc gets Prisma client types
+      - name: Install dependencies
+        run: npm ci
+
+      # Hosted build correctness: exactly what Render will compile
+      - name: Typecheck
+        run: npx tsc --noEmit
+
+      # Local (Electron-bundled) backend build. Also exercises the
+      # forbidden-imports guard, so Neon/hosted-only code can never leak
+      # into the shipped installer. The build hard-fails without a JWT
+      # public key, so bake a throwaway one - CI discards the artifact.
+      - name: Build local bundle
+        run: |
+          openssl genrsa -out /tmp/ci-jwt.pem 2048
+          openssl rsa -in /tmp/ci-jwt.pem -pubout -out /tmp/ci-jwt-pub.pem
+          export HOSTED_JWT_PUBLIC_KEY=$(base64 -w0 < /tmp/ci-jwt-pub.pem)
+          node esbuild.local.cjs
+          node esbuild.plugin.cjs
+          node esbuild.google-workspace.cjs
