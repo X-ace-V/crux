@@ -1,13 +1,17 @@
 // services/analytics/forwarder.ts
 // Local-only analytics sink for non-error events:
-//   - events → POST /api/analytics/events (batched 100 or every 2s)
+//   - events → POST /api/analytics/events (batched 100 or every 60s)
 // On network failure, the event pipeline appends to a JSONL queue file and
 // keeps retrying — offline / hosted-down periods don't lose event data.
 //
 // Local errors deliberately are NOT forwarded. The production error dashboard
 // is sourced only from hosted-server errorTracker captures.
 //
-// Register the event/http sinks with the collector at import time so local
+// Local http.request samples are NOT forwarded either - they described the
+// user's own localhost traffic, which has no analytics value but accounted
+// for the majority of forwarded event volume.
+//
+// Register the event sink with the collector at import time so local
 // event.record() calls route here.
 
 import fs from 'fs';
@@ -18,11 +22,10 @@ import { HOSTED_URL } from '../../config/hostedUrl.js';
 import { getCruxDataDir } from '../../utils/cruxDataDir.js';
 import { createLogger } from '../../utils/logger.js';
 import type { PendingEvent } from './event.js';
-import type { HttpRecord } from './httpTracker.js';
 
 const log = createLogger('ANALYTICS_FWD');
 
-const FLUSH_INTERVAL_MS = 2_000;
+const FLUSH_INTERVAL_MS = 60_000;
 const MAX_BUFFER_SIZE = 100;
 const MAX_BATCH_SIZE = 500;          // server-side ingest cap
 const QUEUE_MAX_BYTES = 5 * 1024 * 1024; // 5 MB - truncate oldest on overflow
@@ -151,26 +154,8 @@ const forwardEvent = (event: PendingEvent): void => {
   scheduleFlush();
 };
 
-const forwardHttp = async (req: HttpRecord): Promise<void> => {
-  forwardEvent({
-    type: 'http.request',
-    level: req.status >= 500 ? 'error' : req.status >= 400 ? 'warn' : 'info',
-    user_id: req.user_id ?? null,
-    session_id: null,
-    request_id: req.request_id ?? null,
-    payload: {
-      method: req.method,
-      path: req.path,
-      status: req.status,
-      duration_ms: req.duration_ms,
-    },
-    ts: new Date(),
-  });
-};
-
 registerCollector({
   eventSink: forwardEvent,
-  httpSink: forwardHttp,
   // Local has no Neon to init / flush / maintenance on. But onFlush is
   // useful at graceful shutdown — surface the in-memory buffers to disk so
   // nothing is lost when the process exits mid-interval.

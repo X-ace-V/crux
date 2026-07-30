@@ -35,6 +35,10 @@ export type EventType =
   | 'user.signed_in'
   | 'user.signed_out'
   | 'user.sign_in_failed'
+  // Rejected device tokens, aggregated by rejectedTokenLog (per-request 401s
+  // on reconnect endpoints are excluded from http sampling - this is the signal)
+  | 'auth.device_rejected'
+  | 'auth.token_rejected'
   // Sessions
   | 'session.created'
   | 'session.idle'
