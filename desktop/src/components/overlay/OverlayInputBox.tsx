@@ -3,8 +3,7 @@ import { useWorkspace } from '../../context/WorkspaceContext';
 import { useLiveAssistContextOptional } from '../../context/LiveAssistContext';
 import { useDraggable } from '../../hooks/useDraggable';
 import { useIslandState } from '../../hooks/useIslandState';
-import { useScreenStream } from '../../hooks/useScreenStream';
-import { MODEL_PROVIDERS, resolveReasoningEfforts, getEffortOpacity, modelSupportsVision, REASONING_EFFORT_LABELS, type ReasoningEffort, type ModelProvider } from '../chat/ModelSelectMenu';
+import { MODEL_PROVIDERS, resolveReasoningEfforts, modelSupportsVision, REASONING_EFFORT_LABELS, type ReasoningEffort, type ModelProvider } from '../chat/ModelSelectMenu';
 import {
   LIVE_ASSIST_AVAILABLE_MODELS,
   LIVE_ASSIST_DEFAULT_MODEL,
@@ -24,7 +23,6 @@ import { getToolDisplayLabel } from '../workspace/tools/getToolDisplayLabel';
 import { disconnectMCP, connectMCP } from '../../api/workspaceApi';
 import PlusWhite from '../../assets/plus-white.svg';
 import ModelWhite from '../../assets/model-white.svg';
-import OpenEyeWhite from '../../assets/open-eye-white.svg';
 import OpencodeWhite from '../../assets/opencode-white.svg';
 import OpencodeBlack from '../../assets/opencode-black.svg';
 import { buildModelMenuProviders } from '../../lib/modelMenuProviders';
@@ -87,6 +85,11 @@ const PERSONA_TEXTAREA_MIN_H = 80;
 const PERSONA_MAX_CHARS = 3000;
 const PERSONA_WARN_CHARS = 2800;
 
+// Typed prompts that read as "look at what I'm doing" get one screen frame
+// attached automatically. The gate errs toward capturing: a needless frame
+// costs a few tokens, a missing one costs the whole answer.
+const SCREEN_INTENT_PATTERN = /\b(my screen|on( the)? screen|this (error|page|window|tab|dialog|popup|button|screen|message|code|file|image|chart|graph|form|field)|what('| i)?s this|what does this|look at (this|the|my)|can you see|are you seeing|do you see|read (this|the screen)|current(ly)? (page|window|tab|open)|highlighted|selected text)\b/i;
+
 // Rotating status copy shown in the input pill while Live Assist is listening
 // idle — each phrase answers "what's happening right now" in plain language
 // so the user doesn't have to guess whether the mic is really live.
@@ -139,9 +142,10 @@ const LIVE_ASSIST_DOT_COLOR = 'hsl(40 80% 80%)';
 
 /**
  * Floating draggable input pill for overlay mode. Supports text input, file
- * attachments, and screen viewing with continuous capture. Position-aware:
- * menus and settings bar render above or below the pill depending on which
- * screen half it occupies.
+ * attachments, and voice. A prompt that reads as being about the screen gets
+ * one frame captured and attached automatically. Position-aware: menus and
+ * settings bar render above or below the pill depending on which screen half
+ * it occupies.
  */
 const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDesktop, windowed = false, dragOffset, registerDragEl, onBoxDragStart, compactRisePx = 0 }: OverlayInputBoxProps) => {
   // `isLoading` from useWorkspace() is intentionally NOT destructured: it
@@ -183,10 +187,10 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
   const personaTextareaRef = useRef<HTMLTextAreaElement>(null);
   const [isPlusMenuOpen, setIsPlusMenuOpen] = useState(false);
   const [isModelMenuOpen, setIsModelMenuOpen] = useState(false);
-  const [isEffortMenuOpen, setIsEffortMenuOpen] = useState(false);
-  const effortBtnRef = useRef<HTMLButtonElement>(null);
-  const [isBashMenuOpen, setIsBashMenuOpen] = useState(false);
-  const bashBtnRef = useRef<HTMLButtonElement>(null);
+  // Both menus now open from an overflow-menu row, so the row's rect IS the
+  // open state: no separate boolean to keep in sync with a vanished button.
+  const [effortMenuAnchor, setEffortMenuAnchor] = useState<DOMRect | null>(null);
+  const [bashMenuAnchor, setBashMenuAnchor] = useState<DOMRect | null>(null);
   const [reasoningEffort, setReasoningEffortRaw] = useState<ReasoningEffort>('none');
   const [isHovered, setIsHovered] = useState(false);
   const dialogOpenRef = useRef(false);
@@ -205,7 +209,6 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
   const messagesLenRef = useRef(0);
   messagesLenRef.current = messages.length;
   const [folderStatus, setFolderStatus] = useState<string | null>(null);
-  const [isScreenViewing, setIsScreenViewing] = useState(false);
 
   const [selectedAvatar, setSelectedAvatar] = useState<AvatarName | null>(() => getStoredAvatar());
   const [isTyping, setIsTypingState] = useState(false);
@@ -226,8 +229,6 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
     };
   }, []);
   useEffect(() => { return () => { if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current); }; }, []);
-
-  const { latestFrameRef, startStream, stopStream } = useScreenStream();
 
   const { position, onMouseDown, elementRef } = useDraggable({
     initialPosition: {
@@ -532,8 +533,10 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
   const handleClosePlusMenu = useCallback(() => setIsPlusMenuOpen(false), []);
   const handleUploadClick = useCallback(() => fileInputRef.current?.click(), []);
   const handleCloseModelMenu = useCallback(() => setIsModelMenuOpen(false), []);
-  const handleCloseEffortMenu = useCallback(() => setIsEffortMenuOpen(false), []);
+  const handleCloseEffortMenu = useCallback(() => setEffortMenuAnchor(null), []);
+  const handleCloseBashMenu = useCallback(() => setBashMenuAnchor(null), []);
   const handleCloseFileMenu = useCallback(() => setIsFileMenuOpen(false), []);
+  const handleDialogChange = useCallback((open: boolean) => { dialogOpenRef.current = open; }, []);
 
   // Voice-on typed sends go to the live WS, so the typed lane's busy state
   // doesn't gate them.
@@ -643,20 +646,16 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
       return;
     }
 
-    // Screen viewing attaches a frame the model must be able to read — block the
-    // send on a non-vision model; the warning above the pill tells the user why.
-    if (isScreenViewing && !modelHasVision) return;
-
     const images: ChatImage[] = selectedFiles
       .filter(att => att.uploadedId && !att.uploading && !att.error)
       .map(att => ({ id: att.uploadedId!, name: att.file?.name || att.name || att.id }));
 
     const attachments = selectedFiles.filter(att => att.uploadedId && !att.uploading && !att.error);
 
-    if (isScreenViewing) {
+    // Non-vision models just send the text: no frame, no block, no warning.
+    if (SCREEN_INTENT_PATTERN.test(inputText) && modelHasVision) {
       try {
-        // Prefer latest frame from continuous stream; fall back to one-shot capture
-        const dataUrl = latestFrameRef.current || await window.electronAPI?.captureScreen?.();
+        const dataUrl = await window.electronAPI?.captureScreen?.();
         if (dataUrl && dataUrl.startsWith('data:image')) {
           const base64 = dataUrl.split(',')[1];
           const byteString = atob(base64);
@@ -675,7 +674,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
           }
         }
       } catch (err) {
-        console.error('[ScreenView] Capture failed:', err);
+        console.error('[OverlayInputBox] Screen capture failed:', err);
       }
     }
 
@@ -694,7 +693,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
     if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
     setBoxHeight(MIN_BOX_H);
     textareaRef.current?.focus();
-  }, [canSend, inputText, selectedFiles, sendMessage, isScreenViewing, modelHasVision, sessionId, latestFrameRef]);
+  }, [canSend, inputText, selectedFiles, sendMessage, modelHasVision, sessionId]);
 
   const handleStop = () => {
     cancelGeneration();
@@ -773,22 +772,6 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
       setIsSending(false);
     }
   }, [isAgentWorking, messages, isSending]);
-
-  // The eye is one control for "screen on/off" in both lanes: while voice is
-  // on it pauses/resumes the live 1fps capture loop; otherwise it drives the
-  // typed lane's screen-viewing stream.
-  const handleToggleScreenViewing = useCallback(() => {
-    if (liveActive && liveAssist) {
-      liveAssist.toggleScreenWatch();
-      return;
-    }
-    setIsScreenViewing(prev => {
-      const next = !prev;
-      if (next) startStream();
-      else stopStream();
-      return next;
-    });
-  }, [liveActive, liveAssist, startStream, stopStream]);
 
   // Show the revolving arc whenever the pill is actively doing work:
   //   - Normal agent: sending / waiting for first token / streaming a reply
@@ -904,17 +887,6 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
               {selectedFiles.length} files attached
             </button>
           )}
-        </div>
-      )}
-
-      {/* Vision-mode guard: screen viewing is on but the model can't read frames.
-          Send is blocked until the user picks a vision model (or stops viewing). */}
-      {isScreenViewing && !modelHasVision && !isCompact && (
-        <div className="flex items-center gap-1.5 px-3 mb-1 self-start">
-          <img src={OpenEyeWhite} alt="" className="w-3.5 h-3.5" style={{ filter: 'brightness(0) saturate(100%) invert(60%) sepia(60%) saturate(1200%) hue-rotate(355deg)' }} />
-          <span className="text-xs font-family-satoshi" style={{ color: '#f59e0b' }}>
-            Switch to a vision model to use screen viewing
-          </span>
         </div>
       )}
 
@@ -1232,40 +1204,6 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
               </div>
             )}
 
-            {/* Bash access mode selector (idle only) — just a shield, red for
-                No Access / green for Full Access (no text label in the overlay). */}
-            {isIdle && !liveActive && (
-              <button
-                ref={bashBtnRef}
-                onClick={() => setIsBashMenuOpen(!isBashMenuOpen)}
-                className="w-7 h-7 flex items-center justify-center cursor-pointer shrink-0 mt-0.5 self-start rounded-full hover:bg-white/10 transition-colors"
-                title={bashMode === 'full_access' ? 'Bash: Full Access' : 'Bash: No Access (asks before each command)'}
-              >
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={`w-4 h-4 shrink-0 ${bashMode === 'full_access' ? 'text-green-400' : 'text-red-400'}`}>
-                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-                </svg>
-              </button>
-            )}
-
-            {/* Reasoning effort icon — hidden in Live Assist (reasoning depth
-                isn't user-controllable for the live pipeline). */}
-            {isIdle && !liveActive && effortConfig && modelHasReasoning && (
-              <button
-                ref={effortBtnRef}
-                onClick={() => setIsEffortMenuOpen(!isEffortMenuOpen)}
-                className="w-7 h-7 flex items-center justify-center rounded-full cursor-pointer shrink-0 mt-0.5 self-start
-                  hover:bg-white/15 transition-colors"
-                title={`Reasoning: ${REASONING_EFFORT_LABELS[reasoningEffort]}`}
-              >
-                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 508.675 508.675" className="w-4 h-4 shrink-0 transition-opacity duration-200" fill="#ec4899" style={{ opacity: getEffortOpacity(reasoningEffort) }}>
-                  <path d="m476.33 166.83c-15.447-21.298-45.169-49.85-60.004-62.549-82.334-66.862-174.068-69.959-269.878-25.452-51.92 8.307-88.371 34.517-108.41 77.952-44.501 51.517-53.483 104.823-7.967 157.266 22.655 40.711 60.4 47.48 103.857 28.254 17.786 32.721 50.421 50.922 106.622 38.699 14.118 17.883 39.704 20.286 55.381 20.498l47.589 52.79c3.034 3.366 7.353 5.287 11.884 5.287h33.519c10.321 0 17.968-9.654 15.562-19.721l-4.344-18.167c80.224-16.865 123.049-88.791 87.503-130.539 32.828-39.658 25.838-87.707-11.314-124.318zm-22.622 113.467c-8.05 7.153-6.885 20.129 2.419 25.692 34.233 20.465-8.188 79.883-77.139 86.609-9.666.943-16.261 10.216-14.008 19.646l3.665 15.33h-6.124l-47.605-52.808c-3.036-3.368-7.355-5.287-11.884-5.287-12.829 0-35.21.116-39.304-12.041-2.707-8.044-11.224-12.568-19.408-10.322-33.556 9.232-65.278 10.857-82.042-19.625 25.313-16.866 36.12-42.278 27.032-65.934-3.169-8.249-12.423-12.37-20.674-9.198-8.249 3.169-12.367 12.425-9.198 20.673 5.315 13.837-11.465 26.171-21.898 31.889-2.307 1.264-37.199 21.412-56.815 14.354-9.099-3.274-20.953-19.389-25.49-25.066-21.025-23.7-29.532-48.311-18.004-77.55 11.059 27.946 36.149 44.674 65.11 44.674 8.836 0 16-7.163 16-16s-7.164-16-16-16c-31.114 0-45.076-32.794-35.846-57.815 15.486-34.623 43.573-54.653 85.817-61.209 15.109.379 19.057 7.957 24.898 16.334 5.023 7.215 14.987 9.062 22.273 3.989 7.252-5.049 9.038-15.021 3.989-22.272-2.65-3.805-5.635-8.637-10.697-13.765 38.551-13.147 74.861-16.7 109.156-10.596-21.549 21.817-30.656 51.397-26.483 87.187.95 8.148 7.864 14.148 15.873 14.148 9.61 0 17.019-8.365 15.912-17.855-3.922-33.628 6.371-56.872 32.304-72.602 17.54 7.123 34.528 17.017 51.001 29.677-1.914 10.064-7.123 16.848-16.313 21.508-7.881 3.996-11.03 13.625-7.034 21.506 4.016 7.921 13.662 11.013 21.506 7.035 12.635-6.407 21.965-15.696 27.75-27.443 12.01 11.774 23.737 25.123 35.196 40.059 3.132 4.084 25.591 22.364 24.998 49.8-.331 15.273-8.262 30.237-22.933 43.278z"/>
-                  <path d="m358.633 278.057c12.369-33.343 7.406-70.82-23.468-87.202-7.808-4.143-17.492-1.171-21.633 6.635-4.142 7.806-1.171 17.491 6.635 21.633 15.175 8.052 14.542 29.122 9.177 45.7-34.94-10.244-65.919-.665-79.923 25.198-4.208 7.771-1.319 17.48 6.452 21.688 7.771 4.204 17.48 1.319 21.688-6.452 17.291-31.941 93.227 3.629 87.619 35.145-1.74 9.772 5.763 18.807 15.771 18.807 7.608 0 14.354-5.447 15.734-13.199 4.889-27.472-13.261-52.298-38.052-67.953z"/>
-                  <path d="m265.007 229.091c8.045-3.654 11.605-13.139 7.952-21.184-3.653-8.046-13.137-11.607-21.184-7.953-6.697 3.042-14.871-3.167-20.678-11.741 8.104-11.337 10.648-24.621 6.496-37.716-2.671-8.424-11.663-13.084-20.088-10.416-8.423 2.672-13.086 11.665-10.415 20.088 3.194 10.072-12.72 18.436-14.544 19.356-13.853 6.987-28.452 6.347-32.25 1.107-5.186-7.155-15.19-8.749-22.345-3.565-7.155 5.187-8.75 15.19-3.564 22.345 15.659 21.604 47.856 20.83 71.84 9.04 14.541 19.862 36.936 30.556 58.78 20.639z"/>
-                  <path d="m429.604 218.124-25.318 4.926c-8.674 1.688-14.338 10.087-12.649 18.761 1.692 8.7 10.115 14.334 18.761 12.649l25.318-4.926c8.674-1.688 14.338-10.087 12.649-18.761-1.688-8.674-10.091-14.34-18.761-12.649z"/>
-                </svg>
-              </button>
-            )}
-
             {/* Provider icon (opens the model menu) — live-assist provider when
                 live is on. Local models aren't in the static MODEL_PROVIDERS, so
                 providerIcon is null for them; fall back to the local-model icon
@@ -1424,11 +1362,12 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
           onToggleResponseBox={onToggleResponseBox}
           onSwitchToDesktop={onSwitchToDesktop}
           onFolderStatus={setFolderStatus}
-          isScreenViewing={liveActive ? !!liveAssist?.screenWatchEnabled : isScreenViewing}
-          onToggleScreenViewing={handleToggleScreenViewing}
           hasMessages={messages.length > 0 || (liveAssist?.liveMessages.length ?? 0) > 0}
+          reasoningEffortLabel={effortConfig && modelHasReasoning ? REASONING_EFFORT_LABELS[reasoningEffort] : undefined}
+          onOpenReasoningMenu={setEffortMenuAnchor}
+          onOpenBashMenu={setBashMenuAnchor}
           position="below"
-          onDialogChange={(open) => { dialogOpenRef.current = open; }}
+          onDialogChange={handleDialogChange}
         />
       </div>
 
@@ -1487,7 +1426,6 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
         availableProviderIds={liveActive ? undefined : availableProviderIds}
         customProviders={liveCustomProviders}
         extraProviders={liveActive ? undefined : localProviders}
-        visionOnly={isScreenViewing && !liveActive}
         defaultModelByProvider={liveActive ? LIVE_ASSIST_DEFAULT_MODEL : undefined}
         onClearSelection={liveActive && liveAssist ? () => void liveAssist.setProviderPref(undefined) : undefined}
         anchorRect={modelBtnRef.current?.getBoundingClientRect() ?? null}
@@ -1500,12 +1438,12 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
 
       {effortConfig && (
         <ReasoningEffortMenu
-          isOpen={isEffortMenuOpen}
+          isOpen={!!effortMenuAnchor}
           onClose={handleCloseEffortMenu}
           levels={effortConfig.levels}
           current={reasoningEffort}
           onSelect={handleEffortChange}
-          anchorRect={effortBtnRef.current?.getBoundingClientRect() ?? null}
+          anchorRect={effortMenuAnchor}
           direction={menuDirection}
           overlay
         />
@@ -1521,11 +1459,11 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
       />
 
       <BashModeMenu
-        isOpen={isBashMenuOpen}
-        onClose={() => setIsBashMenuOpen(false)}
+        isOpen={!!bashMenuAnchor}
+        onClose={handleCloseBashMenu}
         current={bashMode}
         onSelect={setBashMode}
-        anchorRect={bashBtnRef.current?.getBoundingClientRect() ?? null}
+        anchorRect={bashMenuAnchor}
         direction={menuDirection}
         overlay
       />

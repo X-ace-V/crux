@@ -122,10 +122,6 @@ export interface UseLiveAssistReturn {
   sendTypedMessage: (text: string) => void;
   /** Toggle mic+system-audio capture on/off without tearing down the WS. */
   toggleAudioPause: () => void;
-  /** True while the 1fps screen-capture loop is enabled for this voice session. */
-  screenWatchEnabled: boolean;
-  /** Pause/resume the screen-capture loop without touching audio (the eye). */
-  toggleScreenWatch: () => void;
   /** Wipe any on-screen annotation drawings (eraser button). */
   clearAnnotations: () => void;
   /** True while the assistant is locating elements to mark on screen —
@@ -362,7 +358,6 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
   }, [captureHd]);
   const [visionMessageIds, setVisionMessageIds] = useState<Set<string>>(() => new Set());
   const [watchingScreen, setWatchingScreen] = useState(false);
-  const [screenWatchEnabled, setScreenWatchEnabled] = useState(true);
   const [screenError, setScreenError] = useState<string | null>(null);
 
   // Capture activity signal — glows the input pill while audio/frames are
@@ -382,8 +377,8 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
     }, holdMs);
   }, []);
 
-  // Capture-loop lifecycle is separate from the voice session so the eye can
-  // pause/resume screen watching without touching audio or the WS.
+  // Capture-loop lifecycle is kept separate from the voice session so audio and
+  // the WS survive a loop restart (a permission grant, an error retry).
   const startCaptureLoop = useCallback((): void => {
     if (!hasElectron() || captureLoopRef.current) return;
     try {
@@ -427,16 +422,6 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
     captureLoopRef.current = null;
     setWatchingScreen(false);
   }, []);
-
-  const toggleScreenWatch = useCallback((): void => {
-    if (captureLoopRef.current) {
-      setScreenWatchEnabled(false);
-      stopCaptureLoop();
-    } else {
-      setScreenWatchEnabled(true);
-      startCaptureLoop();
-    }
-  }, [startCaptureLoop, stopCaptureLoop]);
 
   const nextMessageId = useCallback((): string => {
     messageCounterRef.current += 1;
@@ -848,7 +833,6 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
     // Bring up the 1 fps screen-capture loop. Frames only ship when their
     // perceptual hash changes meaningfully. Backend caches one frame and
     // attaches it to LLM calls when the turn references the screen.
-    setScreenWatchEnabled(true);
     startCaptureLoop();
   }, [handleEvent, mainAgentProviderId, refreshKeyAvailability, startCaptureLoop]);
 
@@ -1050,7 +1034,6 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
     start, stop, toggle, manualTrigger, setProviderPref,
     newSession, resumeSession, listSessions, deleteSession,
     sendTypedMessage, toggleAudioPause,
-    screenWatchEnabled, toggleScreenWatch,
     clearAnnotations, isMarkingScreen,
     ttsEnabled, toggleTts, ttsVoice, setTtsVoice,
     dismissError, refreshKeyAvailability,

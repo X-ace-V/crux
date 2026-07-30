@@ -1,15 +1,16 @@
-import { useState, memo} from 'react';
+import { useState, useRef, useEffect, memo} from 'react';
 import { useWorkspace } from '../../context/WorkspaceContext';
 import { useLiveAssistContextOptional } from '../../context/LiveAssistContext';
 import { useCloudStatus } from '../../hooks/useCloudStatus';
-import { modelSupportsVision } from '../chat/ModelSelectMenu';
 import NewChatWhite from '../../assets/new-chat-white.svg';
-import OpenEyeWhite from '../../assets/open-eye-white.svg';
 import TabIcon from '../../assets/tab.svg';
+import ChevronDownWhite from '../../assets/chevron-down-white.svg';
 import DesktopWhite from '../../assets/desktop-white.svg';
 import SearchWhite from '../../assets/search-white.svg';
 import AppearanceWhite from '../../assets/appearance-white.svg';
 import WorkspaceWhite from '../../assets/workspace-white.svg';
+import BashWhite from '../../assets/bash-white.svg';
+import BrainWhite from '../../assets/brain-white.svg';
 import BuildIcon from '../../assets/build.svg';
 import PlanIcon from '../../assets/plan.svg';
 import PersonaIcon from '../../assets/persona.svg';
@@ -20,6 +21,7 @@ import LocalWhite from '../../assets/local-white.svg';
 import CloudWhite from '../../assets/cloud-white.svg';
 import OverlayConfirmDialog from './OverlayConfirmDialog';
 import OverlaySearchModal from './OverlaySearchModal';
+import OverlayOverflowMenu, { type OverlayOverflowSection } from './OverlayOverflowMenu';
 
 // Blue tint used across this bar to mark an active/selected control.
 const BLUE_FILTER = 'brightness(0) saturate(100%) invert(55%) sepia(65%) saturate(500%) hue-rotate(180deg)';
@@ -30,12 +32,23 @@ interface OverlaySettingsBarProps {
   onToggleResponseBox: () => void;
   onSwitchToDesktop: () => void;
   onFolderStatus?: (status: string | null) => void;
-  isScreenViewing?: boolean;
-  onToggleScreenViewing?: () => void;
   hasMessages?: boolean;
+  /** Current level, e.g. "Medium". Undefined hides the Reasoning row (model
+   *  has no reasoning, so there is nothing to pick). */
+  reasoningEffortLabel?: string;
+  /** The pill owns ReasoningEffortMenu/BashModeMenu; these hand it the row rect
+   *  to anchor them to. */
+  onOpenReasoningMenu?: (anchorRect: DOMRect) => void;
+  onOpenBashMenu?: (anchorRect: DOMRect) => void;
   position?: 'below' | 'above';
   onDialogChange?: (open: boolean) => void;
 }
+
+const rowIcon = (src: string, style?: React.CSSProperties) => (
+  <img src={src} alt="" className="w-4 h-4" style={style} />
+);
+
+const ClusterSeparator = () => <div className="w-px h-4 bg-white/20 shrink-0" />;
 
 const OverlaySettingsBar = ({
   isVisible,
@@ -43,33 +56,29 @@ const OverlaySettingsBar = ({
   onToggleResponseBox,
   onSwitchToDesktop,
   onFolderStatus,
-  isScreenViewing = false,
-  onToggleScreenViewing,
   hasMessages = false,
+  reasoningEffortLabel,
+  onOpenReasoningMenu,
+  onOpenBashMenu,
   position = 'below',
   onDialogChange,
 }: OverlaySettingsBarProps) => {
-  const { workspaceMode, setWorkspaceMode, isFolderConnected, connectFolder, disconnectFolder, isAgentWorking, runtime, setRuntime, messages, selectedModel, availableProviders } = useWorkspace();
+  const { workspaceMode, setWorkspaceMode, isFolderConnected, folderName, connectFolder, disconnectFolder, isAgentWorking, runtime, setRuntime, messages, bashMode } = useWorkspace();
   const liveAssist = useLiveAssistContextOptional();
   const { cloudOnline } = useCloudStatus();
   const [showConfirm, setShowConfirm] = useState(false);
+  const [isOverflowOpen, setIsOverflowOpen] = useState(false);
+  const overflowBtnRef = useRef<HTMLButtonElement>(null);
 
-  // Screen viewing in the typed lane needs a vision model. Vision uses the
-  // backend's per-model caps for dynamic providers (local, opencode, Copilot)
-  // when present, else the static capability map (not assumed true).
-  // opencode Free renders as its own menu group but is the raw `opencode` provider.
-  const rawProviderId = selectedModel?.providerId === 'opencode-free' ? 'opencode' : selectedModel?.providerId;
-  const activeProvider = availableProviders?.find((p) => p.id === rawProviderId);
-  const detectedCaps = activeProvider?.modelCapabilities?.[selectedModel?.modelName ?? ''];
-  const modelHasVision = modelSupportsVision(selectedModel?.modelName ?? '', detectedCaps);
+  // Anything popped out of the bar has to keep the pill's hover state pinned,
+  // otherwise moving the mouse into it hides the bar underneath.
+  useEffect(() => {
+    onDialogChange?.(isOverflowOpen || showConfirm);
+  }, [isOverflowOpen, showConfirm, onDialogChange]);
 
   // Runtime (local/cloud) is selectable only while the chat is empty; once the
   // session has messages it's pinned to its origin — switching needs a new chat.
   const isSessionEmpty = (messages?.length ?? 0) === 0;
-  const handleRuntimeSelect = (r: 'local' | 'cloud') => {
-    if (!isSessionEmpty) return; // locked for this session
-    setRuntime(r);
-  };
 
   const liveActive = liveAssist?.isLive ?? false;
 
@@ -87,12 +96,10 @@ const OverlaySettingsBar = ({
   const handleDesktopClick = () => {
     if (isAgentWorking) return;
     setShowConfirm(true);
-    onDialogChange?.(true);
   };
 
   const handleConfirmDesktop = () => {
     setShowConfirm(false);
-    onDialogChange?.(false);
     onSwitchToDesktop();
   };
 
@@ -113,6 +120,137 @@ const OverlaySettingsBar = ({
       }
     }
   };
+
+  const handleRuntimeCycle = () => {
+    if (!isSessionEmpty || !cloudOnline) return;
+    setRuntime(runtime === 'cloud' ? 'local' : 'cloud');
+  };
+
+  const handleTogglePersona = () => {
+    if (!liveAssist) return;
+    if (liveAssist.isEditingPersona) liveAssist.cancelEditingPersona();
+    else liveAssist.startEditingPersona();
+  };
+
+  const runtimeLockedTitle = `Running on ${runtime === 'cloud' ? 'Cloud' : 'Local'}, start a new chat to switch`;
+  const overflowSections: OverlayOverflowSection[] = [
+    {
+      caption: 'Session',
+      rows: [
+        {
+          id: 'desktop',
+          icon: rowIcon(DesktopWhite),
+          label: 'Desktop app',
+          disabled: isAgentWorking,
+          title: isAgentWorking ? 'Wait for the agent to finish before switching modes' : undefined,
+          closeOnClick: true,
+          onClick: handleDesktopClick,
+        },
+        ...(hasMessages
+          ? [{
+              id: 'responses',
+              icon: rowIcon(TabIcon),
+              label: showResponseBox ? 'Hide responses' : 'Show responses',
+              state: (
+                <img
+                  src={ChevronDownWhite}
+                  alt=""
+                  className="w-3 h-3 opacity-60"
+                  style={showResponseBox ? { transform: 'rotate(180deg)' } : undefined}
+                />
+              ),
+              onClick: onToggleResponseBox,
+            }]
+          : []),
+      ],
+    },
+    {
+      caption: 'Workspace',
+      rows: [
+        {
+          id: 'folder',
+          icon: rowIcon(WorkspaceWhite, isFolderConnected ? { filter: BLUE_FILTER } : undefined),
+          label: isFolderConnected ? (folderName || 'Connected folder') : 'Connect folder',
+          title: isFolderConnected ? 'Disconnect folder' : 'Connect a folder',
+          closeOnClick: true,
+          onClick: () => void handleWorkspaceClick(),
+        },
+        {
+          id: 'runtime',
+          icon: rowIcon(runtime === 'cloud' ? CloudWhite : LocalWhite),
+          label: 'Runtime',
+          state: runtime === 'cloud' ? 'Cloud' : 'Local',
+          disabled: !isSessionEmpty || !cloudOnline,
+          title: !isSessionEmpty
+            ? runtimeLockedTitle
+            : (!cloudOnline ? 'Crux Cloud is offline' : 'Switch between this device and your Crux Cloud'),
+          onClick: handleRuntimeCycle,
+        },
+        {
+          id: 'mode',
+          icon: rowIcon(workspaceMode === 'plan' ? PlanIcon : BuildIcon),
+          label: 'Mode',
+          state: workspaceMode === 'plan' ? 'Plan' : 'Build',
+          title: 'Switch between Build and Plan',
+          onClick: () => setWorkspaceMode(workspaceMode === 'plan' ? 'build' : 'plan'),
+        },
+      ],
+    },
+    {
+      caption: 'Assistant',
+      rows: [
+        {
+          id: 'bash',
+          icon: rowIcon(BashWhite),
+          label: 'Bash access',
+          state: bashMode === 'full_access' ? 'Full' : 'No access',
+          stateClassName: bashMode === 'full_access' ? 'text-green-400' : 'text-red-400',
+          title: bashMode === 'full_access' ? 'Runs commands without asking' : 'Asks before each command',
+          onClick: (rowRect) => onOpenBashMenu?.(rowRect),
+        },
+        ...(reasoningEffortLabel
+          ? [{
+              id: 'reasoning',
+              icon: rowIcon(BrainWhite),
+              label: 'Reasoning',
+              state: reasoningEffortLabel,
+              onClick: (rowRect: DOMRect) => onOpenReasoningMenu?.(rowRect),
+            }]
+          : []),
+        {
+          id: 'appearance',
+          icon: rowIcon(AppearanceWhite),
+          label: 'Appearance',
+          title: 'Blur and tint of the overlay glass',
+          closeOnClick: true,
+          onClick: () => window.dispatchEvent(new CustomEvent('crux-toggle-overlay-appearance')),
+        },
+      ],
+    },
+    {
+      caption: 'Live',
+      rows: liveActive && liveAssist
+        ? [
+            {
+              id: 'erase',
+              icon: rowIcon(EraseIcon),
+              label: 'Erase drawings',
+              title: 'Wipe whatever the assistant drew on screen',
+              closeOnClick: true,
+              onClick: () => liveAssist.clearAnnotations(),
+            },
+            {
+              id: 'cursor-lock',
+              icon: rowIcon(CursorIcon, liveAssist.isCursorLocked ? { filter: BLUE_FILTER } : undefined),
+              label: 'Cursor lock',
+              state: liveAssist.isCursorLocked ? 'On' : 'Off',
+              title: 'Freeze the cursor shape so screen-share viewers see no overlay interactions',
+              onClick: () => liveAssist.toggleCursorLock(),
+            },
+          ]
+        : [],
+    },
+  ];
 
   const iconBtnClass = `
     w-6 h-6 flex items-center justify-center rounded-full cursor-pointer
@@ -137,42 +275,11 @@ const OverlaySettingsBar = ({
         ${position === 'below' ? 'border-t-0' : 'border-b-0'}
         ${rounding}
       `}>
-        {/* New Chat */}
+        {/* Session cluster */}
         <button onClick={handleNewChat} className={iconBtnClass} title="New chat">
           <img src={NewChatWhite} alt="New chat" className="w-4 h-4" />
         </button>
 
-        {/* Tab Toggle — hides/shows the one merged thread view. Visible
-            whenever there's something to toggle. */}
-        {hasMessages && (
-          <button
-            onClick={onToggleResponseBox}
-            className={iconBtnClass}
-            title="Toggle response"
-          >
-            <img
-              src={TabIcon}
-              alt="Toggle"
-              className="w-4 h-4"
-              style={showResponseBox
-                ? { filter: 'brightness(0) saturate(100%) invert(55%) sepia(65%) saturate(500%) hue-rotate(180deg)' }
-                : undefined
-              }
-            />
-          </button>
-        )}
-
-        {/* Desktop Switch — leaving the overlay shuts voice down on the way out. */}
-        <button
-          onClick={handleDesktopClick}
-          disabled={isAgentWorking}
-          className={`${iconBtnClass} ${isAgentWorking ? 'opacity-30 cursor-not-allowed hover:bg-transparent' : ''}`}
-          title={isAgentWorking ? 'Wait for the agent to finish before switching modes' : 'Desktop mode'}
-        >
-          <img src={DesktopWhite} alt="Desktop" className="w-4 h-4" />
-        </button>
-
-        {/* Search — opens session list in correct mode */}
         <button
           onClick={handleSearchClick}
           className={iconBtnClass}
@@ -181,208 +288,72 @@ const OverlaySettingsBar = ({
           <img src={SearchWhite} alt="Search" className="w-4 h-4" />
         </button>
 
-        {/* Appearance — toggles the bottom-centered blur slider popover.
-            Available in both normal and live modes since it's a UI-level
-            setting, not a workflow action. */}
-        <button
-          onClick={() => window.dispatchEvent(new CustomEvent('crux-toggle-overlay-appearance'))}
-          className={iconBtnClass}
-          title="Appearance"
-        >
-          <img src={AppearanceWhite} alt="Appearance" className="w-4 h-4" />
-        </button>
+        {/* Assistant cluster: both controls belong to the voice engine, so the
+            whole cluster (and its separator) is gone without a live context. */}
+        {liveAssist && (
+          <>
+            <ClusterSeparator />
 
-        {/* Screen on/off — one eye for both lanes. While voice is on it
-            pauses/resumes the live 1fps capture loop; otherwise it drives the
-            typed lane's screen viewing (which needs a vision model). */}
-        {(() => {
-          const typedLaneBlocked = !liveActive && !modelHasVision && !isScreenViewing;
-          return (
+            {/* Persona: with a voice session it edits that session's persona;
+                without one it edits the user-level default applied next session. */}
             <button
-              onClick={onToggleScreenViewing}
-              disabled={typedLaneBlocked}
+              onClick={handleTogglePersona}
               className={iconBtnClass}
-              title={
-                liveActive
-                  ? (isScreenViewing ? 'Stop watching the screen' : 'Resume watching the screen')
-                  : !modelHasVision
-                    ? (isScreenViewing
-                        ? 'Selected model has no vision - switch to a vision model or stop screen viewing'
-                        : "Selected model has no vision - switch to a vision model to use screen viewing")
-                    : isScreenViewing ? 'Stop screen viewing' : 'Start screen viewing'
-              }
-              style={typedLaneBlocked ? { opacity: 0.4, cursor: 'not-allowed' } : undefined}
+              title={liveAssist.currentPersona ? 'Edit persona (active)' : 'Set persona'}
             >
               <img
-                src={OpenEyeWhite}
-                alt="Screen viewing"
+                src={PersonaIcon}
+                alt="Persona"
                 className="w-4 h-4"
-                style={isScreenViewing && (liveActive || modelHasVision)
-                  ? { filter: 'brightness(0) saturate(100%) invert(55%) sepia(65%) saturate(500%) hue-rotate(180deg)' }
-                  : undefined
-                }
+                style={(liveAssist.currentPersona || liveAssist.isEditingPersona) ? { filter: BLUE_FILTER } : undefined}
               />
             </button>
-          );
-        })()}
 
-        {/* Cursor lock — live-assist only. Forces the OS default cursor
-            across the whole overlay so screen-shared viewers don't see
-            grab / pointer / I-beam shape changes revealing overlay
-            interactions. Blue filter when active. */}
-        {liveActive && liveAssist && (
-          <button
-            onClick={() => liveAssist.toggleCursorLock()}
-            className={iconBtnClass}
-            title={liveAssist.isCursorLocked
-              ? 'Unlock cursor'
-              : 'Lock cursor (screen-share safe)'}
-          >
-            <img
-              src={CursorIcon}
-              alt="Cursor lock"
-              className="w-4 h-4"
-              style={liveAssist.isCursorLocked
-                ? { filter: 'brightness(0) saturate(100%) invert(55%) sepia(65%) saturate(500%) hue-rotate(180deg)' }
-                : undefined}
-            />
-          </button>
+            {/* Voice replies is a persisted preference, so it's settable before
+                the mic is ever turned on. */}
+            <button
+              onClick={() => liveAssist.toggleTts()}
+              className={iconBtnClass}
+              title={liveAssist.ttsEnabled ? 'Voice replies on - click to read only' : 'Hear replies aloud'}
+            >
+              <img
+                src={SpeakerIcon}
+                alt="Voice replies"
+                className="w-4 h-4"
+                style={liveAssist.ttsEnabled ? { filter: BLUE_FILTER } : undefined}
+              />
+            </button>
+          </>
         )}
 
-        {/* Voice responses — toggles hearing replies aloud (Deepgram Aura TTS,
-            same key as transcription) vs reading only. A persisted preference,
-            so it's settable before the mic is ever turned on. Blue filter when
-            voice is on. */}
-        {liveAssist && (
-          <button
-            onClick={() => liveAssist.toggleTts()}
-            className={iconBtnClass}
-            title={liveAssist.ttsEnabled ? 'Voice responses on - click to read only' : 'Hear responses aloud'}
-          >
-            <img
-              src={SpeakerIcon}
-              alt="Voice responses"
-              className="w-4 h-4"
-              style={liveAssist.ttsEnabled ? { filter: BLUE_FILTER } : undefined}
-            />
-          </button>
-        )}
+        <ClusterSeparator />
 
-        {/* Eraser — live-assist only. Wipes whatever the assistant has drawn
-            on the screen (annotations auto-expire on screen change / new ask,
-            this is the manual override). */}
-        {liveActive && liveAssist && (
-          <button
-            onClick={() => liveAssist.clearAnnotations()}
-            className={iconBtnClass}
-            title="Erase on-screen drawings"
-          >
-            <img src={EraseIcon} alt="Erase drawings" className="w-4 h-4" />
-          </button>
-        )}
-
-        {/* Persona editor — always available: with a voice session it edits
-            that session's persona; without one it edits the user-level default
-            applied to the next session. Blue filter signals an active persona. */}
-        {liveAssist && (
-          <button
-            onClick={() => {
-              if (liveAssist.isEditingPersona) liveAssist.cancelEditingPersona();
-              else liveAssist.startEditingPersona();
-            }}
-            className={iconBtnClass}
-            title={liveAssist.currentPersona
-              ? 'Edit persona (active)'
-              : 'Set persona'}
-          >
-            <img
-              src={PersonaIcon}
-              alt="Persona"
-              className="w-4 h-4"
-              style={(liveAssist.currentPersona || liveAssist.isEditingPersona)
-                ? { filter: 'brightness(0) saturate(100%) invert(55%) sepia(65%) saturate(500%) hue-rotate(180deg)' }
-                : undefined}
-            />
-          </button>
-        )}
-
-        {/* Workspace / Folder connect */}
-        <button onClick={handleWorkspaceClick} className={iconBtnClass} title={isFolderConnected ? 'Disconnect folder' : 'Connect folder'}>
-          <img
-            src={WorkspaceWhite}
-            alt="Workspace"
-            className="w-4 h-4"
-            style={isFolderConnected ? { filter: 'brightness(0) saturate(100%) invert(55%) sepia(65%) saturate(500%) hue-rotate(180deg)' } : undefined}
-          />
-        </button>
-
-        {/* Local / Cloud runtime. Local is always shown (default); Cloud
-            appears only when a Crux Cloud is online. Blue marks the active
-            runtime; locked once the session has messages. */}
         <button
-          onClick={() => handleRuntimeSelect('local')}
-          className={`${iconBtnClass} ${!isSessionEmpty ? 'cursor-not-allowed hover:bg-transparent' : ''}`}
-          title={!isSessionEmpty
-            ? `Running on ${runtime === 'cloud' ? 'Cloud' : 'Local'}, start a new chat to switch`
-            : 'Run on this device (Local)'}
-        >
-          <img
-            src={LocalWhite}
-            alt="Local"
-            className="w-4 h-4"
-            style={runtime === 'local' ? { filter: BLUE_FILTER } : { opacity: 0.5 }}
-          />
-        </button>
-
-        {cloudOnline && (
-          <button
-            onClick={() => handleRuntimeSelect('cloud')}
-            className={`${iconBtnClass} ${!isSessionEmpty ? 'cursor-not-allowed hover:bg-transparent' : ''}`}
-            title={!isSessionEmpty
-              ? `Running on ${runtime === 'cloud' ? 'Cloud' : 'Local'}, start a new chat to switch`
-              : 'Run on your Crux Cloud'}
-          >
-            <img
-              src={CloudWhite}
-              alt="Cloud"
-              className="w-4 h-4"
-              style={runtime === 'cloud' ? { filter: BLUE_FILTER } : { opacity: 0.5 }}
-            />
-          </button>
-        )}
-
-        {/* Build / Plan modes for the typed agent lane */}
-        <button
-          onClick={() => setWorkspaceMode('build')}
+          ref={overflowBtnRef}
+          onClick={() => setIsOverflowOpen((open) => !open)}
           className={iconBtnClass}
-          title="Build mode"
+          title="More settings"
         >
-          <img
-            src={BuildIcon}
-            alt="Build"
-            className="w-4 h-4"
-            style={workspaceMode === 'build' ? { filter: 'brightness(0) saturate(100%) invert(55%) sepia(65%) saturate(500%) hue-rotate(180deg)' } : { opacity: 0.5 }}
-          />
-        </button>
-
-        <button
-          onClick={() => setWorkspaceMode('plan')}
-          className={iconBtnClass}
-          title="Plan mode"
-        >
-          <img
-            src={PlanIcon}
-            alt="Plan"
-            className="w-4 h-4"
-            style={workspaceMode === 'plan' ? { filter: 'brightness(0) saturate(100%) invert(55%) sepia(65%) saturate(500%) hue-rotate(180deg)' } : { opacity: 0.5 }}
-          />
+          <svg viewBox="0 0 16 16" fill="currentColor" className="w-4 h-4 text-white/80">
+            <circle cx="3" cy="8" r="1.4" />
+            <circle cx="8" cy="8" r="1.4" />
+            <circle cx="13" cy="8" r="1.4" />
+          </svg>
         </button>
       </div>
+
+      <OverlayOverflowMenu
+        isOpen={isOverflowOpen}
+        onClose={() => setIsOverflowOpen(false)}
+        sections={overflowSections}
+        anchorRect={overflowBtnRef.current?.getBoundingClientRect() ?? null}
+        direction={position === 'above' ? 'above' : 'below'}
+      />
 
       <OverlayConfirmDialog
         isOpen={showConfirm}
         onConfirm={handleConfirmDesktop}
-        onCancel={() => { setShowConfirm(false); onDialogChange?.(false); }}
+        onCancel={() => setShowConfirm(false)}
       />
 
       <OverlaySearchModal
