@@ -331,6 +331,19 @@ export const issueLocalToken = async (): Promise<string | null> => {
  * Silently no-ops in a plain-browser dev context where window.electronAPI
  * isn't present.
  */
+// Push the JWT into the running local backend. The backend signature-verifies
+// it, so 'invalid' distinguishes a dead cached token (e.g. issued under a
+// rotated signing key) from the backend simply being unreachable.
+const pushTokenToLocalBackend = async (token: string): Promise<'ok' | 'invalid' | 'unreachable'> => {
+  try {
+    await api.post('/internal/set-token', { token });
+    return 'ok';
+  } catch (err) {
+    const status = (err as { response?: { status?: number } })?.response?.status;
+    return status === 401 ? 'invalid' : 'unreachable';
+  }
+};
+
 export const ensureLocalToken = async (
   opts: { force?: boolean } = {},
 ): Promise<string | null> => {
@@ -338,8 +351,10 @@ export const ensureLocalToken = async (
   if (!electron?.getJwt || !electron?.setJwt) return null;
 
   let token: string | null = null;
+  let fromCache = false;
   if (!opts.force) {
     token = await electron.getJwt();
+    fromCache = token !== null && token.length > 0;
   }
   if (!token) {
     token = await issueLocalToken();
@@ -353,12 +368,24 @@ export const ensureLocalToken = async (
   // restarts mid-session.
   setLocalBearer(token);
 
-  try {
-    await api.post('/internal/set-token', { token });
-  } catch (err) {
+  let push = await pushTokenToLocalBackend(token);
+
+  // A cached token the local backend rejects can never become valid again —
+  // without this re-mint the app would retry it forever (the zombie-device
+  // failure mode: a pre-key-rotation token storming hosted with 401s).
+  if (push === 'invalid' && fromCache) {
+    if (electron.clearJwt) await electron.clearJwt();
+    token = await issueLocalToken();
+    if (!token) return null;
+    await electron.setJwt(token);
+    setLocalBearer(token);
+    push = await pushTokenToLocalBackend(token);
+  }
+
+  if (push === 'unreachable') {
     // Don't fail the session refresh if the local backend is briefly
     // unreachable — the axios interceptor above will retry with Bearer.
-    console.warn('[auth] failed to push JWT to local backend:', err);
+    console.warn('[auth] failed to push JWT to local backend');
   }
 
   return token;
