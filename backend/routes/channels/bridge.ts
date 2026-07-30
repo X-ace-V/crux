@@ -50,6 +50,7 @@ import { prisma } from '../../lib/prisma.js';
 import { rl } from '../../middleware/rateLimit.js';
 import { createLogger } from '../../utils/logger.js';
 import { logRejectedToken } from '../../auth/rejectedTokenLog.js';
+import { tarpitIfZombie } from '../../auth/badTokenTarpit.js';
 import type { DeviceKind } from '../../config/deviceKind.js';
 import type { ChannelType, MenuItem } from '../../types/channel.js';
 
@@ -132,8 +133,21 @@ const sendStoredConfigSnapshot = async (cruxUserId: string, reply: FastifyReply)
 };
 
 const subscribeRoute = (req: FastifyRequest, reply: FastifyReply): void => {
-  const claims = authenticate(req, reply);
-  if (!claims) return;
+  // Inlined auth (instead of authenticate()) so zombie devices can be
+  // tarpitted: holding the SSE socket open stops their 30s retry storm,
+  // which a plain 401 only fuels. POST routes keep the plain 401.
+  const token = readBearer(req);
+  if (!token) {
+    reply.code(401).send({ error: 'Bearer token required' });
+    return;
+  }
+  const claims = verifyLocalToken(token);
+  if (!claims) {
+    logRejectedToken('channels/bridge', token);
+    if (tarpitIfZombie(req, reply, token, 'channels/bridge/subscribe')) return;
+    reply.code(401).send({ error: 'Invalid or expired token' });
+    return;
+  }
   const { userId } = claims;
   const kind = deviceOf(claims);
   const features = { ack: /\back\b/.test(String((req.query as any)?.features ?? '')) };

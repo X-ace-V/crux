@@ -3,7 +3,7 @@
 // collector registry. Importing this module wires:
 //   - event sink → buffered batch insert into `events` table (buffer.ts)
 //   - error sink → upsert into `errors` table + first-occurrence Discord alert
-//   - http sink  → sampled insert into `http_requests` table
+//   - http sink  → buffered batch insert into `http_requests` table (buffer.ts)
 //   - init       → runs schema.sql via client.ts.initAnalytics
 //   - flush      → buffer.ts.flushAnalyticsNow (graceful shutdown)
 //   - maintenance→ cleanup + daily aggregation loops
@@ -13,7 +13,7 @@
 // will fail the local build if it does.
 
 import { registerCollector } from './collector.js';
-import { enqueueEvent, flushAnalyticsNow } from './buffer.js';
+import { enqueueEvent, enqueueHttp, flushAnalyticsNow } from './buffer.js';
 import { initAnalytics as initAnalyticsClient, getAnalyticsClient } from './client.js';
 import { startAnalyticsMaintenance, stopAnalyticsMaintenance } from './maintenance.js';
 import { sendDiscordAlert } from './discordAlert.js';
@@ -88,25 +88,10 @@ const writeErrorRow = async (
   }
 };
 
+// Batched through buffer.ts - a per-request INSERT would keep the Neon
+// endpoint awake around the clock and dominate compute cost.
 const writeHttpRow = async (req: HttpRecord): Promise<void> => {
-  const sql = getAnalyticsClient();
-  if (!sql) return;
-
-  try {
-    await sql`
-      INSERT INTO http_requests (method, path, status, duration_ms, user_id, request_id)
-      VALUES (
-        ${req.method},
-        ${req.path},
-        ${req.status},
-        ${req.duration_ms},
-        ${req.user_id || null},
-        ${req.request_id || null}
-      )
-    `;
-  } catch (err) {
-    log.warn('http_requests insert failed:', (err as Error)?.message || err);
-  }
+  enqueueHttp({ ...req, ts: new Date() });
 };
 
 registerCollector({
