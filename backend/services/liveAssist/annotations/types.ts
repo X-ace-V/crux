@@ -16,7 +16,7 @@
 
 export interface PrimitiveStyle {
   color?: string;        // CSS hex, sanitized
-  strokeWidth?: number;  // px, 1-20
+  strokeWidth?: number;  // px, 1-8
   fill?: string;         // CSS hex or 'none'
 }
 
@@ -70,7 +70,7 @@ const sanitizeStyle = (raw: any): PrimitiveStyle => {
   const style: PrimitiveStyle = {};
   const color = sanitizeColor(raw?.color);
   if (color) style.color = color;
-  const sw = clamp(raw?.strokeWidth, 1, 20);
+  const sw = clamp(raw?.strokeWidth, 1, 8);
   if (sw != null) style.strokeWidth = sw;
   if (raw?.fill === 'none') style.fill = 'none';
   else {
