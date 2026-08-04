@@ -106,14 +106,17 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
   const isResuming = workspaceContext?.isResuming ?? false;
   const isAgentWorking = workspaceContext?.isAgentWorking ?? false;
 
-  // Per-session bash access gate (desktop/overlay). Defaults to No Access; the
-  // pending approval (if any) only shows for THIS session's command.
+  // Per-session bash access gate (desktop/overlay). Defaults to No Access.
+  // The pending approval is NOT filtered by sessionId: only this user's own
+  // gated sessions emit approvals, and the backend can reassign the session id
+  // mid-run (boot adoption) — a strict match dropped the prompt and let the
+  // command silently deny on timeout. The answer rides the approval's own
+  // sessionId, so responding always works.
   const bashMode = workspaceContext?.bashMode ?? 'no_access';
   const setBashMode = workspaceContext?.setBashMode ?? (() => {});
   const rawBashApproval = workspaceContext?.bashApproval ?? null;
   const respondBashApproval = workspaceContext?.respondBashApproval ?? (() => {});
-  const pendingApproval =
-    rawBashApproval && rawBashApproval.sessionId === workspaceContext?.sessionId ? rawBashApproval : null;
+  const pendingApproval = rawBashApproval;
 
   // Local/Cloud execution selector. Only shown when a Crux Cloud is connected.
   // Selectable while the chat is empty; locked once the first message is sent.
@@ -1458,7 +1461,10 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
               <ContextMeter className="shrink-0" />
 
               {pendingApproval ? (
-                <div className="flex items-center gap-2 shrink-0" title={pendingApproval.command}>
+                <div
+                  className="flex items-center gap-2 shrink-0"
+                  title={`${pendingApproval.kind === 'external_directory' ? 'Access outside the workspace' : 'Run command'}: ${pendingApproval.command}`}
+                >
                   <button
                     onClick={() => respondBashApproval(pendingApproval.approvalId, 'deny')}
                     className="px-2.5 py-0.5 rounded-md text-[11px] font-semibold font-family-satoshi transition-colors cursor-pointer border border-light-text-secondary/30 dark:border-dark-text-secondary/30 text-light-text-secondary dark:text-dark-text-secondary hover:bg-accent-hover dark:hover:bg-accent-dark-tint"

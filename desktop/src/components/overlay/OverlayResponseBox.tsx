@@ -145,14 +145,17 @@ const OverlayResponseBox = ({ isVisible, windowed = false, dragOffset, registerD
       data-overlay-interactive
       style={wrapperStyle}
       className="
-        overlay-fade-in-opacity cursor-grab active:cursor-grabbing font-family-satoshi
+        overlay-fade-in-opacity font-family-satoshi
         overlay-frost
         border border-white/15
         rounded-2xl
         flex flex-col overflow-hidden
       "
     >
-      <div className="flex items-center justify-between px-3 py-1.5 border-b border-white/10 shrink-0">
+      {/* Grab cursor lives on the header only: with it on the whole box, the
+          streaming re-renders + auto-scroll constantly swap the element under
+          a motionless cursor and the pointer flickers hand/arrow nonstop. */}
+      <div className="flex items-center justify-between px-3 py-1.5 border-b border-white/10 shrink-0 cursor-grab active:cursor-grabbing">
         <div className="flex items-center gap-2 min-w-0">
           {providerIcon && (
             <img
@@ -192,7 +195,7 @@ const OverlayResponseBox = ({ isVisible, windowed = false, dragOffset, registerD
       </div>
       <div
         ref={scrollRef}
-        className="overflow-y-auto px-3 py-2 custom-scrollbar"
+        className="overflow-y-auto px-3 py-2 custom-scrollbar cursor-default"
         style={
           isExpanded
             ? { height: expandedInnerHeight }

@@ -47,6 +47,9 @@ export interface BashApprovalPayload {
   sessionId: string;
   approvalId: string;
   command: string;
+  /** Permission type from opencode — 'bash' (default) or 'external_directory'
+   *  (a read/write outside the sandbox workspace). */
+  kind?: string;
 }
 
 export interface BashApprovalResolvedPayload {

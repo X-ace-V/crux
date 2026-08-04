@@ -266,10 +266,13 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
     return resolveReasoningEfforts(dynamicLevels, selectedModel.modelName);
   }, [selectedModel?.providerId, selectedModel?.modelName, availableProviders]);
 
-  // Bash command awaiting Allow/Deny for THIS session (No Access mode). Shown on
-  // the right of the pill; the reasoning/tool status stays put on the left.
-  const pendingApproval =
-    rawBashApproval && rawBashApproval.sessionId === sessionId ? rawBashApproval : null;
+  // Approval awaiting Allow/Deny (No Access mode). Shown on the right of the
+  // pill; the reasoning/tool status stays put on the left. Not filtered by
+  // sessionId: only this user's own gated sessions emit approvals, and the
+  // backend can reassign the session id mid-run (boot adoption) — a strict
+  // match dropped the prompt and let the command silently deny on timeout.
+  // The answer rides the approval's own sessionId, so responding always works.
+  const pendingApproval = rawBashApproval;
 
   let statusText = '';
   if (isActive) {
@@ -1184,11 +1187,14 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
               </FadeClip>
             )}
 
-            {/* Bash approval — status stays on the left; Allow/Deny appear on the
-                right of the pill only while a command is pending (app button
-                convention: light primary + outline secondary on the dark glass). */}
+            {/* Permission approval — status stays on the left; Allow/Deny appear
+                on the right of the pill only while a request is pending (app
+                button convention: light primary + outline secondary on glass). */}
             {pendingApproval && (
-              <div className="flex items-center gap-1.5 shrink-0 self-start mt-1.5" title={pendingApproval.command}>
+              <div
+                className="flex items-center gap-1.5 shrink-0 self-start mt-1.5"
+                title={`${pendingApproval.kind === 'external_directory' ? 'Access outside the workspace' : 'Run command'}: ${pendingApproval.command}`}
+              >
                 <button
                   onClick={() => respondBashApproval(pendingApproval.approvalId, 'deny')}
                   className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold font-family-satoshi cursor-pointer transition-colors border border-white/25 text-white/80 hover:bg-white/10"
