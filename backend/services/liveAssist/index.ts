@@ -43,6 +43,7 @@ import type { AnnotationPrimitive } from './annotations/types.js';
 import type { LlmUsage } from './annotations/grounding.js';
 import { AnnotationTurnRunner, GROUND_FRAME_TIMEOUT_MS, type ClientFrame } from './annotations/turnRunner.js';
 import { summarizeBlocksForHistory } from './annotations/summarize.js';
+import { prewarmAxHelper } from './ax/axGrounding.js';
 import { MarkStreamParser } from './annotations/inlineMarkParser.js';
 import { buildWalkthroughTimeline } from './annotations/walkthroughTimeline.js';
 import { synthesizeSegments } from './tts/walkthroughTts.js';
@@ -1525,4 +1526,8 @@ export class LiveAssistSession {
 
 export const warmUpLiveAssist = (): void => {
   warmUpVad();
+  // Compile (or find cached) the Swift AX helper now — at first use it costs
+  // up to 60s of `xcrun swiftc`, which used to land inside the first
+  // annotated turn.
+  prewarmAxHelper();
 };

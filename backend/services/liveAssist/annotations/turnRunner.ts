@@ -276,6 +276,17 @@ export class AnnotationTurnRunner {
       }));
     }
 
+    // Start the HD-frame grace race NOW so it counts down WHILE AX matching
+    // runs — they are independent (AX reads the accessibility tree, the HD
+    // wait is a renderer round-trip), and serializing them stacked the AX
+    // helper's spawn time on top of the capture wait every annotated turn.
+    const hdGraceRace: Promise<ClientFrame | null> = (!this.hdFrame && this.groundFramePromise)
+      ? Promise.race([
+          this.groundFramePromise,
+          new Promise<null>((resolve) => setTimeout(() => resolve(null), COARSE_HD_WAIT_MS)),
+        ])
+      : Promise.resolve(null);
+
     // Accessibility-tree grounding first: a confident text match against the
     // frontmost app's real elements is pixel-exact and beats any vision call.
     // AX-grounded targets skip refine entirely - there is nothing more
@@ -317,17 +328,12 @@ export class AnnotationTurnRunner {
 
     if (ungrounded.length > 0) {
       this.deps.send({ type: 'annotation-status', turnId, phase: 'grounding' });
-      // Prefer the sharp HD frame for coarse grounding, but bound the wait: if the
-      // prefetch hasn't landed within the grace window, ground on the stream frame
-      // so a slow capture can't stall the first marks. The full prefetch promise
-      // still resolves later for the zoom-refine pass.
-      if (!this.hdFrame && this.groundFramePromise) {
-        const hd = await Promise.race([
-          this.groundFramePromise,
-          new Promise<null>((resolve) => setTimeout(() => resolve(null), COARSE_HD_WAIT_MS)),
-        ]);
-        if (hd?.jpegBase64) this.acceptHdFrame(hd);
-      }
+      // Prefer the sharp HD frame for coarse grounding, but bound the wait:
+      // the grace race has been counting down since before AX ran, so by now
+      // it usually resolved for free. A slow capture still can't stall the
+      // first marks; the full prefetch promise resolves later for zoom-refine.
+      const hd = await hdGraceRace;
+      if (hd?.jpegBase64) this.acceptHdFrame(hd);
       if (this.deps.isClosed()) return;
       // Fallback prefers the mark-free stream frame: the 1fps loop bakes
       // visible marks into jpegBase64 for the conversational model, and a

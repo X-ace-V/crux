@@ -38,6 +38,20 @@ const buildUserText = (lines: TranscriptLine[], reason: string): string => {
   return `${transcript}\n\n(Trigger: ${reason})`;
 };
 
+// Which thinkingConfig shape a model accepts is learned on first contact and
+// cached, so later calls skip the probing 400 round-trip. thinkingBudget: 0 is
+// TRUE zero thinking and is tried first everywhere (thinkingLevel: 'low' still
+// pays thinking latency on every turn); gemini-3 models that reject the budget
+// field fall back to the level, then to no config at all.
+const acceptedThinkingConfig = new Map<string, Record<string, unknown> | null>();
+
+const thinkingConfigCandidates = (modelId: string): (Record<string, unknown> | null)[] => {
+  if (acceptedThinkingConfig.has(modelId)) return [acceptedThinkingConfig.get(modelId) ?? null];
+  return /gemini-3/i.test(modelId)
+    ? [{ thinkingBudget: 0 }, { thinkingLevel: 'low' }, null]
+    : [{ thinkingBudget: 0 }, null];
+};
+
 interface GeminiCandidate {
   content?: { parts?: { text?: string }[] };
   finishReason?: string;
@@ -67,20 +81,17 @@ export class GoogleAdapter implements LLMClient {
       userParts.push({ inlineData: { mimeType: 'image/jpeg', data: req.frameJpegBase64 } });
     }
 
-    // Latency-critical calls (annotation grounding) suppress thinking — it
-    // adds seconds and grounding is perception, not reasoning. Gemini 3 uses
-    // thinkingLevel; older flash models use thinkingBudget: 0.
-    const thinkingConfig: Record<string, unknown> | null = req.minimizeLatency
-      ? (/gemini-3/i.test(req.modelId) ? { thinkingLevel: 'low' } : { thinkingBudget: 0 })
-      : null;
-
-    const makeBody = (withThinkingConfig: boolean) => ({
+    // Latency-critical calls suppress thinking — it adds seconds and these
+    // turns are conversation/perception, not deep reasoning. The accepted
+    // config shape varies across Gemini generations, so candidates are probed
+    // in order (see thinkingConfigCandidates) and the winner is cached.
+    const makeBody = (thinkingConfig: Record<string, unknown> | null) => ({
       systemInstruction: { parts: [{ text: req.systemPromptOverride ?? buildSystemPrompt(req.customPersona, req.userAbout) }] },
       contents: [{ role: 'user', parts: userParts }],
       generationConfig: {
         maxOutputTokens: req.maxOutputTokens,
         temperature: 0.7,
-        ...(withThinkingConfig && thinkingConfig ? { thinkingConfig } : {}),
+        ...(thinkingConfig ? { thinkingConfig } : {}),
       },
     });
 
@@ -94,37 +105,34 @@ export class GoogleAdapter implements LLMClient {
       });
     };
 
-    let res: AxiosResponse<NodeJS.ReadableStream>;
-    try {
-      res = await post(makeBody(true));
-    } catch (err) {
-      throw mapProviderError('google', err);
+    const candidates = req.minimizeLatency ? thinkingConfigCandidates(req.modelId) : [null];
+    let res!: AxiosResponse<NodeJS.ReadableStream>;
+    let bodyText = '';
+    for (let ci = 0; ci < candidates.length; ci++) {
+      const thinkingConfig = candidates[ci];
+      try {
+        res = await post(makeBody(thinkingConfig));
+      } catch (err) {
+        throw mapProviderError('google', err);
+      }
+      if (res.status >= 200 && res.status < 300) {
+        if (req.minimizeLatency) acceptedThinkingConfig.set(req.modelId, thinkingConfig);
+        break;
+      }
+      bodyText = await readAll(res.data).catch(() => '');
+      // A thinking-shaped 400 means THIS config shape is wrong for the model —
+      // fall through to the next candidate. Any other failure is terminal.
+      if (res.status === 400 && thinkingConfig && /think/i.test(bodyText) && ci < candidates.length - 1) {
+        log.warn(`thinkingConfig ${JSON.stringify(thinkingConfig)} rejected by ${req.modelId}, trying next shape`);
+        continue;
+      }
+      break;
     }
-
     if (res.status < 200 || res.status >= 300) {
-      let bodyText = await readAll(res.data).catch(() => '');
-      // If the model rejected our thinkingConfig shape, retry once without it
-      // — slower is better than broken, and field names vary across Gemini
-      // generations.
-      if (res.status === 400 && thinkingConfig && /think/i.test(bodyText)) {
-        log.warn(`thinkingConfig rejected by ${req.modelId}, retrying without it`);
-        try {
-          res = await post(makeBody(false));
-        } catch (err) {
-          throw mapProviderError('google', err);
-        }
-        if (res.status >= 200 && res.status < 300) {
-          bodyText = '';
-        } else {
-          bodyText = await readAll(res.data).catch(() => '');
-        }
-      }
-      if (res.status < 200 || res.status >= 300) {
-        log.warn(`HTTP ${res.status} body: ${bodyText.slice(0, 500)}`);
-        let parsed: unknown = bodyText;
-        try { parsed = JSON.parse(bodyText); } catch { /* keep raw */ }
-        throw mapProviderError('google', new Error(`HTTP ${res.status}`), res.status, parsed);
-      }
+      log.warn(`HTTP ${res.status} body: ${bodyText.slice(0, 500)}`);
+      let parsed: unknown = bodyText;
+      try { parsed = JSON.parse(bodyText); } catch { /* keep raw */ }
+      throw mapProviderError('google', new Error(`HTTP ${res.status}`), res.status, parsed);
     }
 
     let usage: { inputTokens: number; outputTokens: number } | null = null;

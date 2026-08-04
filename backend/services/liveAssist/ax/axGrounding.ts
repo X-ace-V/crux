@@ -81,6 +81,13 @@ const ensureHelper = async (): Promise<boolean> => {
   return helperAvailable;
 };
 
+/** Fire-and-forget compile of the Swift helper. Called at Live Assist warm-up
+ *  so the first annotated turn never blocks up to 60s on `xcrun swiftc` —
+ *  ensureHelper is idempotent, so the turn-time call just finds it ready. */
+export const prewarmAxHelper = (): void => {
+  void ensureHelper();
+};
+
 let cachedSnapshot: AxSnapshot | null = null;
 let cachedAt = 0;
 
