@@ -167,11 +167,15 @@ const buildSandboxModeConfig = async (cwd: string, username?: string | null, gat
     list: 'allow',
     patch: 'allow',
     notebook_edit: 'allow',
-    // Sandbox mode: wall the agent off from anything outside its sandbox path.
-    // In-sandbox read/write/bash stay 'allow'; external_directory 'deny' blocks
-    // reads/writes/execution outside the workspace so prompt injection can't
+    // Sandbox mode: in-sandbox read/write/bash stay 'allow'. Outside paths flow
+    // through the same approval pipeline as bash: 'ask' emits permission.asked,
+    // which full_access auto-approves and no_access surfaces as an Allow/Deny
+    // prompt — a hard 'deny' never reaches the UI, so users with full access
+    // still had Desktop writes silently rejected. Headless surfaces (channels,
+    // extension) pass gateBash=false and keep 'deny': their permission.asked
+    // would be auto-approved with nobody watching, so prompt injection could
     // reach arbitrary host paths.
-    external_directory: 'deny',
+    external_directory: gateBash ? 'ask' : 'deny',
   },
   plugin: [CUSTOM_PLUGIN_URL, ...buildUserPluginUrls(username)],
   mcp: await buildMCPConfig(),
