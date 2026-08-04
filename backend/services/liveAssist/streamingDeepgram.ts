@@ -149,6 +149,18 @@ export class StreamingDeepgramSession {
     if (this.pending.length > 200) this.pending.shift();
   }
 
+  /** Ask Deepgram to flush all buffered audio as a final transcript NOW.
+   *  Sent on VAD speech-end: the dispatcher's shortened grace window counts on
+   *  the final landing right away instead of trailing by endpointing lag. */
+  finalize(): void {
+    if (this.closed || !this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+    try {
+      this.ws.send(JSON.stringify({ type: 'Finalize' }));
+    } catch (err) {
+      log.warn(`[${this.stream}] finalize send failed`, err);
+    }
+  }
+
   reset(): void {
     this.closed = true;
     this.stopKeepalive();

@@ -65,13 +65,12 @@ const DRAW_INTENT_PATTERN = /\b(circle|underline|highlight|mark|annotate|label|d
 // needs far fewer tokens than the conversational answer.
 const ANNOTATION_PLAN_MAX_TOKENS = 512;
 // Grace window after VAD reports BOTH streams silent. Catches late Deepgram
-// finalizations (which can lag the actual silence by a few hundred ms) so
-// they land in the same turn instead of triggering a second one. Combined
-// with VAD's 550ms speech-end threshold and Deepgram's 600ms endpointing,
-// the user has to be silent for ~0.9s before the LLM is asked anything —
-// endpointing must stay under VAD silence + this grace or the turn's final
-// transcript misses its own dispatch.
-const DISPATCH_GRACE_MS = 350;
+// finalizations so they land in the same turn instead of triggering a second
+// one. VAD speech-end also fires a Deepgram Finalize (see handleVadEnd), which
+// flushes the final transcript immediately — that is what lets this window and
+// VAD's 350ms speech-end threshold stay this tight (~550ms of silence before
+// the LLM is asked anything, down from ~900ms).
+const DISPATCH_GRACE_MS = 200;
 
 export type LiveAssistOutbound =
   | { type: 'ready' }
@@ -204,6 +203,11 @@ export class LiveAssistSession {
   // the visible user bubble showed a newer one — the LLM now ONLY sees the
   // transcripts of the turn it's being asked to respond to.
   private mode: 'idle' | 'collecting' | 'dispatching' = 'idle';
+  /** Abort handle for the in-flight turn's LLM streams (Tier 1 + Tier 2).
+   *  User speech mid-answer aborts them so the follow-up never waits behind
+   *  an answer the user has already talked over. */
+  private turnAbort: AbortController | null = null;
+  private turnAbortedByUser = false;
   private currentTurn: TranscriptLine[] = [];
   private nextTurnQueue: TranscriptLine[] = [];
   private graceTimer: NodeJS.Timeout | null = null;
@@ -450,11 +454,24 @@ export class LiveAssistSession {
    * Barge-in: the user started talking over the assistant's voice. Kill the
    * active synthesis stream so no further audio chunks are produced — the
    * renderer has already cut local playback. TTS stays enabled; the next
-   * turn speaks normally.
+   * turn speaks normally. The in-flight LLM generation is cut too: keeping it
+   * running pinned the turn state machine in 'dispatching' for up to a full
+   * 4096-token answer while the user's interrupting speech sat in the queue.
    */
   interruptTts(): void {
     this.activeTts?.cancel();
     this.activeTts = null;
+    this.abortActiveTurn('barge-in');
+  }
+
+  /** Cut the in-flight turn's LLM streams. The partial answer stays in the
+   *  bubble (marked interrupted); queued speech dispatches immediately after. */
+  private abortActiveTurn(reason: string): void {
+    if (!this.turnAbort) return;
+    this.turnAbortedByUser = true;
+    log.info(`[turn] aborting in-flight generation (${reason})`);
+    try { this.turnAbort.abort(); } catch { /* ignore */ }
+    this.turnAbort = null;
   }
 
   /**
@@ -590,6 +607,9 @@ export class LiveAssistSession {
   private handleVadEnd(stream: 'mic' | 'sys'): void {
     if (stream === 'mic') this.micSpeaking = false;
     else this.sysSpeaking = false;
+    // Flush Deepgram's buffer into a final transcript right away — the tight
+    // dispatch grace window (200ms) depends on finals not trailing the silence.
+    (stream === 'mic' ? this.mic : this.sys)?.finalize();
     this.publishVad();
     // Only consider the turn done when BOTH streams are silent. Otherwise a
     // sys-audio voiceover could trip dispatch while the user is still
@@ -919,6 +939,11 @@ export class LiveAssistSession {
       // LLM is mid-stream — queue this for the next turn.
       this.nextTurnQueue.push(line);
       log.info(`[turn] queued during dispatch (queue size=${this.nextTurnQueue.length})`);
+      // A MIC line mid-answer means the user is actively talking to us — cut
+      // the in-flight generation so their follow-up dispatches now instead of
+      // trailing an answer they have already moved past. Sys audio (a video,
+      // another speaker) never interrupts.
+      if (line.stream === 'mic') this.abortActiveTurn('user spoke mid-answer');
       return;
     }
 
@@ -1071,10 +1096,16 @@ export class LiveAssistSession {
       },
     });
 
+    // One abort handle covers both tiers — user speech mid-answer cancels the
+    // whole turn's generation at once.
+    const turnAbort = new AbortController();
+    this.turnAbort = turnAbort;
+    this.turnAbortedByUser = false;
+
     // Tier 2 — fire the annotation planner in parallel. It feeds `runner` and
     // resolves with the blocks it emitted (for the history note). Grounding runs
     // fire-and-forget inside, so awaiting this never blocks on the vision passes.
-    const annotationBlocks = this.runAnnotationTier({ turnId, turn, frameJpegBase64, groundingResolved, runner });
+    const annotationBlocks = this.runAnnotationTier({ turnId, turn, frameJpegBase64, groundingResolved, runner, signal: turnAbort.signal });
 
     // Voice responses: sentence-stream the visible answer through Deepgram
     // Aura (same key STT already requires) so speech starts on the first
@@ -1127,8 +1158,7 @@ export class LiveAssistSession {
               // visual reasoning lives in the parallel Tier 2 planner.
               minimizeLatency: true,
             },
-            // No abort controller — turns run to completion. New speech queues.
-            new AbortController().signal,
+            turnAbort.signal,
           )) {
             if (chunk.type === 'token') {
               if (chunk.text.length === 0) continue;
@@ -1179,6 +1209,9 @@ export class LiveAssistSession {
           // Successful completion — break out of the retry loop.
           break;
         } catch (innerErr) {
+          // A user-initiated abort must never enter the retry loop — the user
+          // moved on; surface to the outer catch which handles it quietly.
+          if (this.turnAbortedByUser) throw innerErr;
           // If the response had already started streaming, we can't safely
           // retry without duplicating output. Re-throw so the outer catch
           // surfaces a regular error to the user.
@@ -1225,8 +1258,10 @@ export class LiveAssistSession {
         this.deps.send({ type: 'hint-token', text: tail });
         feedVoice(tail);
       }
-      // Flush the last (possibly unterminated) sentence into synthesis.
-      tts?.finish();
+      // Flush the last (possibly unterminated) sentence into synthesis — unless
+      // the user cut the turn off, in which case nothing more should be spoken.
+      if (this.turnAbortedByUser) tts?.cancel();
+      else tts?.finish();
 
       // ── Synced walkthrough: ground the marks, synthesize per-segment audio,
       // and send the whole performance for the overlay to play in lockstep ──
@@ -1328,15 +1363,33 @@ export class LiveAssistSession {
           log.warn('failed to record live-assist usage', recordErr);
         }
         // Persist the turn (lazy-creates session row on first call) and feed
-        // it back into in-memory history for future context builds.
-        const agentText = drawingNote
+        // it back into in-memory history for future context builds. An aborted
+        // turn keeps its partial answer, marked so history reads honestly.
+        let agentText = drawingNote
           ? `${trimmed}\n[drew on screen: ${drawingNote}]`
           : trimmed;
+        if (this.turnAbortedByUser) agentText += ' [interrupted]';
         await this.persistTurnAndMaybeTitle(userText, agentText);
       }
     } catch (err) {
       tts?.cancel();
-      if (err instanceof LiveAssistError) {
+      if (this.turnAbortedByUser) {
+        // Barge-in / mid-answer speech: not an error. Keep the partial answer
+        // on screen, close the bubble, persist what was said so history stays
+        // coherent, and fall through to the queue flush in `finally`.
+        log.info('[dispatch] turn aborted by user speech - partial answer kept');
+        if (hintStartSent) {
+          this.deps.send({ type: 'hint-end', usd: 0, inputTokens: 0, outputTokens: 0, stopReason: 'interrupted' });
+        }
+        const partial = textAccum.trim();
+        if (partial) {
+          try {
+            await this.persistTurnAndMaybeTitle(formatTurnLines(turn), `${partial} [interrupted]`);
+          } catch (persistErr) {
+            log.warn('failed to persist interrupted turn', persistErr);
+          }
+        }
+      } else if (err instanceof LiveAssistError) {
         // Surface the provider-side failure in logs so e.g. a 400/404 from
         // OpenAI shows up instead of silently being sent to the UI where
         // the renderer may suppress it.
@@ -1350,6 +1403,8 @@ export class LiveAssistSession {
         this.sendError(makeError('INTERNAL', 'Hint failed to generate.', { cause: err }));
       }
     } finally {
+      if (this.turnAbort === turnAbort) this.turnAbort = null;
+      this.turnAbortedByUser = false;
       if (!this.closed) this.deps.send({ type: 'status', state: 'listening' });
       // answer = end-of-speech → first visible token (the user-perceived wait);
       // ttft/ttvt are measured from dispatch so endpointing is broken out too.
@@ -1378,8 +1433,10 @@ export class LiveAssistSession {
     frameJpegBase64: string | undefined;
     groundingResolved: ResolvedProvider;
     runner: AnnotationTurnRunner;
+    /** Shared with Tier 1 — user speech mid-answer cancels the planner too. */
+    signal: AbortSignal;
   }): Promise<DrawBlock[]> {
-    const { turn, frameJpegBase64, groundingResolved, runner } = args;
+    const { turn, frameJpegBase64, groundingResolved, runner, signal } = args;
     // The planner can only mark what it can see — no frame, no marks.
     if (!frameJpegBase64 || this.closed) return [];
     const userText = formatTurnLines(turn);
@@ -1408,7 +1465,7 @@ export class LiveAssistSession {
           rawUserText: userText,
           minimizeLatency: true,
         },
-        new AbortController().signal,
+        signal,
       )) {
         // Planner emits only fenced blocks; any stray prose is stripped + dropped.
         if (chunk.type === 'token' && chunk.text.length > 0) fence.feed(chunk.text);

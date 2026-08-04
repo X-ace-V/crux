@@ -24,9 +24,11 @@ const SPEECH_ENERGY = 0.015;
 const SILENCE_ENERGY = 0.006;
 
 const MIN_SPEECH_MS = 200;
-// 550ms + the dispatcher's 350ms grace ≈ 900ms perceived turn end. Deepgram
-// endpointing (600ms) must finalize inside that window, keep the three in sync.
-const MIN_SILENCE_TO_END_MS = 550;
+// 350ms + the dispatcher's 200ms grace ≈ 550ms perceived turn end. The
+// dispatcher sends Deepgram a Finalize on speech-end, so finals land inside
+// the grace window instead of trailing by their own endpointing lag — that is
+// what makes this wall safe to keep this low.
+const MIN_SILENCE_TO_END_MS = 350;
 const MAX_SEGMENT_MS = 30_000;
 
 export const warmUpVad = (): void => {
