@@ -62,9 +62,10 @@ const MAX_OUTPUT_TOKENS = 4096;
 // user's words match — drawing is opt-in, never a side effect of a normal
 // question or an action request.
 const DRAW_INTENT_PATTERN = /\b(circle|underline|highlight|mark|annotate|label|draw|sketch|diagram|flowchart|show me|point (?:at|to|out)|where(?:'s| is| are| do| can)|which (?:one|button|icon|field|option|tab)|guide me|walk me through|trace|erase|clear (?:the )?(?:marks?|drawings?|annotations?|screen))\b/i;
-// The Tier 2 planner only emits small JSON drawing blocks (or nothing), so it
-// needs far fewer tokens than the conversational answer.
-const ANNOTATION_PLAN_MAX_TOKENS = 512;
+// The Tier 2 planner emits only JSON drawing blocks, but a free-form diagram
+// (an architecture sketch, a flowchart) easily runs past 512 tokens — every
+// such plan was hitting MAX_TOKENS and the truncated block drew nothing.
+const ANNOTATION_PLAN_MAX_TOKENS = 2048;
 // Grace window after VAD reports BOTH streams silent. Catches late Deepgram
 // finalizations so they land in the same turn instead of triggering a second
 // one. VAD speech-end also fires a Deepgram Finalize (see handleVadEnd), which
@@ -209,6 +210,9 @@ export class LiveAssistSession {
    *  an answer the user has already talked over. */
   private turnAbort: AbortController | null = null;
   private turnAbortedByUser = false;
+  /** True once the in-flight turn has emitted at least one token — gates
+   *  barge-in aborts so a stale signal can't kill a turn that hasn't spoken. */
+  private turnHasStreamed = false;
   private currentTurn: TranscriptLine[] = [];
   private nextTurnQueue: TranscriptLine[] = [];
   private graceTimer: NodeJS.Timeout | null = null;
@@ -460,6 +464,14 @@ export class LiveAssistSession {
    * 4096-token answer while the user's interrupting speech sat in the queue.
    */
   interruptTts(): void {
+    // A barge-in refers to audio the user is hearing NOW. If a fresh turn is
+    // already dispatching but has not produced a single token yet, that audio
+    // belongs to the PREVIOUS answer (renderer barge-in detection lags the
+    // transcript) — its streamer was already replaced at dispatch, and
+    // touching the fresh turn would cancel the very question the user just
+    // asked. Seen live: "What can you do?" dispatched, then killed 438ms in
+    // by its own trailing barge-in signal.
+    if (this.mode === 'dispatching' && !this.turnHasStreamed) return;
     this.activeTts?.cancel();
     this.activeTts = null;
     this.abortActiveTurn('barge-in');
@@ -1106,6 +1118,7 @@ export class LiveAssistSession {
     const turnAbort = new AbortController();
     this.turnAbort = turnAbort;
     this.turnAbortedByUser = false;
+    this.turnHasStreamed = false;
 
     // Tier 2 — fire the annotation planner in parallel. It feeds `runner` and
     // resolves with the blocks it emitted (for the history note). Grounding runs
@@ -1170,6 +1183,7 @@ export class LiveAssistSession {
               // Any token (even one swallowed by the fence filter) means the
               // stream committed — retrying now would duplicate output.
               streamingStarted = true;
+              this.turnHasStreamed = true;
               if (firstTokenAt === 0) firstTokenAt = Date.now();
 
               if (guidedMode === 'undecided') {
@@ -1409,7 +1423,14 @@ export class LiveAssistSession {
       }
     } finally {
       if (this.turnAbort === turnAbort) this.turnAbort = null;
+      const abortedByUser = this.turnAbortedByUser;
       this.turnAbortedByUser = false;
+      // Aborted before ANY answer text: the user's words were never addressed.
+      // Put them back at the FRONT of the queue so the next dispatch answers
+      // them together with the interrupting speech instead of dropping them.
+      if (abortedByUser && textAccum.trim().length === 0) {
+        this.nextTurnQueue.unshift(...turn);
+      }
       if (!this.closed) this.deps.send({ type: 'status', state: 'listening' });
       // answer = end-of-speech → first visible token (the user-perceived wait);
       // ttft/ttvt are measured from dispatch so endpointing is broken out too.

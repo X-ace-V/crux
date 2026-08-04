@@ -145,6 +145,10 @@ export class TtsTurnStreamer {
       }
     });
     this.ws.on('error', (err) => {
+      // Cancelling a still-CONNECTING socket makes ws emit "closed before the
+      // connection was established" — expected during barge-in / rapid turns,
+      // not a failure worth logging.
+      if (this.cancelled) return;
       // Connection-level failure (bad key, network) — voice silently drops
       // for this turn; the text answer is unaffected.
       log.warn('speak ws error', err);
