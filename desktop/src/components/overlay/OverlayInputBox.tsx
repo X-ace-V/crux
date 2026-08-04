@@ -1174,15 +1174,21 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
               />
               </>
             ) : isWaiting ? (
-              <div className="flex-1 h-7" />
+              // Busy but no tool/reasoning event has landed yet — a bare
+              // spacer here read as a broken empty pill, so shimmer a
+              // "Thinking..." placeholder until real status arrives.
+              <FadeClip as="div" className="flex-1 text-xs font-family-satoshi text-white/70 px-1 leading-7">
+                <span className="animate-text-shimmer">Thinking...</span>
+              </FadeClip>
             ) : (
               // Normal-agent status ("Using Tool : X" / "Reasoning : Y").
               // Shimmer it the same way desktop ThinkingProcess/InlineSteps
               // shimmer — it's the overlay equivalent of the same "actively
-              // producing" signal.
+              // producing" signal. Falls back to "Thinking..." so the pill
+              // never shows an empty strip mid-run.
               <FadeClip as="div" className="flex-1 text-xs font-family-satoshi text-white/70 px-1 leading-7">
-                <span className={statusText ? 'animate-text-shimmer' : ''}>
-                  {statusText}
+                <span className="animate-text-shimmer">
+                  {statusText || 'Thinking...'}
                 </span>
               </FadeClip>
             )}
