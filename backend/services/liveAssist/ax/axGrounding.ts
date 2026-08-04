@@ -174,6 +174,12 @@ const displayFor = (snapshot: AxSnapshot, captureDisplayId?: string): AxDisplay 
   if (captureDisplayId) {
     const match = snapshot.displays.find((d) => String(d.id) === captureDisplayId);
     if (match) return match;
+    // The capture display is KNOWN but absent from the AX snapshot (hot-plug,
+    // re-enumeration). Normalizing against any other display would produce
+    // geometrically-valid boxes for the wrong screen — fail closed instead;
+    // the vision path grounds these targets on the actual capture.
+    log.warn(`ax: capture display ${captureDisplayId} not in snapshot (${snapshot.displays.map((d) => d.id).join(',')}) - skipping AX grounding`);
+    return null;
   }
   return snapshot.displays[0];
 };

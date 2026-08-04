@@ -24,6 +24,11 @@ export interface CachedFrame {
    *  rendered onto this display so multi-monitor marks land where the
    *  model actually looked. */
   displayId?: string;
+  /** Mark-free variant of the frame. Present only when annotation marks were
+   *  composited into jpegBase64 (so the conversational model sees its own
+   *  drawings) — grounding must use THIS one, or the vision model grounds
+   *  onto the previous turn's red circles. */
+  cleanJpegBase64?: string;
 }
 
 export class FrameStore {

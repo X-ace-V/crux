@@ -851,9 +851,9 @@ export class LiveAssistSession {
   }
 
   /** WS handler: renderer answered a verify-request with a composited frame. */
-  ingestVerifyFrame(turnId: string, jpegBase64: string): void {
+  ingestVerifyFrame(turnId: string, jpegBase64: string, displayId?: string): void {
     const valid = typeof jpegBase64 === 'string' && jpegBase64.length > 100;
-    this.resolveClientFrame(`v:${turnId}`, valid ? { jpegBase64 } : null);
+    this.resolveClientFrame(`v:${turnId}`, valid ? { jpegBase64, displayId } : null);
   }
 
   /** WS handler: renderer answered a ground-frame-request with a full-res capture. */
@@ -1012,7 +1012,11 @@ export class LiveAssistSession {
     const looksVisual = VISUAL_REFERENCE_PATTERN.test(turnText);
     const cachedFrame = this.frameStore.get();
     const usedFrame = !!cachedFrame && !cachedFrame.sensitive;
+    // Tier 1 gets the frame WITH any composited marks (so the model can talk
+    // about its own drawings); the annotation planner + grounding get the
+    // mark-free variant so the vision passes never ground onto old marks.
     const frameJpegBase64 = usedFrame ? cachedFrame!.jpegBase64 : undefined;
+    const cleanFrameJpegBase64 = usedFrame ? (cachedFrame!.cleanJpegBase64 ?? cachedFrame!.jpegBase64) : undefined;
 
     // Conversation memory: prepend the most recent prior turns from this
     // session so follow-ups like "tell me more" / "what about that" make
@@ -1105,7 +1109,7 @@ export class LiveAssistSession {
     // Tier 2 — fire the annotation planner in parallel. It feeds `runner` and
     // resolves with the blocks it emitted (for the history note). Grounding runs
     // fire-and-forget inside, so awaiting this never blocks on the vision passes.
-    const annotationBlocks = this.runAnnotationTier({ turnId, turn, frameJpegBase64, groundingResolved, runner, signal: turnAbort.signal });
+    const annotationBlocks = this.runAnnotationTier({ turnId, turn, frameJpegBase64: cleanFrameJpegBase64, groundingResolved, runner, signal: turnAbort.signal });
 
     // Voice responses: sentence-stream the visible answer through Deepgram
     // Aura (same key STT already requires) so speech starts on the first
@@ -1275,7 +1279,7 @@ export class LiveAssistSession {
           if (textAccum.trim()) this.deps.send({ type: 'hint-token', text: textAccum });
           this.deps.send({ type: 'ground-frame-request', turnId });
           const hd = await this.waitForClientFrame(`g:${turnId}`, GROUND_FRAME_TIMEOUT_MS);
-          const groundFrame = hd?.jpegBase64 ?? frameJpegBase64 ?? '';
+          const groundFrame = hd?.jpegBase64 ?? cleanFrameJpegBase64 ?? '';
           const timeline = groundFrame
             ? await buildWalkthroughTimeline(groundingResolved, groundFrame, segs)
             : { segments: segs.map((s) => ({ text: s.text, primitives: [] })), usage: null };

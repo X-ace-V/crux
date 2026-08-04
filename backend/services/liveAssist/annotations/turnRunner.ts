@@ -140,10 +140,22 @@ export class AnnotationTurnRunner {
     if (!frame || frame.sensitive) return;
     this.deps.send({ type: 'ground-frame-request', turnId });
     this.groundFramePromise = this.deps.waitForClientFrame(`g:${turnId}`, GROUND_FRAME_TIMEOUT_MS);
-    void this.groundFramePromise.then((f) => {
-      this.hdFrame = f;
-      if (f?.displayId) this.displayId = f.displayId;
-    });
+    void this.groundFramePromise.then((f) => this.acceptHdFrame(f));
+  }
+
+  /** The turn's display is PINNED to the stream frame's display — every box
+   *  (AX, coarse, refine) is geometry for that screen. HD captures follow the
+   *  cursor, so one taken after the cursor moved to another monitor shows a
+   *  different screen entirely; accepting it would mix two displays' geometry
+   *  into one mark set. Fail closed: reject it and stay on the stream frame. */
+  private acceptHdFrame(f: ClientFrame | null): void {
+    if (!f) return;
+    if (f.displayId && this.displayId && f.displayId !== this.displayId) {
+      this.deps.log.info(`[annotate] HD frame from display ${f.displayId} != turn display ${this.displayId} - rejected (cursor moved mid-turn)`);
+      return;
+    }
+    this.hdFrame = f;
+    if (f.displayId) this.displayId = f.displayId;
   }
 
   /** Hand over a completed block — processing starts immediately, mid-stream. */
@@ -314,13 +326,13 @@ export class AnnotationTurnRunner {
           this.groundFramePromise,
           new Promise<null>((resolve) => setTimeout(() => resolve(null), COARSE_HD_WAIT_MS)),
         ]);
-        if (hd?.jpegBase64) {
-          this.hdFrame = hd;
-          if (hd.displayId) this.displayId = hd.displayId;
-        }
+        if (hd?.jpegBase64) this.acceptHdFrame(hd);
       }
       if (this.deps.isClosed()) return;
-      const coarseJpeg = this.hdFrame?.jpegBase64 ?? frame.jpegBase64;
+      // Fallback prefers the mark-free stream frame: the 1fps loop bakes
+      // visible marks into jpegBase64 for the conversational model, and a
+      // grounder shown those marks happily grounds onto them.
+      const coarseJpeg = this.hdFrame?.jpegBase64 ?? frame.cleanJpegBase64 ?? frame.jpegBase64;
       this.deps.log.info(`[annotate] coarse grounding ${ungrounded.length}/${targets.length} targets on ${this.hdFrame ? 'full-res' : 'stream'} frame via ${groundingResolved.modelId}`);
       try {
         const res = await groundTargets(groundingResolved, coarseJpeg, ungrounded);
@@ -337,7 +349,10 @@ export class AnnotationTurnRunner {
 
     // ── background zoom refinement (marks already visible) ──
     if (boxes.size === 0) return;
-    const hd = this.groundFramePromise ? await this.groundFramePromise : null;
+    // Await the prefetch, then use the ACCEPTED frame only — a raw promise
+    // result can be a rejected cross-display capture (see acceptHdFrame).
+    if (this.groundFramePromise) await this.groundFramePromise;
+    const hd = this.hdFrame;
     if (!hd || this.deps.isClosed()) return; // no full-res frame → nothing sharper to refine against
     try {
       // AX-grounded targets are exact by construction - refining them against
@@ -376,6 +391,15 @@ export class AnnotationTurnRunner {
       this.deps.send({ type: 'verify-request', turnId });
       const composite = await this.deps.waitForClientFrame(`v:${turnId}`, VERIFY_FRAME_TIMEOUT_MS);
       if (!composite || this.deps.isClosed()) return;
+      // The verify capture follows the cursor. If it shows a DIFFERENT display
+      // than the marks were drawn on, the verifier would compare screen B
+      // against screen A's marks, fail everything, and emit a wave of bogus
+      // "corrections" — fail closed and keep the marks as they are.
+      if (composite.displayId && this.displayId && composite.displayId !== this.displayId) {
+        this.deps.log.info(`[annotate] verify frame from display ${composite.displayId} != turn display ${this.displayId} - skipping verification`);
+        this.deps.send({ type: 'annotation-status', turnId, phase: 'verified' });
+        return;
+      }
 
       let failures: Awaited<ReturnType<typeof verifyAnnotations>>['verdicts'];
       try {
