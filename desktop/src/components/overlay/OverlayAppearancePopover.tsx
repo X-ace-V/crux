@@ -1,8 +1,7 @@
 // components/overlay/OverlayAppearancePopover.tsx
 // Bottom-centered popover for live-tuning the overlay's frosted-glass blur.
-// Mirrors the OverlayTypingPill positioning + open/close model: opens via
-// `crux-toggle-overlay-appearance` window event (dispatched from the
-// settings-bar appearance icon), closes on Esc or outside click.
+// Opens via the `crux-toggle-overlay-appearance` window event (dispatched
+// from the settings-bar appearance icon), closes on Esc or outside click.
 
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { OVERLAY_BLUR_MAX, OVERLAY_BLUR_MIN, useOverlayBlur } from '../../hooks/useOverlayBlur';

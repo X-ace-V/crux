@@ -36,6 +36,9 @@ import type { Message } from '../types/chat';
 const CURSOR_LOCK_STORAGE_KEY = 'la_cursor_locked';
 const TTS_STORAGE_KEY = 'la_tts_enabled';
 const TTS_VOICE_STORAGE_KEY = 'la_tts_voice';
+// User-level default persona — editable any time (voice on or off), applied to
+// new voice sessions that don't carry their own persona yet.
+const PERSONA_DEFAULT_STORAGE_KEY = 'la_persona_default';
 
 export type LiveAssistState = 'idle' | 'connecting' | 'listening' | 'thinking' | 'reconnecting' | 'stopped';
 export type ResolvedSource = 'user-pref' | 'main-agent-mirror' | 'auto-cheapest' | 'only-key';
@@ -74,6 +77,8 @@ export interface UseLiveAssistReturn {
   isCapturing: boolean;
   /** What's being captured. 'voice' covers mic and system audio; 'frame' is screen. */
   captureKind: 'voice' | 'frame' | null;
+  /** Interim STT hypothesis of the words being spoken right now (mic only). */
+  interimText: string | null;
   error: UiError | null;
   resolvedProvider: ResolvedProviderInfo | null;
   costUsd: number;
@@ -85,10 +90,6 @@ export interface UseLiveAssistReturn {
   sessionTitle: string | null;
   /** True when the user has muted both mic + system audio capture. */
   audioPaused: boolean;
-  /** True when the user has hidden the live response bubble (tab toggle). */
-  bubbleHidden: boolean;
-  /** Toggle the live bubble visibility (matches normal-mode tab toggle UX). */
-  toggleBubbleHidden: () => void;
   /** Active retry status when the LLM dispatch is being re-attempted; null otherwise. */
   retryStatus: { attempt: number; maxAttempts: number } | null;
   /** Per-session persona (null if none set). Loaded on resume, cleared on new. */
@@ -162,9 +163,15 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
   const [currentSessionId, setCurrentSessionId] = useState<string | null>(null);
   const [sessionTitle, setSessionTitle] = useState<string | null>(null);
   const [audioPaused, setAudioPaused] = useState(false);
-  const [bubbleHidden, setBubbleHidden] = useState(false);
+  // Deepgram interim hypothesis of what the user is saying RIGHT NOW - the
+  // pill shows it live so understanding is visible before the turn ends.
+  const [interimText, setInterimText] = useState<string | null>(null);
   const [retryStatus, setRetryStatus] = useState<{ attempt: number; maxAttempts: number } | null>(null);
-  const [currentPersona, setCurrentPersona] = useState<string | null>(null);
+  // Seeded from the user-level default so the persona button reads active even
+  // before any voice session exists; a session's own persona supersedes it.
+  const [currentPersona, setCurrentPersona] = useState<string | null>(
+    () => getUserStorage(PERSONA_DEFAULT_STORAGE_KEY) || null,
+  );
   const [isEditingPersona, setIsEditingPersona] = useState(false);
   const [isMarkingScreen, setIsMarkingScreen] = useState(false);
   // Cursor lock — persisted per user in userStorage. Seeded from storage on
@@ -174,7 +181,10 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
     return getUserStorage(CURSOR_LOCK_STORAGE_KEY) === '1';
   });
   useEffect(() => {
-    const refresh = () => setIsCursorLocked(getUserStorage(CURSOR_LOCK_STORAGE_KEY) === '1');
+    const refresh = () => {
+      setIsCursorLocked(getUserStorage(CURSOR_LOCK_STORAGE_KEY) === '1');
+      setCurrentPersona((prev) => prev ?? (getUserStorage(PERSONA_DEFAULT_STORAGE_KEY) || null));
+    };
     window.addEventListener('user-storage-ready', refresh);
     return () => window.removeEventListener('user-storage-ready', refresh);
   }, []);
@@ -187,10 +197,30 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
   const currentAssistantIdRef = useRef<string | null>(null);
   const messageCounterRef = useRef(0);
 
+  // hint-token batching: a setState per token rebuilds the whole message list
+  // many times per second while streaming. Tokens accumulate here and flush
+  // once per animation frame — visually identical, a fraction of the renders.
+  const pendingTokensRef = useRef<{ id: string | null; text: string; raf: number | null }>({ id: null, text: '', raf: null });
+  const flushPendingTokens = useCallback(() => {
+    const pending = pendingTokensRef.current;
+    if (pending.raf != null) cancelAnimationFrame(pending.raf);
+    pendingTokensRef.current = { id: null, text: '', raf: null };
+    if (!pending.id || !pending.text) return;
+    const { id, text } = pending;
+    setLiveMessages((prev) => prev.map((m) =>
+      m.messageId === id ? { ...m, content: (m.content || '') + text } : m,
+    ));
+  }, []);
+
   // Screen capture state — loop runs while live; visionMessageIds remembers
   // which agent messages were generated with a frame attached so the UI can
   // render the 👁 indicator.
   const captureLoopRef = useRef<ScreenCaptureLoop | null>(null);
+
+  // The merged thread survives voice off/on: session-ready only wipes the
+  // displayed messages when the user explicitly started/resumed a session
+  // (or when there is real history to replay), not on a plain voice restart.
+  const clearOnNextSessionRef = useRef(false);
 
   // Last set of on-screen annotation marks (and when they appeared). Needed
   // to (a) composite them onto a fresh capture for the backend's verification
@@ -336,7 +366,7 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
         return;
       }
       const composite = await compositeAnnotations(frame.dataUrl, current.payload.items);
-      client.sendVerifyFrame(turnId, composite ?? '');
+      client.sendVerifyFrame(turnId, composite ?? '', frame.displayId);
     } catch {
       try { clientRef.current?.sendVerifyFrame(turnId, ''); } catch { /* ignore */ }
     }
@@ -360,6 +390,52 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
       setCaptureKind(null);
       captureOffTimerRef.current = null;
     }, holdMs);
+  }, []);
+
+  // Capture-loop lifecycle is kept separate from the voice session so audio and
+  // the WS survive a loop restart (a permission grant, an error retry).
+  const startCaptureLoop = useCallback((): void => {
+    if (!hasElectron() || captureLoopRef.current) return;
+    try {
+      const loop = new ScreenCaptureLoop({
+        captureFrame: () => (window as any).electronAPI.liveAssist.captureFrame(),
+        sendFrame: (payload) => clientRef.current?.sendFrame(payload),
+        // Bake current marks into outgoing frames so the model can see
+        // (and answer questions about) its own drawings.
+        getAnnotationItems: () => lastAnnotationsRef.current?.payload.items ?? null,
+        onScreenChanged: () => {
+          const current = lastAnnotationsRef.current;
+          if (!current) return;
+          // Don't wipe a mark that JUST appeared — the change that tripped
+          // the hash may be residue of whatever the user was doing when
+          // they asked. After that, any real screen change expires marks.
+          if (Date.now() - current.shownAt < 1500) return;
+          clearAnnotations();
+        },
+        onError: (err, code) => {
+          const msg = extractErrorMessage(err, 'Screen capture failed');
+          setScreenError(msg);
+          // A grant that landed after launch needs a restart, not a re-grant —
+          // route it to the "Restart Crux" message instead of "access revoked".
+          if (code === 'screen-permission-restart') {
+            setError(toUiError('SCREEN_PERM_RESTART', msg));
+          } else if (code === 'screen-permission-denied' || /permission|denied/i.test(msg)) {
+            setError(toUiError('SCREEN_PERM_REVOKED', msg));
+          }
+        },
+      });
+      captureLoopRef.current = loop;
+      loop.start();
+      setScreenError(null);
+    } catch (err: unknown) {
+      setScreenError(extractErrorMessage(err, 'Screen capture unavailable'));
+    }
+  }, [clearAnnotations]);
+
+  const stopCaptureLoop = useCallback((): void => {
+    try { captureLoopRef.current?.stop(); } catch { /* ignore */ }
+    captureLoopRef.current = null;
+    setWatchingScreen(false);
   }, []);
 
   const nextMessageId = useCallback((): string => {
@@ -406,6 +482,27 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
         // transcript arrival — transcripts are post-utterance and would only
         // flash for a moment after the user already stopped.
         pendingTranscriptsRef.current.push({ stream: ev.stream, text: ev.text });
+        // A final replaces the still-forming hypothesis line.
+        setInterimText(null);
+        break;
+      }
+      case 'transcript-interim': {
+        // Live "understood so far" — mic only (sys interims would flood the
+        // pill with the meeting's audio, not the user's own words).
+        if (ev.stream === 'mic' && ev.text) setInterimText(ev.text);
+        break;
+      }
+      case 'control-run': {
+        // Mac-control feedback; failures surface so "nothing happened" is
+        // never silent. Success needs no toast, the action IS the feedback.
+        if (!ev.ok) {
+          setError({
+            title: 'Mac control failed',
+            body: ev.summary.slice(0, 140),
+            terminal: false,
+            severity: 'warning',
+          });
+        }
         break;
       }
       case 'vad': {
@@ -463,6 +560,7 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
         // Voice is different: a previous turn's speech is stale the moment a
         // new answer starts streaming.
         playerRef.current?.stop();
+        setInterimText(null);
         // Flush any pending transcripts as a single user message. The raw
         // spoken text goes straight into the bubble — no "You:" / "Audio:"
         // prefixes, no emoji badges; the bubble's right-aligned styling
@@ -519,15 +617,32 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
           role: m.role,
           content: m.content,
         }));
-        // On resume there's history; on new session this is empty.
-        setLiveMessages(replay);
+        // Replace the thread on explicit new/resume or when there's history;
+        // a plain voice restart keeps the messages already on screen.
+        const replaceThread = clearOnNextSessionRef.current || replay.length > 0;
+        clearOnNextSessionRef.current = false;
+        if (replaceThread) {
+          setLiveMessages(replay);
+          setVisionMessageIds(new Set());
+        }
         // Drop any in-progress local state from the previous session.
         pendingTranscriptsRef.current = [];
         currentAssistantIdRef.current = null;
-        setVisionMessageIds(new Set());
         setCostUsd(0);
-        // Adopt the persona that belongs to this session (null on new session).
-        setCurrentPersona(ev.persona);
+        // Adopt the session's persona; a FRESH session (no history) inherits
+        // the user-level default (pushed to the backend so dispatch actually
+        // uses it). Resumed sessions keep whatever they had — including none.
+        const defaultPersona = replay.length === 0 ? (getUserStorage(PERSONA_DEFAULT_STORAGE_KEY) || null) : null;
+        if (ev.persona) {
+          setCurrentPersona(ev.persona);
+        } else if (defaultPersona) {
+          setCurrentPersona(defaultPersona);
+          void saveLiveAssistSessionPersona(ev.sessionId, defaultPersona)
+            .then(() => clientRef.current?.updatePersona())
+            .catch(() => { /* default stays local; user can re-save from the editor */ });
+        } else {
+          setCurrentPersona(null);
+        }
         setIsEditingPersona(false);
         break;
       }
@@ -554,12 +669,17 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
         if (!id) return;
         // First token = retry succeeded (or never needed retry). Clear the banner.
         setRetryStatus(null);
-        setLiveMessages((prev) => prev.map((m) =>
-          m.messageId === id ? { ...m, content: (m.content || '') + ev.text } : m,
-        ));
+        pendingTokensRef.current.id = id;
+        pendingTokensRef.current.text += ev.text;
+        if (pendingTokensRef.current.raf == null) {
+          pendingTokensRef.current.raf = requestAnimationFrame(() => flushPendingTokens());
+        }
         break;
       }
       case 'hint-end': {
+        // Flush any tokens still waiting on their animation frame FIRST — the
+        // empty-bubble check below must see the full streamed content.
+        flushPendingTokens();
         const id = currentAssistantIdRef.current;
         currentAssistantIdRef.current = null;
         if (!id) return;
@@ -680,7 +800,7 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
         break;
       }
     }
-  }, [clearAnnotations, respondToVerifyRequest, respondToGroundRequest, getPlayer]);
+  }, [clearAnnotations, respondToVerifyRequest, respondToGroundRequest, getPlayer, flushPendingTokens]);
 
   const start = useCallback(async (): Promise<void> => {
     if (clientRef.current) return;
@@ -733,52 +853,17 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
     // Bring up the 1 fps screen-capture loop. Frames only ship when their
     // perceptual hash changes meaningfully. Backend caches one frame and
     // attaches it to LLM calls when the turn references the screen.
-    if (hasElectron()) {
-      try {
-        const loop = new ScreenCaptureLoop({
-          captureFrame: () => (window as any).electronAPI.liveAssist.captureFrame(),
-          sendFrame: (payload) => clientRef.current?.sendFrame(payload),
-          // Bake current marks into outgoing frames so the model can see
-          // (and answer questions about) its own drawings.
-          getAnnotationItems: () => lastAnnotationsRef.current?.payload.items ?? null,
-          onScreenChanged: () => {
-            const current = lastAnnotationsRef.current;
-            if (!current) return;
-            // Don't wipe a mark that JUST appeared — the change that tripped
-            // the hash may be residue of whatever the user was doing when
-            // they asked. After that, any real screen change expires marks.
-            if (Date.now() - current.shownAt < 1500) return;
-            clearAnnotations();
-          },
-          onError: (err, code) => {
-            const msg = extractErrorMessage(err, 'Screen capture failed');
-            setScreenError(msg);
-            // A grant that landed after launch needs a restart, not a re-grant —
-            // route it to the "Restart Crux" message instead of "access revoked".
-            if (code === 'screen-permission-restart') {
-              setError(toUiError('SCREEN_PERM_RESTART', msg));
-            } else if (code === 'screen-permission-denied' || /permission|denied/i.test(msg)) {
-              setError(toUiError('SCREEN_PERM_REVOKED', msg));
-            }
-          },
-        });
-        captureLoopRef.current = loop;
-        loop.start();
-        setScreenError(null);
-      } catch (err: unknown) {
-        setScreenError(extractErrorMessage(err, 'Screen capture unavailable'));
-      }
-    }
-  }, [handleEvent, mainAgentProviderId, refreshKeyAvailability, watchingScreen, clearAnnotations]);
+    startCaptureLoop();
+  }, [handleEvent, mainAgentProviderId, refreshKeyAvailability, startCaptureLoop]);
 
   const stop = useCallback(async (): Promise<void> => {
     const c = clientRef.current;
     clientRef.current = null;
     if (c) await c.stop();
-    try { captureLoopRef.current?.stop(); } catch { /* ignore */ }
-    captureLoopRef.current = null;
+    stopCaptureLoop();
     clearAnnotations();
     setIsMarkingScreen(false);
+    setInterimText(null);
     playerRef.current?.stop();
     if (sysUnmuteTimerRef.current) {
       clearTimeout(sysUnmuteTimerRef.current);
@@ -787,11 +872,10 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
     try {
       if (hasElectron()) await (window as any).electronAPI.liveAssist.stop();
     } catch { /* ignore */ }
+    // liveMessages and visionMessageIds deliberately survive — voice off must
+    // not blank the merged thread; a later new/resume session replaces them.
     pendingTranscriptsRef.current = [];
     currentAssistantIdRef.current = null;
-    setLiveMessages([]);
-    setVisionMessageIds(new Set());
-    setWatchingScreen(false);
     setScreenError(null);
     if (captureOffTimerRef.current) {
       clearTimeout(captureOffTimerRef.current);
@@ -804,12 +888,11 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
     setCurrentSessionId(null);
     setSessionTitle(null);
     setAudioPaused(false);
-    setBubbleHidden(false);
     setRetryStatus(null);
-    setCurrentPersona(null);
+    setCurrentPersona(getUserStorage(PERSONA_DEFAULT_STORAGE_KEY) || null);
     setIsEditingPersona(false);
     setState('idle');
-  }, [clearAnnotations]);
+  }, [clearAnnotations, stopCaptureLoop]);
 
   const toggle = useCallback(async (): Promise<void> => {
     if (clientRef.current) await stop();
@@ -839,10 +922,12 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
   // ── Session lifecycle (B4) ──
 
   const newSession = useCallback((): void => {
+    clearOnNextSessionRef.current = true;
     clientRef.current?.newSession();
   }, []);
 
   const resumeSession = useCallback((sessionId: string): void => {
+    clearOnNextSessionRef.current = true;
     clientRef.current?.resumeSession(sessionId);
   }, []);
 
@@ -881,10 +966,6 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
     clientRef.current?.setAudioPaused(next);
   }, [audioPaused]);
 
-  const toggleBubbleHidden = useCallback((): void => {
-    setBubbleHidden((prev) => !prev);
-  }, []);
-
   const toggleCursorLock = useCallback((): void => {
     setIsCursorLocked((prev) => {
       const next = !prev;
@@ -909,18 +990,20 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
   }, []);
 
   const savePersona = useCallback(async (text: string): Promise<string | null> => {
-    const sessionId = currentSessionId;
-    if (!sessionId) {
-      // No active session id yet — shouldn't happen since the editor is only
-      // reachable after session-ready. Close the editor defensively.
-      setIsEditingPersona(false);
-      clientRef.current?.setPersonaEditing(false);
-      return null;
-    }
     const raw = text ?? '';
     // "Saved blank = erase" semantics — we send null for empty/whitespace.
     const trimmed = raw.trim();
     const payload = trimmed.length === 0 ? null : trimmed;
+    const sessionId = currentSessionId;
+    if (!sessionId) {
+      // No voice session running — save as the user-level default persona.
+      // It's applied automatically the next time a voice session starts.
+      setUserStorage(PERSONA_DEFAULT_STORAGE_KEY, payload ?? '');
+      setCurrentPersona(payload);
+      setIsEditingPersona(false);
+      clientRef.current?.setPersonaEditing(false);
+      return payload;
+    }
     try {
       const res = await saveLiveAssistSessionPersona(sessionId, payload);
       const canonical = res.persona;
@@ -961,16 +1044,16 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
   return {
     state, isLive, keyCheckDone, noKey, hasDeepgramKey,
     liveMessages, visionMessageIds, watchingScreen, screenError,
-    isCapturing, captureKind,
+    isCapturing, captureKind, interimText,
     error, resolvedProvider, costUsd,
-    currentSessionId, sessionTitle, audioPaused, bubbleHidden,
+    currentSessionId, sessionTitle, audioPaused,
     retryStatus,
     currentPersona, isEditingPersona,
     startEditingPersona, cancelEditingPersona, savePersona,
     isCursorLocked, toggleCursorLock,
     start, stop, toggle, manualTrigger, setProviderPref,
     newSession, resumeSession, listSessions, deleteSession,
-    sendTypedMessage, toggleAudioPause, toggleBubbleHidden,
+    sendTypedMessage, toggleAudioPause,
     clearAnnotations, isMarkingScreen,
     ttsEnabled, toggleTts, ttsVoice, setTtsVoice,
     dismissError, refreshKeyAvailability,

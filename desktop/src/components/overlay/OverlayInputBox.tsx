@@ -2,8 +2,8 @@ import { useState, useRef, useCallback, useEffect, useMemo, memo} from 'react';
 import { useWorkspace } from '../../context/WorkspaceContext';
 import { useLiveAssistContextOptional } from '../../context/LiveAssistContext';
 import { useDraggable } from '../../hooks/useDraggable';
-import { useScreenStream } from '../../hooks/useScreenStream';
-import { MODEL_PROVIDERS, resolveReasoningEfforts, getEffortOpacity, modelSupportsVision, REASONING_EFFORT_LABELS, type ReasoningEffort, type ModelProvider } from '../chat/ModelSelectMenu';
+import { useIslandState } from '../../hooks/useIslandState';
+import { MODEL_PROVIDERS, resolveReasoningEfforts, modelSupportsVision, REASONING_EFFORT_LABELS, type ReasoningEffort, type ModelProvider } from '../chat/ModelSelectMenu';
 import {
   LIVE_ASSIST_AVAILABLE_MODELS,
   LIVE_ASSIST_DEFAULT_MODEL,
@@ -23,7 +23,6 @@ import { getToolDisplayLabel } from '../workspace/tools/getToolDisplayLabel';
 import { disconnectMCP, connectMCP } from '../../api/workspaceApi';
 import PlusWhite from '../../assets/plus-white.svg';
 import ModelWhite from '../../assets/model-white.svg';
-import OpenEyeWhite from '../../assets/open-eye-white.svg';
 import OpencodeWhite from '../../assets/opencode-white.svg';
 import OpencodeBlack from '../../assets/opencode-black.svg';
 import { buildModelMenuProviders } from '../../lib/modelMenuProviders';
@@ -54,10 +53,28 @@ interface OverlayInputBoxProps {
   dragOffset?: { x: number; y: number };
   registerDragEl?: (el: HTMLElement | null) => void;
   onBoxDragStart?: (e: React.MouseEvent) => void;
+  /** Compact-island upward travel so it docks in the menu-bar/notch row. */
+  compactRisePx?: number;
 }
 
 const MIN_BOX_H = 48;
 const MAX_BOX_H = 200;
+
+// ── Dynamic Island geometry ──
+const PILL_WIDTH_PX = 520;
+const COMPACT_WIDTH_PX = 320;
+const COMPACT_HEIGHT_PX = 36;
+// Body width is pinned so text never rewraps while the wrapper animates, the
+// shrinking wrapper just clips it. Pill width minus the 1px border each side.
+const EXPANDED_BODY_WIDTH_PX = PILL_WIDTH_PX - 2;
+// Slightly past the 420ms open transition, after which the wrapper hands
+// height back to the fast typing-growth transition.
+const EXPAND_SETTLE_MS = 460;
+// Tail of the streaming answer shown in the compact island when no
+// tool/reasoning chip is available.
+const COMPACT_TAIL_CHARS = 42;
+// Interim speech hypothesis shown in the live status row - one line only.
+const INTERIM_TAIL_CHARS = 56;
 // Persona editor needs more vertical room — a 3000-char body can easily run
 // 30+ lines. Capped separately from the normal input so we don't make every
 // chat message box huge.
@@ -67,6 +84,11 @@ const PERSONA_MAX_BOX_H = 340;
 const PERSONA_TEXTAREA_MIN_H = 80;
 const PERSONA_MAX_CHARS = 3000;
 const PERSONA_WARN_CHARS = 2800;
+
+// Typed prompts that read as "look at what I'm doing" get one screen frame
+// attached automatically. The gate errs toward capturing: a needless frame
+// costs a few tokens, a missing one costs the whole answer.
+const SCREEN_INTENT_PATTERN = /\b(my screen|on( the)? screen|this (error|page|window|tab|dialog|popup|button|screen|message|code|file|image|chart|graph|form|field)|what('| i)?s this|what does this|look at (this|the|my)|can you see|are you seeing|do you see|read (this|the screen)|current(ly)? (page|window|tab|open)|highlighted|selected text)\b/i;
 
 // Rotating status copy shown in the input pill while Live Assist is listening
 // idle — each phrase answers "what's happening right now" in plain language
@@ -101,6 +123,13 @@ function getArcBackground(providerId: string | undefined): string {
   return `conic-gradient(from var(--arc-angle), transparent 0deg, transparent 260deg, ${colors}00 280deg, ${colors}B3 310deg, ${colors}E6 330deg, ${colors}B3 350deg, transparent 360deg)`;
 }
 
+// Static provider dot for compact-island moments when the arc is not spinning.
+function getProviderDotColor(providerId: string | undefined): string {
+  const colors = providerId ? PROVIDER_ARC_COLORS[providerId] : undefined;
+  if (!colors) return 'rgba(255,255,255,0.85)';
+  return Array.isArray(colors) ? colors[0] : colors;
+}
+
 // Live Assist uses a fixed amber arc — same pale amber the old halo glow
 // used (hsl(40 80% 80%)). Stays consistent regardless of which LLM the
 // resolver picks, so the visual signature "this is Live Assist listening"
@@ -108,14 +137,17 @@ function getArcBackground(providerId: string | undefined): string {
 // single-color arcs for visual consistency.
 const LIVE_ASSIST_ARC_BACKGROUND =
   `conic-gradient(from var(--arc-angle), transparent 0deg, transparent 260deg, hsl(40 80% 80% / 0) 280deg, hsl(40 80% 80% / 0.7) 310deg, hsl(40 80% 80% / 0.95) 330deg, hsl(40 80% 80% / 0.7) 350deg, transparent 360deg)`;
+// Same amber signature for the compact island's static dot.
+const LIVE_ASSIST_DOT_COLOR = 'hsl(40 80% 80%)';
 
 /**
  * Floating draggable input pill for overlay mode. Supports text input, file
- * attachments, and screen viewing with continuous capture. Position-aware:
- * menus and settings bar render above or below the pill depending on which
- * screen half it occupies.
+ * attachments, and voice. A prompt that reads as being about the screen gets
+ * one frame captured and attached automatically. Position-aware: menus and
+ * settings bar render above or below the pill depending on which screen half
+ * it occupies.
  */
-const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDesktop, windowed = false, dragOffset, registerDragEl, onBoxDragStart }: OverlayInputBoxProps) => {
+const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDesktop, windowed = false, dragOffset, registerDragEl, onBoxDragStart, compactRisePx = 0 }: OverlayInputBoxProps) => {
   // `isLoading` from useWorkspace() is intentionally NOT destructured: it
   // fires during the brief DB fetch when the overlay mounts / switches
   // session, which is not the same as "agent is producing a response"
@@ -155,10 +187,10 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
   const personaTextareaRef = useRef<HTMLTextAreaElement>(null);
   const [isPlusMenuOpen, setIsPlusMenuOpen] = useState(false);
   const [isModelMenuOpen, setIsModelMenuOpen] = useState(false);
-  const [isEffortMenuOpen, setIsEffortMenuOpen] = useState(false);
-  const effortBtnRef = useRef<HTMLButtonElement>(null);
-  const [isBashMenuOpen, setIsBashMenuOpen] = useState(false);
-  const bashBtnRef = useRef<HTMLButtonElement>(null);
+  // Both menus now open from an overflow-menu row, so the row's rect IS the
+  // open state: no separate boolean to keep in sync with a vanished button.
+  const [effortMenuAnchor, setEffortMenuAnchor] = useState<DOMRect | null>(null);
+  const [bashMenuAnchor, setBashMenuAnchor] = useState<DOMRect | null>(null);
   const [reasoningEffort, setReasoningEffortRaw] = useState<ReasoningEffort>('none');
   const [isHovered, setIsHovered] = useState(false);
   const dialogOpenRef = useRef(false);
@@ -177,7 +209,6 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
   const messagesLenRef = useRef(0);
   messagesLenRef.current = messages.length;
   const [folderStatus, setFolderStatus] = useState<string | null>(null);
-  const [isScreenViewing, setIsScreenViewing] = useState(false);
 
   const [selectedAvatar, setSelectedAvatar] = useState<AvatarName | null>(() => getStoredAvatar());
   const [isTyping, setIsTypingState] = useState(false);
@@ -198,8 +229,6 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
     };
   }, []);
   useEffect(() => { return () => { if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current); }; }, []);
-
-  const { latestFrameRef, startStream, stopStream } = useScreenStream();
 
   const { position, onMouseDown, elementRef } = useDraggable({
     initialPosition: {
@@ -237,10 +266,13 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
     return resolveReasoningEfforts(dynamicLevels, selectedModel.modelName);
   }, [selectedModel?.providerId, selectedModel?.modelName, availableProviders]);
 
-  // Bash command awaiting Allow/Deny for THIS session (No Access mode). Shown on
-  // the right of the pill; the reasoning/tool status stays put on the left.
-  const pendingApproval =
-    rawBashApproval && rawBashApproval.sessionId === sessionId ? rawBashApproval : null;
+  // Approval awaiting Allow/Deny (No Access mode). Shown on the right of the
+  // pill; the reasoning/tool status stays put on the left. Not filtered by
+  // sessionId: only this user's own gated sessions emit approvals, and the
+  // backend can reassign the session id mid-run (boot adoption) — a strict
+  // match dropped the prompt and let the command silently deny on timeout.
+  // The answer rides the approval's own sessionId, so responding always works.
+  const pendingApproval = rawBashApproval;
 
   let statusText = '';
   if (isActive) {
@@ -259,6 +291,32 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
   const liveActive = !!liveAssist?.isLive;
   const liveResolved = liveAssist?.resolvedProvider ?? null;
   const isEditingPersona = !!(liveAssist && liveAssist.isEditingPersona);
+
+  // ── Dynamic Island state ──
+  // Dragging the pill off its dock detaches it: island behavior fully off,
+  // always expanded. OverlayRoot snaps the offset back to zero when the pill
+  // is released near the dock, which re-enables the island.
+  const isDetached = windowed && (pillOffset.x !== 0 || pillOffset.y !== 0);
+  const [isInputFocused, setIsInputFocused] = useState(false);
+  // Live Assist deliberately does NOT fold into the island (reverted, a
+  // dedicated live surface is planned); only normal agent work compacts.
+  const islandMode = useIslandState({
+    enabled: windowed && !isDetached && !liveActive,
+    isBusy,
+    isHovered,
+    isInputActive: isInputFocused || isTyping || inputText.length > 0,
+    forceExpanded: !!pendingApproval || isEditingPersona,
+  });
+  const isCompact = islandMode === 'compact';
+
+  // The open transition has a slight overshoot; once it settles, hand height
+  // back to the fast 100ms transition so typing growth stays snappy.
+  const [islandSettled, setIslandSettled] = useState(true);
+  useEffect(() => {
+    if (isCompact) { setIslandSettled(false); return; }
+    const timer = setTimeout(() => setIslandSettled(true), EXPAND_SETTLE_MS);
+    return () => clearTimeout(timer);
+  }, [isCompact]);
 
   // Seed the draft when the editor opens; focus the textarea so the user can
   // type immediately. On close we clear the draft AND reset boxHeight so the
@@ -325,6 +383,12 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
   const liveStatusText = (() => {
     if (!liveActive || !liveAssist) return '';
     if (liveAssist.audioPaused) return 'Muted. Press Cmd/Ctrl+M to resume';
+    // Live hypothesis of what the user is saying beats every generic status:
+    // seeing your own words appear mid-sentence IS the "I hear you" signal.
+    if (liveAssist.interimText && liveCapturing) {
+      const tail = liveAssist.interimText.slice(-INTERIM_TAIL_CHARS);
+      return tail.length < liveAssist.interimText.length ? `…${tail}` : tail;
+    }
     if (liveSeeingScreen) return 'Looking at your screen…';
     if (liveCapturing) return 'Listening…';
     if (liveAssist.state === 'reconnecting') return 'Reconnecting…';
@@ -332,14 +396,6 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
     if (liveAssist.state === 'thinking') return 'Got it. Thinking…';
     return LIVE_ROTATION[liveRotationIndex];
   })();
-  // Shimmer whenever something transient is happening — captures, thinking,
-  // vision, and connection wrestling all get the same sweep as desktop
-  // tool-calls/reasoning. Only the rotating idle copy stays static.
-  const liveShimmer = liveCapturing
-    || liveSeeingScreen
-    || liveAssist?.state === 'thinking'
-    || liveAssist?.state === 'connecting'
-    || liveAssist?.state === 'reconnecting';
   const liveDotMuted = !!(liveAssist && liveAssist.audioPaused);
   const liveDotThinking = !!(liveAssist && liveAssist.state === 'thinking');
   // Hide the status dot whenever the halo or the watch icon is carrying the
@@ -480,10 +536,14 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
   const handleClosePlusMenu = useCallback(() => setIsPlusMenuOpen(false), []);
   const handleUploadClick = useCallback(() => fileInputRef.current?.click(), []);
   const handleCloseModelMenu = useCallback(() => setIsModelMenuOpen(false), []);
-  const handleCloseEffortMenu = useCallback(() => setIsEffortMenuOpen(false), []);
+  const handleCloseEffortMenu = useCallback(() => setEffortMenuAnchor(null), []);
+  const handleCloseBashMenu = useCallback(() => setBashMenuAnchor(null), []);
   const handleCloseFileMenu = useCallback(() => setIsFileMenuOpen(false), []);
+  const handleDialogChange = useCallback((open: boolean) => { dialogOpenRef.current = open; }, []);
 
-  const canSend = inputText.trim().length > 0 && !isBusy;
+  // Voice-on typed sends go to the live WS, so the typed lane's busy state
+  // doesn't gate them.
+  const canSend = inputText.trim().length > 0 && (liveActive || !isBusy);
 
   // --- Auto-focus textarea on mount and when agent finishes ---
   useEffect(() => {
@@ -589,20 +649,16 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
       return;
     }
 
-    // Screen viewing attaches a frame the model must be able to read — block the
-    // send on a non-vision model; the warning above the pill tells the user why.
-    if (isScreenViewing && !modelHasVision) return;
-
     const images: ChatImage[] = selectedFiles
       .filter(att => att.uploadedId && !att.uploading && !att.error)
       .map(att => ({ id: att.uploadedId!, name: att.file?.name || att.name || att.id }));
 
     const attachments = selectedFiles.filter(att => att.uploadedId && !att.uploading && !att.error);
 
-    if (isScreenViewing) {
+    // Non-vision models just send the text: no frame, no block, no warning.
+    if (SCREEN_INTENT_PATTERN.test(inputText) && modelHasVision) {
       try {
-        // Prefer latest frame from continuous stream; fall back to one-shot capture
-        const dataUrl = latestFrameRef.current || await window.electronAPI?.captureScreen?.();
+        const dataUrl = await window.electronAPI?.captureScreen?.();
         if (dataUrl && dataUrl.startsWith('data:image')) {
           const base64 = dataUrl.split(',')[1];
           const byteString = atob(base64);
@@ -621,7 +677,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
           }
         }
       } catch (err) {
-        console.error('[ScreenView] Capture failed:', err);
+        console.error('[OverlayInputBox] Screen capture failed:', err);
       }
     }
 
@@ -640,17 +696,36 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
     if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
     setBoxHeight(MIN_BOX_H);
     textareaRef.current?.focus();
-  }, [canSend, inputText, selectedFiles, sendMessage, isScreenViewing, modelHasVision, sessionId, latestFrameRef]);
+  }, [canSend, inputText, selectedFiles, sendMessage, modelHasVision, sessionId]);
 
   const handleStop = () => {
     cancelGeneration();
     setIsSending(false);
   };
 
+  // Mic = voice on/off, right on the pill — the live engine is a capability
+  // of the one surface, not a separate mode. Start keeps the old settings-bar
+  // preflight: blocked on a local model (the voice pipeline is cloud-only),
+  // and a start attempt with no Deepgram key re-surfaces the key error.
+  const micDisabled = !liveAssist || (!liveActive && isLocalModel);
+  const handleMicToggle = useCallback(async () => {
+    if (!liveAssist) return;
+    if (!liveAssist.isLive && isLocalModel) return;
+    if (!liveAssist.isLive && liveAssist.noKey) {
+      await liveAssist.start(); // surfaces the missing-key error toast
+      return;
+    }
+    try {
+      await liveAssist.toggle();
+    } catch (err) {
+      console.warn('[OverlayInputBox] voice toggle failed', err);
+    }
+  }, [liveAssist, isLocalModel]);
+
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
-      if (!isAgentWorking) handleSend();
+      if (liveActive || !isAgentWorking) handleSend();
     }
   };
 
@@ -701,21 +776,25 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
     }
   }, [isAgentWorking, messages, isSending]);
 
-  const handleToggleScreenViewing = useCallback(() => {
-    setIsScreenViewing(prev => {
-      const next = !prev;
-      if (next) startStream();
-      else stopStream();
-      return next;
-    });
-  }, [startStream, stopStream]);
-
   // Show the revolving arc whenever the pill is actively doing work:
   //   - Normal agent: sending / waiting for first token / streaming a reply
   //   - Live Assist: audio or a screen frame is currently being captured
   // The arc uses the effective provider's brand colors, so in Live Assist
   // mode it reflects whichever LLM the live resolver picked.
   const showArc = isSending || isWaiting || isActive || (liveActive && liveCapturing);
+
+  // One-line copy for the compact island: live status, tool/reasoning chip,
+  // or the tail of the streaming answer, in that order.
+  const lastMessage = messages[messages.length - 1];
+  const streamingBody = lastMessage?.role === 'agent' && lastMessage.isStreaming
+    ? lastMessage.content.trim()
+    : '';
+  const streamingTail = streamingBody.length > COMPACT_TAIL_CHARS
+    ? `…${streamingBody.slice(-COMPACT_TAIL_CHARS)}`
+    : streamingBody;
+  const compactStatusText = liveActive
+    ? liveStatusText
+    : (statusText || streamingTail || (isBusy ? 'Working' : 'Ready'));
 
   const plusIcon = PlusWhite;
 
@@ -728,14 +807,20 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
         // window, so the chat box stays put while the pill moves.
         position: 'relative',
         zIndex: (isPlusMenuOpen || isModelMenuOpen || isFileMenuOpen) ? 10001 : 9999,
-        width: 520,
-        transform: (pillOffset.x || pillOffset.y) ? `translate(${pillOffset.x}px, ${pillOffset.y}px)` : undefined,
+        // Container width follows the island morph so the interactive hover
+        // region stays tight to the visible capsule (no dead click zone).
+        width: isCompact ? COMPACT_WIDTH_PX : PILL_WIDTH_PX,
+        // Compact rides up into the menu-bar/notch row (compactRisePx from
+        // OverlayRoot); drag offsets win when the pill is detached.
+        transform: (pillOffset.x || pillOffset.y)
+          ? `translate(${pillOffset.x}px, ${pillOffset.y}px)`
+          : (isCompact && compactRisePx > 0 ? `translateY(-${compactRisePx}px)` : undefined),
       }
     : {
         position: 'fixed',
         left: position.x,
         zIndex: (isPlusMenuOpen || isModelMenuOpen || isFileMenuOpen) ? 10001 : 9999,
-        width: 520,
+        width: PILL_WIDTH_PX,
       };
 
   if (!windowed) {
@@ -762,13 +847,16 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
       // Anchor for overlay panels (search modal) so they open aligned to the pill.
       data-overlay-pill
       style={containerStyle}
-      className="flex flex-col items-center cursor-grab active:cursor-grabbing"
+      className={`flex flex-col items-center cursor-grab active:cursor-grabbing overlay-island-outer ${isCompact ? 'overlay-island-outer-compact' : ''}`}
     >
       {/* Avatar buddy — absolutely positioned above the pill, out of flow so
           the pill can be dragged (or initially render) flush to the viewport
           top; avatar simply clips above the screen when there's no room. */}
       {selectedAvatar && (
-        <div className="absolute bottom-full left-0 w-full px-6 pointer-events-none">
+        <div
+          className="absolute bottom-full left-0 w-full px-6 pointer-events-none"
+          style={{ opacity: isCompact ? 0 : 1, transition: 'opacity 160ms ease' }}
+        >
           <AvatarBuddy avatarName={selectedAvatar} state={avatarState} />
         </div>
       )}
@@ -805,24 +893,13 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
         </div>
       )}
 
-      {/* Vision-mode guard: screen viewing is on but the model can't read frames.
-          Send is blocked until the user picks a vision model (or stops viewing). */}
-      {isScreenViewing && !modelHasVision && (
-        <div className="flex items-center gap-1.5 px-3 mb-1 self-start">
-          <img src={OpenEyeWhite} alt="" className="w-3.5 h-3.5" style={{ filter: 'brightness(0) saturate(100%) invert(60%) sepia(60%) saturate(1200%) hue-rotate(355deg)' }} />
-          <span className="text-xs font-family-satoshi" style={{ color: '#f59e0b' }}>
-            Switch to a vision model to use screen viewing
-          </span>
-        </div>
-      )}
-
       {/* Input pill wrapper */}
       <div className="relative z-10 w-full">
         {/* Revolving arc track — fires during normal-agent work AND Live
             Assist audio/frame capture. Normal mode uses provider brand
             colors; Live Assist uses its own fixed palette so the visual
             identity doesn't flip between sessions. */}
-        {showArc && (() => {
+        {showArc && !isCompact && (() => {
           const useLiveArc = liveActive && liveCapturing;
           return (
             <div
@@ -833,14 +910,44 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
         })()}
 
         <div
-          style={{ height: (isIdle || isEditingPersona) ? boxHeight : MIN_BOX_H }}
+          style={{ height: isCompact ? COMPACT_HEIGHT_PX : ((isIdle || isEditingPersona) ? boxHeight : MIN_BOX_H) }}
           className={`
-            relative z-10 w-full rounded-[26px] flex flex-col overflow-hidden
-            overlay-frost
-            border border-white/15
-            transition-[height] duration-100 ease-out
+            relative z-10 w-full flex flex-col overflow-hidden
+            overlay-frost overlay-island border
+            ${isCompact
+              ? 'border-transparent overlay-island-compact'
+              : `border-white/15 ${islandSettled ? 'overlay-island-settled' : 'overlay-island-opening'}`}
           `}
         >
+          {/* Compact island row, crossfades in while the wrapper morphs. */}
+          <div className="overlay-island-compact-row" aria-hidden={!isCompact}>
+            {showArc ? (
+              <span
+                className={`overlay-arc-track rounded-full shrink-0 ${!liveActive && effectiveProviderId === 'google' ? 'google' : ''}`}
+                style={{
+                  width: 16,
+                  height: 16,
+                  background: liveActive ? LIVE_ASSIST_ARC_BACKGROUND : getArcBackground(effectiveProviderId),
+                }}
+              />
+            ) : (
+              <span
+                className="rounded-full shrink-0"
+                style={{
+                  width: 8,
+                  height: 8,
+                  backgroundColor: liveActive ? LIVE_ASSIST_DOT_COLOR : getProviderDotColor(effectiveProviderId),
+                }}
+              />
+            )}
+            <span className={`flex-1 min-w-0 truncate text-xs font-family-satoshi text-white/80 ${showArc ? 'animate-text-shimmer' : ''}`}>
+              {compactStatusText}
+            </span>
+          </div>
+
+          {/* Full pill body, width pinned so the shrinking wrapper clips it
+              instead of rewrapping its content mid-morph. */}
+          <div className="overlay-island-body flex flex-col flex-1 min-h-0" style={{ width: EXPANDED_BODY_WIDTH_PX }}>
           {isEditingPersona ? (
             // Persona editor: column layout — header · textarea · footer.
             // The textarea drives the pill's height (scrollHeight → inline
@@ -1004,45 +1111,42 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
               );
             })()}
 
-            {/* Textarea / Status text */}
+            {/* Textarea / Status text. Voice is a capability, not a mode: the
+                textarea stays typeable while the mic is live — a leading
+                dot/watch icon plus the placeholder carry the "I hear you"
+                status, and typed text still sends (routed to the voice
+                session). */}
             {folderStatus ? (
               <FadeClip as="div" className="flex-1 text-xs font-family-satoshi text-white/70 px-1 leading-7">
                 <span className="shimmer-muted">{folderStatus}</span>
               </FadeClip>
-            ) : liveActive ? (
-              // Live Assist owns the whole content row — no typing, no
-              // placeholder. Dot conveys idle state; the pill's outer halo
-              // takes over as the "I hear you" signal during capture, which
-              // is why we hide the dot in that moment and shimmer the text.
-              <div className="flex-1 flex items-center gap-2 text-xs font-family-satoshi text-white/70 px-1 leading-7 min-w-0">
-                {liveSeeingScreen ? (
-                  <img
-                    src={WatchIcon}
-                    alt=""
-                    aria-hidden
-                    className="w-5 h-5 shrink-0 opacity-90"
-                  />
-                ) : (
-                  !liveHideDot && (
-                    <span
-                      className={`inline-block w-1.5 h-1.5 rounded-full shrink-0 ${
-                        liveDotMuted
-                          ? 'bg-white/40'
-                          : liveDotThinking
-                            ? 'bg-blue-400 animate-pulse'
-                            : 'bg-red-500 animate-pulse'
-                      }`}
+            ) : isIdle ? (
+              <>
+                {liveActive && (
+                  liveSeeingScreen ? (
+                    <img
+                      src={WatchIcon}
+                      alt=""
+                      aria-hidden
+                      className="w-5 h-5 shrink-0 self-start mt-1 opacity-90"
                     />
+                  ) : (
+                    !liveHideDot && (
+                      <span
+                        className={`inline-block w-1.5 h-1.5 rounded-full shrink-0 self-start mt-3 ${
+                          liveDotMuted
+                            ? 'bg-white/40'
+                            : liveDotThinking
+                              ? 'bg-blue-400 animate-pulse'
+                              : 'bg-red-500 animate-pulse'
+                        }`}
+                      />
+                    )
                   )
                 )}
-                <FadeClip className={`flex-1 min-w-0 ${liveShimmer ? 'animate-text-shimmer' : ''}`}>
-                  {liveStatusText}
-                </FadeClip>
-              </div>
-            ) : isIdle ? (
               <textarea
                 ref={textareaRef}
-                placeholder="Ask anything"
+                placeholder={liveActive ? liveStatusText : 'Ask anything'}
                 value={inputText}
                 onChange={(e) => {
                   setInputText(e.target.value);
@@ -1053,6 +1157,8 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
                   }
                 }}
                 onKeyDown={handleKeyDown}
+                onFocus={() => setIsInputFocused(true)}
+                onBlur={() => setIsInputFocused(false)}
                 rows={1}
                 className="
                   flex-1 bg-transparent resize-none outline-none
@@ -1066,25 +1172,35 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
                   overflowY: boxHeight >= MAX_BOX_H ? 'auto' : 'hidden',
                 }}
               />
+              </>
             ) : isWaiting ? (
-              <div className="flex-1 h-7" />
+              // Busy but no tool/reasoning event has landed yet — a bare
+              // spacer here read as a broken empty pill, so shimmer a
+              // "Thinking..." placeholder until real status arrives.
+              <FadeClip as="div" className="flex-1 text-xs font-family-satoshi text-white/70 px-1 leading-7">
+                <span className="animate-text-shimmer">Thinking...</span>
+              </FadeClip>
             ) : (
               // Normal-agent status ("Using Tool : X" / "Reasoning : Y").
               // Shimmer it the same way desktop ThinkingProcess/InlineSteps
               // shimmer — it's the overlay equivalent of the same "actively
-              // producing" signal.
+              // producing" signal. Falls back to "Thinking..." so the pill
+              // never shows an empty strip mid-run.
               <FadeClip as="div" className="flex-1 text-xs font-family-satoshi text-white/70 px-1 leading-7">
-                <span className={statusText ? 'animate-text-shimmer' : ''}>
-                  {statusText}
+                <span className="animate-text-shimmer">
+                  {statusText || 'Thinking...'}
                 </span>
               </FadeClip>
             )}
 
-            {/* Bash approval — status stays on the left; Allow/Deny appear on the
-                right of the pill only while a command is pending (app button
-                convention: light primary + outline secondary on the dark glass). */}
+            {/* Permission approval — status stays on the left; Allow/Deny appear
+                on the right of the pill only while a request is pending (app
+                button convention: light primary + outline secondary on glass). */}
             {pendingApproval && (
-              <div className="flex items-center gap-1.5 shrink-0 self-start mt-1.5" title={pendingApproval.command}>
+              <div
+                className="flex items-center gap-1.5 shrink-0 self-start mt-1.5"
+                title={`${pendingApproval.kind === 'external_directory' ? 'Access outside the workspace' : 'Run command'}: ${pendingApproval.command}`}
+              >
                 <button
                   onClick={() => respondBashApproval(pendingApproval.approvalId, 'deny')}
                   className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold font-family-satoshi cursor-pointer transition-colors border border-white/25 text-white/80 hover:bg-white/10"
@@ -1098,40 +1214,6 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
                   Allow
                 </button>
               </div>
-            )}
-
-            {/* Bash access mode selector (idle only) — just a shield, red for
-                No Access / green for Full Access (no text label in the overlay). */}
-            {isIdle && !liveActive && (
-              <button
-                ref={bashBtnRef}
-                onClick={() => setIsBashMenuOpen(!isBashMenuOpen)}
-                className="w-7 h-7 flex items-center justify-center cursor-pointer shrink-0 mt-0.5 self-start rounded-full hover:bg-white/10 transition-colors"
-                title={bashMode === 'full_access' ? 'Bash: Full Access' : 'Bash: No Access (asks before each command)'}
-              >
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={`w-4 h-4 shrink-0 ${bashMode === 'full_access' ? 'text-green-400' : 'text-red-400'}`}>
-                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-                </svg>
-              </button>
-            )}
-
-            {/* Reasoning effort icon — hidden in Live Assist (reasoning depth
-                isn't user-controllable for the live pipeline). */}
-            {isIdle && !liveActive && effortConfig && modelHasReasoning && (
-              <button
-                ref={effortBtnRef}
-                onClick={() => setIsEffortMenuOpen(!isEffortMenuOpen)}
-                className="w-7 h-7 flex items-center justify-center rounded-full cursor-pointer shrink-0 mt-0.5 self-start
-                  hover:bg-white/15 transition-colors"
-                title={`Reasoning: ${REASONING_EFFORT_LABELS[reasoningEffort]}`}
-              >
-                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 508.675 508.675" className="w-4 h-4 shrink-0 transition-opacity duration-200" fill="#ec4899" style={{ opacity: getEffortOpacity(reasoningEffort) }}>
-                  <path d="m476.33 166.83c-15.447-21.298-45.169-49.85-60.004-62.549-82.334-66.862-174.068-69.959-269.878-25.452-51.92 8.307-88.371 34.517-108.41 77.952-44.501 51.517-53.483 104.823-7.967 157.266 22.655 40.711 60.4 47.48 103.857 28.254 17.786 32.721 50.421 50.922 106.622 38.699 14.118 17.883 39.704 20.286 55.381 20.498l47.589 52.79c3.034 3.366 7.353 5.287 11.884 5.287h33.519c10.321 0 17.968-9.654 15.562-19.721l-4.344-18.167c80.224-16.865 123.049-88.791 87.503-130.539 32.828-39.658 25.838-87.707-11.314-124.318zm-22.622 113.467c-8.05 7.153-6.885 20.129 2.419 25.692 34.233 20.465-8.188 79.883-77.139 86.609-9.666.943-16.261 10.216-14.008 19.646l3.665 15.33h-6.124l-47.605-52.808c-3.036-3.368-7.355-5.287-11.884-5.287-12.829 0-35.21.116-39.304-12.041-2.707-8.044-11.224-12.568-19.408-10.322-33.556 9.232-65.278 10.857-82.042-19.625 25.313-16.866 36.12-42.278 27.032-65.934-3.169-8.249-12.423-12.37-20.674-9.198-8.249 3.169-12.367 12.425-9.198 20.673 5.315 13.837-11.465 26.171-21.898 31.889-2.307 1.264-37.199 21.412-56.815 14.354-9.099-3.274-20.953-19.389-25.49-25.066-21.025-23.7-29.532-48.311-18.004-77.55 11.059 27.946 36.149 44.674 65.11 44.674 8.836 0 16-7.163 16-16s-7.164-16-16-16c-31.114 0-45.076-32.794-35.846-57.815 15.486-34.623 43.573-54.653 85.817-61.209 15.109.379 19.057 7.957 24.898 16.334 5.023 7.215 14.987 9.062 22.273 3.989 7.252-5.049 9.038-15.021 3.989-22.272-2.65-3.805-5.635-8.637-10.697-13.765 38.551-13.147 74.861-16.7 109.156-10.596-21.549 21.817-30.656 51.397-26.483 87.187.95 8.148 7.864 14.148 15.873 14.148 9.61 0 17.019-8.365 15.912-17.855-3.922-33.628 6.371-56.872 32.304-72.602 17.54 7.123 34.528 17.017 51.001 29.677-1.914 10.064-7.123 16.848-16.313 21.508-7.881 3.996-11.03 13.625-7.034 21.506 4.016 7.921 13.662 11.013 21.506 7.035 12.635-6.407 21.965-15.696 27.75-27.443 12.01 11.774 23.737 25.123 35.196 40.059 3.132 4.084 25.591 22.364 24.998 49.8-.331 15.273-8.262 30.237-22.933 43.278z"/>
-                  <path d="m358.633 278.057c12.369-33.343 7.406-70.82-23.468-87.202-7.808-4.143-17.492-1.171-21.633 6.635-4.142 7.806-1.171 17.491 6.635 21.633 15.175 8.052 14.542 29.122 9.177 45.7-34.94-10.244-65.919-.665-79.923 25.198-4.208 7.771-1.319 17.48 6.452 21.688 7.771 4.204 17.48 1.319 21.688-6.452 17.291-31.941 93.227 3.629 87.619 35.145-1.74 9.772 5.763 18.807 15.771 18.807 7.608 0 14.354-5.447 15.734-13.199 4.889-27.472-13.261-52.298-38.052-67.953z"/>
-                  <path d="m265.007 229.091c8.045-3.654 11.605-13.139 7.952-21.184-3.653-8.046-13.137-11.607-21.184-7.953-6.697 3.042-14.871-3.167-20.678-11.741 8.104-11.337 10.648-24.621 6.496-37.716-2.671-8.424-11.663-13.084-20.088-10.416-8.423 2.672-13.086 11.665-10.415 20.088 3.194 10.072-12.72 18.436-14.544 19.356-13.853 6.987-28.452 6.347-32.25 1.107-5.186-7.155-15.19-8.749-22.345-3.565-7.155 5.187-8.75 15.19-3.564 22.345 15.659 21.604 47.856 20.83 71.84 9.04 14.541 19.862 36.936 30.556 58.78 20.639z"/>
-                  <path d="m429.604 218.124-25.318 4.926c-8.674 1.688-14.338 10.087-12.649 18.761 1.692 8.7 10.115 14.334 18.761 12.649l25.318-4.926c8.674-1.688 14.338-10.087 12.649-18.761-1.688-8.674-10.091-14.34-18.761-12.649z"/>
-                </svg>
-              </button>
             )}
 
             {/* Provider icon (opens the model menu) — live-assist provider when
@@ -1196,55 +1278,64 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
               );
             })()}
 
-            {/* Send / Mic / Stop button */}
+            {/* Mic — voice on/off. Red pulse while listening; slashed while
+                muted (Cmd/Ctrl+M). Sits beside send so voice and typing are
+                visibly parallel capabilities of the same pill. */}
+            <button
+              onClick={() => void handleMicToggle()}
+              disabled={micDisabled}
+              className={`
+                w-8 h-8 rounded-full flex items-center justify-center shrink-0 self-start relative
+                transition-colors duration-200
+                ${micDisabled ? 'opacity-40 cursor-not-allowed bg-white/10' : 'cursor-pointer'}
+                ${liveActive
+                  ? (liveAssist?.audioPaused ? 'bg-white/10 hover:bg-white/20' : 'bg-red-500/20 animate-pulse hover:bg-red-500/30')
+                  : 'bg-white/10 hover:bg-white/20'}
+              `}
+              title={micDisabled
+                ? "Voice isn't available with a local model - switch to a cloud model"
+                : liveActive
+                  ? (liveAssist?.audioPaused
+                      ? 'Mic muted (Cmd/Ctrl+M to unmute) - click to turn voice off'
+                      : 'Turn voice off (Cmd/Ctrl+M mutes)')
+                  : 'Turn voice on'}
+            >
+              <img
+                src={MicWhite}
+                alt="Voice"
+                className="w-4 h-4"
+                style={liveActive && !liveAssist?.audioPaused ? undefined : { opacity: 0.6 }}
+              />
+              {liveActive && liveAssist?.audioPaused && (
+                // Diagonal slash to indicate the mic is muted.
+                <span
+                  aria-hidden
+                  className="absolute inset-0 flex items-center justify-center pointer-events-none"
+                >
+                  <span className="block w-5 h-px bg-white/80 rotate-45" />
+                </span>
+              )}
+            </button>
+
+            {/* Send / Stop button */}
             {isIdle ? (
-              // Live Assist mode: empty input → pause-toggle mic; typed text →
-              // send-as-typed-message.
-              liveActive && liveAssist && !inputText.trim() ? (
-                <button
-                  onClick={() => liveAssist.toggleAudioPause()}
-                  className={`
-                    w-8 h-8 rounded-full flex items-center justify-center shrink-0 self-start relative
-                    transition-colors duration-200 cursor-pointer
-                    ${liveAssist.audioPaused ? 'bg-white/10 hover:bg-white/20' : 'bg-red-500/20 animate-pulse hover:bg-red-500/30'}
-                  `}
-                  title={liveAssist.audioPaused ? 'Resume listening (Cmd/Ctrl+M)' : 'Pause listening (Cmd/Ctrl+M)'}
-                >
-                  <img
-                    src={MicWhite}
-                    alt={liveAssist.audioPaused ? 'Mic muted' : 'Mic listening'}
-                    className="w-4 h-4"
-                    style={liveAssist.audioPaused ? { opacity: 0.5 } : undefined}
-                  />
-                  {liveAssist.audioPaused && (
-                    // Diagonal slash to indicate the mic is muted.
-                    <span
-                      aria-hidden
-                      className="absolute inset-0 flex items-center justify-center pointer-events-none"
-                    >
-                      <span className="block w-5 h-px bg-white/80 rotate-45" />
-                    </span>
-                  )}
-                </button>
-              ) : (
-                <button
-                  onClick={handleSend}
-                  className={`
-                    w-8 h-8 rounded-full flex items-center justify-center shrink-0 self-start
-                    transition-colors duration-200 cursor-pointer
-                    ${canSend
-                      ? 'bg-white'
-                      : 'bg-white/10'
-                    }
-                  `}
-                >
-                  <img
-                    src={canSend ? UpArrowBlack : UpArrowWhite}
-                    alt="Send"
-                    className="w-4 h-4"
-                  />
-                </button>
-              )
+              <button
+                onClick={handleSend}
+                className={`
+                  w-8 h-8 rounded-full flex items-center justify-center shrink-0 self-start
+                  transition-colors duration-200 cursor-pointer
+                  ${canSend
+                    ? 'bg-white'
+                    : 'bg-white/10'
+                  }
+                `}
+              >
+                <img
+                  src={canSend ? UpArrowBlack : UpArrowWhite}
+                  alt="Send"
+                  className="w-4 h-4"
+                />
+              </button>
             ) : (
               <button
                 onClick={handleStop}
@@ -1261,6 +1352,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
             )}
           </div>
           )}
+          </div>
 
         </div>
       </div>
@@ -1274,7 +1366,7 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
           never moves no matter where it's been dragged. */}
       <div
         className="w-full flex justify-center relative z-0"
-        style={{ visibility: isHovered ? 'visible' : 'hidden' }}
+        style={{ visibility: isHovered && !isCompact ? 'visible' : 'hidden' }}
       >
         <OverlaySettingsBar
           isVisible
@@ -1282,11 +1374,12 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
           onToggleResponseBox={onToggleResponseBox}
           onSwitchToDesktop={onSwitchToDesktop}
           onFolderStatus={setFolderStatus}
-          isScreenViewing={isScreenViewing}
-          onToggleScreenViewing={handleToggleScreenViewing}
-          hasMessages={messages.length > 0}
+          hasMessages={messages.length > 0 || (liveAssist?.liveMessages.length ?? 0) > 0}
+          reasoningEffortLabel={effortConfig && modelHasReasoning ? REASONING_EFFORT_LABELS[reasoningEffort] : undefined}
+          onOpenReasoningMenu={setEffortMenuAnchor}
+          onOpenBashMenu={setBashMenuAnchor}
           position="below"
-          onDialogChange={(open) => { dialogOpenRef.current = open; }}
+          onDialogChange={handleDialogChange}
         />
       </div>
 
@@ -1345,7 +1438,6 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
         availableProviderIds={liveActive ? undefined : availableProviderIds}
         customProviders={liveCustomProviders}
         extraProviders={liveActive ? undefined : localProviders}
-        visionOnly={isScreenViewing && !liveActive}
         defaultModelByProvider={liveActive ? LIVE_ASSIST_DEFAULT_MODEL : undefined}
         onClearSelection={liveActive && liveAssist ? () => void liveAssist.setProviderPref(undefined) : undefined}
         anchorRect={modelBtnRef.current?.getBoundingClientRect() ?? null}
@@ -1358,12 +1450,12 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
 
       {effortConfig && (
         <ReasoningEffortMenu
-          isOpen={isEffortMenuOpen}
+          isOpen={!!effortMenuAnchor}
           onClose={handleCloseEffortMenu}
           levels={effortConfig.levels}
           current={reasoningEffort}
           onSelect={handleEffortChange}
-          anchorRect={effortBtnRef.current?.getBoundingClientRect() ?? null}
+          anchorRect={effortMenuAnchor}
           direction={menuDirection}
           overlay
         />
@@ -1379,11 +1471,11 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
       />
 
       <BashModeMenu
-        isOpen={isBashMenuOpen}
-        onClose={() => setIsBashMenuOpen(false)}
+        isOpen={!!bashMenuAnchor}
+        onClose={handleCloseBashMenu}
         current={bashMode}
         onSelect={setBashMode}
-        anchorRect={bashBtnRef.current?.getBoundingClientRect() ?? null}
+        anchorRect={bashMenuAnchor}
         direction={menuDirection}
         overlay
       />

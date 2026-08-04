@@ -881,7 +881,8 @@ export const WorkspaceProvider = ({ children }: WorkspaceProviderProps) => {
           selectedImageModel || undefined,
           variant,
           session.runtime,
-          bashMode
+          bashMode,
+          isOverlayMode ? 'overlay' : 'desktop'
         );
       } catch (err: unknown) {
         // Send failed before SSE could ever confirm — clear the busy flag

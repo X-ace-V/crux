@@ -42,6 +42,13 @@ const travelMs = (dist: number): number =>
   Math.min(MAX_TRAVEL_MS, Math.max(MIN_TRAVEL_MS, dist / TRAVEL_SPEED_PX_PER_MS));
 const distBetween = (a: CursorStop, b: CursorStop): number => Math.hypot(a.x - b.x, a.y - b.y);
 
+// Pace-to-narration bounds: the walk is stretched/compressed to finish inside
+// paceTotalMs, but clamped so a huge plan never blurs past legibility and a
+// short one never crawls. Kept near 1 so the ink-draw animation (fixed
+// TRACE_DRAW_MS in AnnotationApp) stays visually attached to the cursor.
+const PACE_SCALE_MIN = 0.5;
+const PACE_SCALE_MAX = 1.5;
+
 // Driven-mode timing (dormant walkthrough path).
 const DRIVEN_TRAVEL_MS = 700;
 const DRIVEN_DWELL_MS = 1300;
@@ -64,13 +71,14 @@ interface LiveCursorProps {
   /** Fired as the cursor STARTS drawing a step, with the item index to reveal
    *  through — so the caller draws each mark exactly as the cursor traces it. */
   onStep?: (revealThroughIndex: number) => void;
-  /** Estimated narration speaking time (ms) — reserved for driven pacing. */
+  /** Estimated narration speaking time (ms) — the tracing walk is paced to
+   *  finish inside this window so marks stay in step with the voice. */
   paceTotalMs?: number;
   /** Synced-walkthrough mode (dormant): fly to the newest mark per update. */
   driven?: boolean;
 }
 
-function LiveCursor({ items, width, height, color, onStep, driven }: LiveCursorProps) {
+function LiveCursor({ items, width, height, color, onStep, paceTotalMs, driven }: LiveCursorProps) {
   // Tracing steps: one per shape. A following text primitive becomes that
   // shape's label (a spot the cursor visits to "place" it).
   const steps = useMemo<TraceStep[]>(() => {
@@ -148,13 +156,23 @@ function LiveCursor({ items, width, height, color, onStep, driven }: LiveCursorP
     return () => cancelAnimationFrame(raf);
   }, [driven, stops.length, width, height]);
 
+  // Walk progress survives payload waves. The same turn gets up to four
+  // grounding sends (AX → coarse → refine → verify); each used to restart this
+  // effect and re-trace from step 0 — the "marks redraw at random intervals"
+  // bug. Now position-only updates flow through stepsRef without touching the
+  // walk, and a GROWN step list resumes from the first untraced step.
+  const completedStepsRef = useRef(0);
+  const walkStartRef = useRef(0);
+
   // ── Tracing (default): draw each mark by tracing its border, then glide to
-  // its label and place it — in order, unhurried ──
+  // its label and place it — in order, paced to the narration ──
   useEffect(() => {
     if (driven) return;
     const stepsNow = stepsRef.current;
     const count = stepsNow.length;
-    if (count === 0) return;
+    const startK = Math.min(completedStepsRef.current, count);
+    if (count === 0 || startK >= count) return;
+    if (!walkStartRef.current) walkStartRef.current = performance.now();
     const group = groupRef.current;
     const ring = ringRef.current;
     const glow = glowRef.current;
@@ -165,25 +183,39 @@ function LiveCursor({ items, width, height, color, onStep, driven }: LiveCursorP
     const stepOf = (k: number): TraceStep => stepsRef.current[k] ?? stepsNow[k];
     const outlineOf = (k: number) => stepOf(k).outline;
     const finalOf = (k: number): CursorStop => stepOf(k).label?.point ?? outlineOf(k)[outlineOf(k).length - 1];
-    const entry = entryPoint(outlineOf(0)[0], width, height);
+    // Resuming mid-turn: continue from wherever the cursor is instead of
+    // re-entering from the screen edge.
+    const entry = lastPosRef.current ?? entryPoint(outlineOf(startK)[0], width, height);
 
-    // Phase timeline: each step is travel → trace → (label glide) → hold.
-    // Travel/label durations scale with the glide distance (build-time positions).
-    type Phase = { kind: 'travel' | 'trace' | 'label' | 'hold'; k: number; start: number; end: number };
+    // Phase timeline: each remaining step is travel → trace → (label glide) →
+    // hold. Durations are then scaled so the whole remaining walk lands inside
+    // what is left of the narration window — this is what keeps marks moving
+    // WITH the voice instead of trailing ~3-4s per mark behind it.
+    type PhaseKind = 'travel' | 'trace' | 'label' | 'hold';
+    const rawPhases: { kind: PhaseKind; k: number; dur: number }[] = [];
+    for (let k = startK; k < count; k++) {
+      const s = stepOf(k);
+      const prevEnd = k === startK ? entry : finalOf(k - 1);
+      const o = outlineOf(k);
+      rawPhases.push({ kind: 'travel', k, dur: travelMs(distBetween(prevEnd, o[0])) });
+      rawPhases.push({ kind: 'trace', k, dur: TRACE_MS });
+      if (s.label) rawPhases.push({ kind: 'label', k, dur: travelMs(distBetween(o[o.length - 1], s.label.point)) });
+      rawPhases.push({ kind: 'hold', k, dur: HOLD_MS });
+    }
+    const unscaledTotal = rawPhases.reduce((sum, ph) => sum + ph.dur, 0);
+    let paceScale = 1;
+    if (paceTotalMs && paceTotalMs > 0 && unscaledTotal > 0) {
+      const remainingPace = paceTotalMs - (performance.now() - walkStartRef.current);
+      paceScale = Math.min(PACE_SCALE_MAX, Math.max(PACE_SCALE_MIN, remainingPace / unscaledTotal));
+    }
+    type Phase = { kind: PhaseKind; k: number; start: number; end: number };
     const phases: Phase[] = [];
     let t = 0;
-    stepsNow.forEach((s, k) => {
-      const prevEnd = k === 0 ? entry : finalOf(k - 1);
-      const o = outlineOf(k);
-      const travelDur = travelMs(distBetween(prevEnd, o[0]));
-      phases.push({ kind: 'travel', k, start: t, end: t + travelDur }); t += travelDur;
-      phases.push({ kind: 'trace', k, start: t, end: t + TRACE_MS }); t += TRACE_MS;
-      if (s.label) {
-        const labelDur = travelMs(distBetween(o[o.length - 1], s.label.point));
-        phases.push({ kind: 'label', k, start: t, end: t + labelDur }); t += labelDur;
-      }
-      phases.push({ kind: 'hold', k, start: t, end: t + HOLD_MS }); t += HOLD_MS;
-    });
+    for (const ph of rawPhases) {
+      const dur = ph.dur * paceScale;
+      phases.push({ kind: ph.kind, k: ph.k, start: t, end: t + dur });
+      t += dur;
+    }
     const total = t;
     const reveal = (idx: number) => { if (idx > revealedIdx) { revealedIdx = idx; onStepRef.current?.(idx); } };
 
@@ -195,9 +227,14 @@ function LiveCursor({ items, width, height, color, onStep, driven }: LiveCursorP
       let ringProgress = -1;
       let travelPulse = 0; // 0..1 sine swell while gliding; 0 while tracing/holding
       for (const ph of phases) {
-        if (elapsed > ph.end) continue;
+        if (elapsed > ph.end) {
+          // A fully-held step is done for good — a later payload wave resumes
+          // after it instead of re-tracing it.
+          if (ph.kind === 'hold') completedStepsRef.current = Math.max(completedStepsRef.current, ph.k + 1);
+          continue;
+        }
         const local = Math.min(1, Math.max(0, (elapsed - ph.start) / (ph.end - ph.start)));
-        const prevEnd = ph.k === 0 ? entry : finalOf(ph.k - 1);
+        const prevEnd = ph.k === startK ? entry : finalOf(ph.k - 1);
         const outline = outlineOf(ph.k);
         if (ph.kind === 'travel') {
           pos = quadPoint(prevEnd, outline[0], easeInOutCubic(local));
@@ -216,6 +253,7 @@ function LiveCursor({ items, width, height, color, onStep, driven }: LiveCursorP
         }
         break;
       }
+      lastPosRef.current = pos;
 
       const opacity = elapsed > total ? Math.max(0, 1 - (elapsed - total) / FADE_MS) : 1;
       if (group) {
@@ -232,11 +270,15 @@ function LiveCursor({ items, width, height, color, onStep, driven }: LiveCursorP
           ring.style.transform = `scale(${0.5 + r})`;
         } else { ring.style.opacity = '0'; }
       }
-      if (elapsed <= total + FADE_MS) raf = requestAnimationFrame(frame);
+      if (elapsed <= total + FADE_MS) {
+        raf = requestAnimationFrame(frame);
+      } else {
+        completedStepsRef.current = Math.max(completedStepsRef.current, count);
+      }
     };
     raf = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(raf);
-  }, [driven, steps.length, width, height]);
+  }, [driven, steps.length, width, height, paceTotalMs]);
 
   const active = driven ? stops.length > 0 : steps.length > 0;
   if (!active) return null;

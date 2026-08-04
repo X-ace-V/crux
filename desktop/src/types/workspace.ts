@@ -47,6 +47,9 @@ export interface BashApprovalPayload {
   sessionId: string;
   approvalId: string;
   command: string;
+  /** Permission type from opencode — 'bash' (default) or 'external_directory'
+   *  (a read/write outside the sandbox workspace). */
+  kind?: string;
 }
 
 export interface BashApprovalResolvedPayload {
@@ -274,6 +277,9 @@ export interface ChatRequest {
   // Re-asserts this session's bash gate each turn so a re-spawned backend
   // session keeps the user's choice. Defaults to no_access server-side.
   bashMode?: BashMode;
+  // Overlay sends run the backend's quick-actions assistant agent instead of
+  // the coding build agent.
+  surface?: 'overlay' | 'desktop';
 }
 
 export interface ChatResponse {

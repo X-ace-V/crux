@@ -32,6 +32,8 @@ export interface WalkthroughSegment {
 export type LiveAssistEvent =
   | { type: 'state'; state: 'idle' | 'connecting' | 'listening' | 'reconnecting' | 'stopped' | 'thinking' }
   | { type: 'transcript'; stream: 'mic' | 'sys'; text: string; durationMs: number; endedAt: number }
+  | { type: 'transcript-interim'; stream: 'mic' | 'sys'; text: string }
+  | { type: 'control-run'; ok: boolean; summary: string }
   | { type: 'error'; code: LiveAssistErrorCode | string; message: string; terminal: boolean; providerId?: string }
   | { type: 'provider-resolved'; providerId: string; modelId: string; source: string }
   | { type: 'frame-ack'; hash: string; ageMs: number }
@@ -220,7 +222,7 @@ export class LiveAssistClient {
   }
 
   /** Push a screen frame to the backend. Used by ScreenCaptureLoop on pHash change. */
-  sendFrame(payload: { jpegBase64: string; hash: string; width: number; height: number; capturedAt: number; displayId?: string }): void {
+  sendFrame(payload: { jpegBase64: string; hash: string; width: number; height: number; capturedAt: number; displayId?: string; cleanJpegBase64?: string }): void {
     if (this.ws?.readyState !== WebSocket.OPEN) return;
     try {
       this.ws.send(JSON.stringify({ type: 'frame', ...payload }));
@@ -230,8 +232,8 @@ export class LiveAssistClient {
   /** Answer a verify-request: a capture with the current marks composited on.
    *  Empty string = "couldn't produce one", which makes the backend skip
    *  verification instead of waiting out its timeout. */
-  sendVerifyFrame(turnId: string, jpegBase64: string): void {
-    this.sendJson({ type: 'verify-frame', turnId, jpegBase64 });
+  sendVerifyFrame(turnId: string, jpegBase64: string, displayId?: string): void {
+    this.sendJson({ type: 'verify-frame', turnId, jpegBase64, displayId });
   }
 
   /** Answer a ground-frame-request: a full-resolution capture for grounding.
@@ -376,6 +378,16 @@ export class LiveAssistClient {
           durationMs: Number(msg.durationMs || 0),
           endedAt: Number(msg.endedAt || Date.now()),
         });
+        break;
+      case 'transcript-interim':
+        this.emit({
+          type: 'transcript-interim',
+          stream: msg.stream === 'sys' ? 'sys' : 'mic',
+          text: String(msg.text || ''),
+        });
+        break;
+      case 'control-run':
+        this.emit({ type: 'control-run', ok: !!msg.ok, summary: String(msg.summary || '') });
         break;
       case 'provider-resolved':
         this.emit({
@@ -585,11 +597,50 @@ export class LiveAssistClient {
     this.micCtx = new AudioContext();
     await this.micCtx.audioWorklet.addModule(WORKLET_URL);
     this.micWorklet = this.buildPipeline(this.micCtx, this.micStream, 'mic');
+    this.watchMicTrack();
 
     if (this.sysStream) {
       this.sysCtx = new AudioContext();
       await this.sysCtx.audioWorklet.addModule(WORKLET_URL);
       this.sysWorklet = this.buildPipeline(this.sysCtx, this.sysStream, 'sys');
+    }
+  }
+
+  /** The OS can kill a live mic input under us — device unplugged/switched, or
+   *  a CoreAudio wedge (AudioUnitRender -10863 floods) that makes Chromium
+   *  abandon the input. The track fires 'ended', and without recovery Live
+   *  Assist keeps "listening" to a dead mic while speech silently goes
+   *  nowhere. Re-acquire and rewire instead. */
+  private watchMicTrack(): void {
+    const track = this.micStream?.getAudioTracks()[0];
+    if (!track) return;
+    track.onended = () => { void this.recoverMic(); };
+  }
+
+  private async recoverMic(): Promise<void> {
+    if (this.stopped) return;
+    try { this.micWorklet?.disconnect(); } catch {}
+    try { void this.micCtx?.close(); } catch {}
+    this.micStream?.getTracks().forEach((t) => { try { t.stop(); } catch {} });
+    this.micWorklet = null;
+    this.micCtx = null;
+    this.micStream = null;
+    try {
+      this.micStream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+        video: false,
+      });
+      this.micCtx = new AudioContext();
+      await this.micCtx.audioWorklet.addModule(WORKLET_URL);
+      this.micWorklet = this.buildPipeline(this.micCtx, this.micStream, 'mic');
+      this.watchMicTrack();
+    } catch {
+      this.emit({
+        type: 'error',
+        code: 'AUDIO_DEVICE_LOST',
+        message: 'Microphone input was lost. Toggle Live Assist to reconnect.',
+        terminal: false,
+      });
     }
   }
 

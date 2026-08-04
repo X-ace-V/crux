@@ -43,7 +43,7 @@ export interface CaptureLoopDeps {
   /** Returns the current screen capture, the error envelope, or null. */
   captureFrame: () => Promise<CaptureResult>;
   /** Send a frame to the backend over the existing WS. */
-  sendFrame: (payload: { jpegBase64: string; hash: string; width: number; height: number; capturedAt: number; displayId?: string }) => void;
+  sendFrame: (payload: { jpegBase64: string; hash: string; width: number; height: number; capturedAt: number; displayId?: string; cleanJpegBase64?: string }) => void;
   /** Optional callback when capture or hashing fails — used by UI to surface
    *  errors. `code` is the machine-readable error from main (e.g.
    *  'screen-permission-restart') when the failure came from a capture envelope. */
@@ -160,11 +160,17 @@ export class ScreenCaptureLoop {
       this.lastHash = meta.hash;
       // Active marks are invisible to capture (content-protected overlay) —
       // bake them into the outgoing frame so the model sees its own drawings.
+      // The RAW frame rides along as cleanJpegBase64: grounding must see the
+      // screen without marks, or the vision model grounds onto them.
       let shipBase64 = jpegBase64;
+      let cleanJpegBase64: string | undefined;
       const items = this.deps.getAnnotationItems?.();
       if (items && items.length > 0) {
         const composited = await compositeAnnotations(dataUrl, items);
-        if (composited) shipBase64 = composited;
+        if (composited) {
+          shipBase64 = composited;
+          cleanJpegBase64 = jpegBase64;
+        }
       }
       this.deps.sendFrame({
         jpegBase64: shipBase64,
@@ -173,6 +179,7 @@ export class ScreenCaptureLoop {
         height: meta.height,
         capturedAt: Date.now(),
         displayId,
+        cleanJpegBase64,
       });
     } catch (err) {
       this.deps.onError?.(err as Error);

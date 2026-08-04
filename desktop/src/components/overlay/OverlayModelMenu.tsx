@@ -30,9 +30,6 @@ interface OverlayModelMenuProps {
    * static MODEL_PROVIDERS — so local models are selectable from the overlay.
    */
   extraProviders?: ModelProvider[];
-  /** When true, hide models without vision (and providers left with none) — used
-   *  by the overlay when screen-viewing/vision mode is on. */
-  visionOnly?: boolean;
   /** Optional: which model is the hardcoded default; rendered with a ★ badge. */
   defaultModelByProvider?: Record<string, string>;
   /** Optional: extra "Use default" entry below the model list. */
@@ -58,7 +55,6 @@ const OverlayModelMenu = ({
   onSelectImageModel,
   customProviders,
   extraProviders,
-  visionOnly,
   selectedTtsVoice,
   onSelectTtsVoice,
 }: OverlayModelMenuProps) => {
@@ -134,17 +130,9 @@ const OverlayModelMenu = ({
   // carries the catalog-enriched featured cloud providers (built by the shared
   // helper, key-gated) PLUS subs/opencode/local — so render that list directly
   // instead of filtering the static MODEL_PROVIDERS subset.
-  const baseProviders = customProviders
+  const providers = customProviders
     ? customProviders
     : [...(extraProviders ?? [])];
-
-  // Vision mode (screen viewing): drop non-vision models and any provider left
-  // with none, so only screen-readable models are selectable.
-  const filteredProviders = visionOnly
-    ? baseProviders
-        .map((p) => p.models ? { ...p, models: p.models.filter((m) => resolveModelCapabilities(p, m).vision) } : p)
-        .filter((p) => !p.models || p.models.length > 0)
-    : baseProviders;
 
   // Image-gen submenu only makes sense in normal mode.
   const imageGenOptions = customProviders ? [] : getAvailableImageGenOptions(availableProviderIds || []);
@@ -181,7 +169,7 @@ const OverlayModelMenu = ({
   // which offset the menu by the drag amount (it looked detached from the pill).
   const portal = (node: React.ReactNode) => createPortal(node, document.body);
 
-  if (filteredProviders.length === 0) {
+  if (providers.length === 0) {
     return portal(
       <>
       <div className="fixed inset-0 z-10001 pointer-events-auto" data-overlay-interactive onClick={onClose} />
@@ -201,7 +189,7 @@ const OverlayModelMenu = ({
   // Single provider with models: show model list directly. Skipped when the
   // voice selector is on — the provider-list layout is needed for the
   // Deepgram entry, and it handles a single provider fine via hover.
-  const singleProvider = filteredProviders.length === 1 && !showTtsVoiceSelector ? filteredProviders[0] : null;
+  const singleProvider = providers.length === 1 && !showTtsVoiceSelector ? providers[0] : null;
   if (singleProvider && singleProvider.models && singleProvider.models.length > 0) {
     return portal(
       <>
@@ -255,7 +243,7 @@ const OverlayModelMenu = ({
   const isHoveringImageGen = hoveredProvider === '__image_gen__';
   const isHoveringTtsVoice = hoveredProvider === '__tts_voice__';
   const hoveredProviderData = (hoveredProvider && !isHoveringImageGen && !isHoveringTtsVoice)
-    ? filteredProviders.find(p => p.id === hoveredProvider)
+    ? providers.find(p => p.id === hoveredProvider)
     : null;
   const showSubMenu = hoveredProviderData?.models && hoveredProviderData.models.length > 0;
 
@@ -369,7 +357,7 @@ const OverlayModelMenu = ({
       border border-white/20 shadow-2xl
       flex flex-col py-1.5 px-1.5
     ">
-      {filteredProviders.map((provider) => {
+      {providers.map((provider) => {
         const icon = provider.darkIcon;
         const hasModels = provider.models && provider.models.length > 0;
         // Persistently mark the provider the current selection belongs to, so

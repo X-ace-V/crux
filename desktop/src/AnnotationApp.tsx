@@ -69,17 +69,31 @@ function AnnotationApp() {
     };
   }, []);
 
-  // Seeded Rough generation — recomputed only when the payload or window
-  // metrics change, so animations don't re-trigger on unrelated re-renders.
+  // Seeded Rough generation, with per-item reuse across same-turn payload
+  // waves. A turn sends up to four full-replacement payloads (AX → coarse →
+  // refine → verify); regenerating every item on each wave replaced every SVG
+  // path and re-ran the draw animation on marks the user was already looking
+  // at. Reusing the rendered primitive when the item is byte-identical keeps
+  // unchanged marks perfectly still — only moved/new marks re-render.
+  const prevRenderedRef = useRef<{ turnId?: string; keys: string[]; rendered: RenderedPrimitive[] }>({ keys: [], rendered: [] });
   const rendered: RenderedPrimitive[] = useMemo(() => {
-    if (!payload) return [];
-    return payload.items.map((prim, i) => {
+    if (!payload) {
+      prevRenderedRef.current = { keys: [], rendered: [] };
+      return [];
+    }
+    const prev = prevRenderedRef.current;
+    const sameTurn = prev.turnId === payload.turnId;
+    const itemKeys = payload.items.map((prim) => `${size.w}x${size.h}:${JSON.stringify(prim)}`);
+    const out = payload.items.map((prim, i) => {
+      if (sameTurn && prev.keys[i] === itemKeys[i] && prev.rendered[i]) return prev.rendered[i];
       try {
         return primitiveToRough(generator, prim, size.w, size.h, seedFor(i));
       } catch {
         return { drawables: [], texts: [] };
       }
     });
+    prevRenderedRef.current = { turnId: payload.turnId, keys: itemKeys, rendered: out };
+    return out;
   }, [payload, size, generator]);
 
   // Tracing reveal: for grounded marks (not the dormant driven walkthrough),
