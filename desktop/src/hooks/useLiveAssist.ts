@@ -351,7 +351,7 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
         return;
       }
       const composite = await compositeAnnotations(frame.dataUrl, current.payload.items);
-      client.sendVerifyFrame(turnId, composite ?? '');
+      client.sendVerifyFrame(turnId, composite ?? '', frame.displayId);
     } catch {
       try { clientRef.current?.sendVerifyFrame(turnId, ''); } catch { /* ignore */ }
     }

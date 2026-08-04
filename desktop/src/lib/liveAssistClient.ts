@@ -222,7 +222,7 @@ export class LiveAssistClient {
   }
 
   /** Push a screen frame to the backend. Used by ScreenCaptureLoop on pHash change. */
-  sendFrame(payload: { jpegBase64: string; hash: string; width: number; height: number; capturedAt: number; displayId?: string }): void {
+  sendFrame(payload: { jpegBase64: string; hash: string; width: number; height: number; capturedAt: number; displayId?: string; cleanJpegBase64?: string }): void {
     if (this.ws?.readyState !== WebSocket.OPEN) return;
     try {
       this.ws.send(JSON.stringify({ type: 'frame', ...payload }));
@@ -232,8 +232,8 @@ export class LiveAssistClient {
   /** Answer a verify-request: a capture with the current marks composited on.
    *  Empty string = "couldn't produce one", which makes the backend skip
    *  verification instead of waiting out its timeout. */
-  sendVerifyFrame(turnId: string, jpegBase64: string): void {
-    this.sendJson({ type: 'verify-frame', turnId, jpegBase64 });
+  sendVerifyFrame(turnId: string, jpegBase64: string, displayId?: string): void {
+    this.sendJson({ type: 'verify-frame', turnId, jpegBase64, displayId });
   }
 
   /** Answer a ground-frame-request: a full-resolution capture for grounding.
