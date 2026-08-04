@@ -27,7 +27,7 @@ import {
   type GroundTarget,
   type LlmUsage,
 } from './grounding.js';
-import { synthesizePlan, type AnnotationCheck } from './synthesize.js';
+import { synthesizePlan, synthesizeAction, type AnnotationCheck } from './synthesize.js';
 import type { DrawBlock } from './fenceFilter.js';
 import { matchTargetsViaAx } from '../ax/axGrounding.js';
 
@@ -107,6 +107,10 @@ interface AnnoSlot {
   actions?: AnnotateAction[];
   boxesByAction?: (NormBox | undefined)[][];
   checks?: AnnotationCheck[];
+  /** Action indexes in the order they FIRST produced marks — items are emitted
+   *  in this order on every wave so already-shown marks keep their positions
+   *  (the renderer merges waves by index; see rebuildSlotItems). */
+  actionOrder?: number[];
 }
 
 export class AnnotationTurnRunner {
@@ -176,6 +180,23 @@ export class AnnotationTurnRunner {
       return;
     }
     await this.verifyAndCorrect();
+  }
+
+  /** Rebuild a grounded slot's items with wave-stable ordering: an action's
+   *  marks keep the position they got from the wave that FIRST grounded them,
+   *  and newly grounded actions append. Plain synthesizePlan re-emits in action
+   *  order, which shifted every index when an earlier action landed in a later
+   *  wave — the renderer merges waves by index, so that restarted the reveal
+   *  walk and re-animated marks the user was already looking at. */
+  private rebuildSlotItems(slot: AnnoSlot): void {
+    const actions = slot.actions ?? [];
+    const boxesByAction = slot.boxesByAction ?? [];
+    const perAction = actions.map((action, i) => synthesizeAction(action, boxesByAction[i] ?? []));
+    const order = (slot.actionOrder ??= []);
+    perAction.forEach((prims, i) => {
+      if (prims.length > 0 && !order.includes(i)) order.push(i);
+    });
+    slot.items = order.flatMap((i) => perAction[i]);
   }
 
   /** Re-send the full current mark set (replace semantics on the client). */
@@ -266,16 +287,15 @@ export class AnnotationTurnRunner {
 
     const applyBoxes = (drawnHow: string): void => {
       const boxesByAction = actionTargetIds.map((ids) => ids.map((id) => boxes.get(id)));
-      const plan = synthesizePlan(actions, boxesByAction);
       slot.boxesByAction = boxesByAction;
-      slot.checks = plan.checks;
-      slot.items = plan.items;
-      if (plan.items.length > 0) {
+      slot.checks = synthesizePlan(actions, boxesByAction).checks;
+      this.rebuildSlotItems(slot);
+      if (slot.items.length > 0) {
         // Marks go on screen NOW, from coarse boxes — alignment beats
         // perfection; the refine pass nudges them right afterwards.
         this.sendCurrent();
         this.deps.send({ type: 'annotation-status', turnId, phase: 'drawn' });
-        this.deps.log.info(`[annotate] drawn turn=${turnId} slot=${slotIdx} items=${plan.items.length} (${drawnHow})`);
+        this.deps.log.info(`[annotate] drawn turn=${turnId} slot=${slotIdx} items=${slot.items.length} (${drawnHow})`);
       }
     };
 
@@ -328,7 +348,7 @@ export class AnnotationTurnRunner {
       this.deps.addCost(groundingResolved, ref.usage);
       if (!ref.changed || this.deps.isClosed()) return;
       slot.boxesByAction = actionTargetIds.map((ids) => ids.map((id) => ref.boxes.get(id)));
-      slot.items = synthesizePlan(actions, slot.boxesByAction).items;
+      this.rebuildSlotItems(slot);
       this.sendCurrent();
       this.deps.log.info(`[annotate] refined turn=${turnId} slot=${slotIdx}`);
     } catch (err) {
@@ -396,8 +416,7 @@ export class AnnotationTurnRunner {
       }
       if (changedSlots.size === 0) break;
       for (const slotIdx of changedSlots) {
-        const slot = this.slots[slotIdx];
-        slot.items = synthesizePlan(slot.actions!, slot.boxesByAction!).items;
+        this.rebuildSlotItems(this.slots[slotIdx]);
       }
       if (this.deps.isClosed()) return;
       this.sendCurrent();
