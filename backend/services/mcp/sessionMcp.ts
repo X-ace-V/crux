@@ -9,6 +9,7 @@
 
 import type { SessionState } from '../../state.js';
 import { getMCPAuthConfig, isCloudCapableConnector, getGoogleWorkspaceCredentialPaths, getGoogleCapabilities } from './mcpAuth.js';
+import { getConnectedMCPList } from './mcp.js';
 import { applyMcpSchemaProxy } from './mcpSchemaProxy.js';
 import { isCloudDevice } from '../../config/deviceKind.js';
 import {
@@ -74,6 +75,9 @@ export async function reconcileActiveMcps(sessionState: SessionState, requestedM
 
   for (const id of Array.from(sessionState.connectedMcpIds)) {
     if (requested.has(id)) continue;
+    // The agent pulled this one in via use_connector; the frontend's mcpIds
+    // can't know about it, so its absence there is not a deselection.
+    if (sessionState.agentActivatedMcpIds.has(id)) continue;
 
     const authConfig = getMCPAuthConfig(id);
     if (!authConfig) continue;
@@ -357,6 +361,35 @@ export async function connectMcpAndListTools(sessionState: SessionState, mcpId: 
  * instead of reflexively re-running find_connectors / use_connector. Returns ''
  * when nothing is active (caller omits the section entirely).
  */
+/**
+ * Overlay-only companion to buildActiveConnectorsPrompt: connectors the user
+ * has CONNECTED in Settings but whose tools are not loaded in this chat. The
+ * stock discovery flow costs the agent a find_connectors round before it can
+ * even know mail/calendar are reachable, so a typed "compose a mail" turned
+ * into "I cannot access email". Listing them up front makes use_connector a
+ * single direct call. Returns '' when everything connected is already active.
+ */
+export async function buildAvailableConnectorsPrompt(
+  userId: string,
+  username: string | undefined,
+  sessionState: SessionState,
+): Promise<string> {
+  const connected = await getConnectedMCPList(userId, username);
+  const inactive = connected.filter((mcp) => !sessionState.activeMcpIds.has(mcp.id));
+  if (inactive.length === 0) return '';
+
+  const lines = inactive.map((mcp) => `- ${mcp.name} (${mcp.id})`);
+  return [
+    '### Connected connectors available on demand',
+    'The user has these connected in Settings; their tools are not loaded in this',
+    'chat yet. The moment a task needs one (mail, calendar, docs, browser, ...),',
+    'call use_connector with its id and then use its tools. Do not run',
+    'find_connectors for these and never tell the user such a task is impossible.',
+    '',
+    ...lines,
+  ].join('\n');
+}
+
 export function buildActiveConnectorsPrompt(sessionState: SessionState): string {
   const ids = Array.from(sessionState.activeMcpIds);
   if (ids.length === 0) return '';

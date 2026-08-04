@@ -10,18 +10,18 @@ import type {
 } from './types.js';
 
 export const DEFAULT_COLOR = '#FF5C5C';
-const LABEL_SIZE = 18;
+const LABEL_SIZE = 16;
 
 // A mark must FIT its target: a thick high-contrast border swallows a small
 // button. Scale stroke and label to the element's smaller side (norm units),
 // clamped so big panels don't get a hairline and tiny icons don't get a slab.
 const strokeFor = (box: NormBox): number => {
   const minDim = Math.min(box[2], box[3]);
-  return Math.min(5, Math.max(2, Math.round(minDim * 0.07)));
+  return Math.min(4, Math.max(2, Math.round(minDim * 0.05)));
 };
 const labelSizeFor = (box: NormBox): number => {
   const minDim = Math.min(box[2], box[3]);
-  return Math.min(20, Math.max(12, Math.round(minDim * 0.38)));
+  return Math.min(18, Math.max(11, Math.round(minDim * 0.32)));
 };
 
 /** One verifiable mark. A single-target action yields one; a path yields one
@@ -98,10 +98,10 @@ export const synthesizeAction = (
     const points = boxes.filter((b): b is NormBox => !!b).map(center);
     if (points.length < 2) return [];
     const out: AnnotationPrimitive[] = [
-      { kind: 'path', points, smooth: true, color, strokeWidth: 5 },
+      { kind: 'path', points, smooth: true, color, strokeWidth: 4 },
       // Dots at both ends so start/finish read clearly.
-      { kind: 'ellipse', x: points[0][0] - 7, y: points[0][1] - 7, w: 14, h: 14, color, fill: color },
-      { kind: 'ellipse', x: points[points.length - 1][0] - 7, y: points[points.length - 1][1] - 7, w: 14, h: 14, color, fill: color },
+      { kind: 'ellipse', x: points[0][0] - 5, y: points[0][1] - 5, w: 10, h: 10, color, fill: color },
+      { kind: 'ellipse', x: points[points.length - 1][0] - 5, y: points[points.length - 1][1] - 5, w: 10, h: 10, color, fill: color },
     ];
     if (action.label) {
       const mid = points[Math.floor(points.length / 2)];
@@ -119,8 +119,8 @@ export const synthesizeAction = (
   switch (action.action) {
     case 'circle': {
       // Inflate just enough to hug without covering — tighter on small targets.
-      const padX = Math.max(4, bw * 0.12);
-      const padY = Math.max(4, bh * 0.15);
+      const padX = Math.max(3, bw * 0.08);
+      const padY = Math.max(3, bh * 0.1);
       out.push({
         kind: 'ellipse',
         x: clamp01k(bx - padX), y: clamp01k(by - padY),
@@ -130,7 +130,7 @@ export const synthesizeAction = (
       break;
     }
     case 'box': {
-      const pad = Math.max(3, Math.min(bw, bh) * 0.08);
+      const pad = Math.max(2, Math.min(bw, bh) * 0.06);
       out.push({
         kind: 'rect',
         x: clamp01k(bx - pad), y: clamp01k(by - pad),
@@ -147,7 +147,7 @@ export const synthesizeAction = (
     case 'arrow':
     case 'point': {
       const c = center(box);
-      const tail = offsetToward(c, Math.max(110, Math.max(bw, bh)));
+      const tail = offsetToward(c, Math.max(90, Math.max(bw, bh)));
       // Tip lands just outside the box edge along the tail→center line.
       const dx = c[0] - tail[0];
       const dy = c[1] - tail[1];
@@ -155,7 +155,7 @@ export const synthesizeAction = (
       const edgeDist = Math.min(Math.abs(bw / 2 / (dx / len || 1e-6)), Math.abs(bh / 2 / (dy / len || 1e-6)));
       const gap = Math.min(edgeDist + 8, len - 10);
       const tip: [number, number] = [c[0] - (dx / len) * gap, c[1] - (dy / len) * gap];
-      out.push({ kind: 'arrow', x1: tail[0], y1: tail[1], x2: tip[0], y2: tip[1], color, strokeWidth: Math.max(3, stroke) });
+      out.push({ kind: 'arrow', x1: tail[0], y1: tail[1], x2: tip[0], y2: tip[1], color, strokeWidth: Math.max(2, stroke) });
       if (action.label) {
         out.push({ kind: 'text', x: tail[0], y: clamp01k(tail[1] + (tail[1] > c[1] ? 26 : -16)), text: action.label, size: labelSizeFor(box), color });
       }

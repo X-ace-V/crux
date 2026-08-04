@@ -57,6 +57,7 @@ export const requestBashApproval = (
   sessionState: SessionState,
   approvalId: string,
   command: string,
+  kind: string = 'bash',
 ): Promise<boolean> => {
   return new Promise<boolean>((resolve) => {
     // Guard against a duplicate event for the same permission id: resolve the
@@ -91,6 +92,7 @@ export const requestBashApproval = (
       sessionId: sessionState.sessionId,
       approvalId,
       command,
+      kind,
     });
     log.info(`Bash approval requested (session ${sessionState.sessionId}, id ${approvalId}): ${command}`);
   });
@@ -155,11 +157,11 @@ export const handlePermissionAsked = async (
     }
   };
 
-  // bash is the ONLY tool we ever set to 'ask' (everything else is allow/deny in
-  // the config), so any ask-permission on a gated session IS a bash command —
-  // we gate on `bashGated`, not the `type` string, to stay correct even if
-  // opencode labels the permission differently. A non-gated session should never
-  // emit this, but auto-allow if it somehow does so nothing can hang.
+  // Gated sessions set BOTH bash and external_directory (sandbox) to 'ask', so
+  // asks arrive for commands and outside-workspace paths alike — we gate on
+  // `bashGated`, not the `type` string, so full_access flows every kind and
+  // no_access prompts for every kind. A non-gated session should never emit
+  // this, but auto-allow if it somehow does so nothing can hang.
   if (!sessionState.bashGated) {
     await reply('once');
     return;
@@ -172,6 +174,6 @@ export const handlePermissionAsked = async (
 
   // no_access: prompt the user and honour their Allow/Deny.
   const command = extractCommand(properties);
-  const allowed = await requestBashApproval(sessionState, properties.id, command);
+  const allowed = await requestBashApproval(sessionState, properties.id, command, properties.type);
   await reply(allowed ? 'once' : 'reject');
 };

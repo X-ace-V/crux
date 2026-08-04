@@ -26,7 +26,10 @@ export const DEFAULT_TTS_VOICE = 'aura-2-thalia-en';
 const VOICE_PATTERN = /^aura-2-[a-z]+-[a-z]{2}$/;
 export const sanitizeTtsVoice = (voice: unknown): string =>
   typeof voice === 'string' && VOICE_PATTERN.test(voice) ? voice : DEFAULT_TTS_VOICE;
-const SAMPLE_RATE = 24_000;
+// 48k matches the renderer's output-device rate, so Web Audio never resamples
+// per-chunk (independent per-buffer resampling is audible as a rough/hoarse
+// texture at chunk boundaries).
+const SAMPLE_RATE = 48_000;
 const wsUrlFor = (voice: string): string =>
   `wss://api.deepgram.com/v1/speak?model=${encodeURIComponent(voice)}&encoding=linear16&sample_rate=${SAMPLE_RATE}`;
 /** Renderer switches to raw-PCM scheduling when it sees this mime. */
@@ -87,6 +90,8 @@ export class TtsTurnStreamer {
   private firstChunkSent = false;
   private inCodeFence = false;
   private safetyTimer: NodeJS.Timeout | null = null;
+  /** Odd trailing byte held back so forwarded PCM never splits an int16 sample. */
+  private pcmCarry: Buffer | null = null;
 
   constructor(deps: TtsTurnStreamerDeps) {
     this.deps = deps;
@@ -113,7 +118,17 @@ export class TtsTurnStreamer {
         } catch { /* ignore */ }
         return;
       }
-      const buf = Array.isArray(data) ? Buffer.concat(data) : Buffer.from(data as ArrayBuffer);
+      let buf = Array.isArray(data) ? Buffer.concat(data) : Buffer.from(data as ArrayBuffer);
+      if (this.pcmCarry) {
+        buf = Buffer.concat([this.pcmCarry, buf]);
+        this.pcmCarry = null;
+      }
+      // A frame split mid-sample would byte-shift everything after it into
+      // loud static, so hold odd trailing bytes for the next frame.
+      if (buf.length % 2 === 1) {
+        this.pcmCarry = buf.subarray(buf.length - 1);
+        buf = buf.subarray(0, buf.length - 1);
+      }
       if (buf.length < 2) return;
       this.deps.send({
         type: 'tts-chunk',
@@ -130,6 +145,10 @@ export class TtsTurnStreamer {
       }
     });
     this.ws.on('error', (err) => {
+      // Cancelling a still-CONNECTING socket makes ws emit "closed before the
+      // connection was established" — expected during barge-in / rapid turns,
+      // not a failure worth logging.
+      if (this.cancelled) return;
       // Connection-level failure (bad key, network) — voice silently drops
       // for this turn; the text answer is unaffected.
       log.warn('speak ws error', err);
@@ -219,17 +238,19 @@ export class TtsTurnStreamer {
       out.push(this.buf);
       this.buf = '';
     }
-    let spoke = false;
+    let firstPieceOfTurn = false;
     for (const piece of out) {
       const clean = sanitizeForSpeech(piece);
       if (!clean) continue;
+      if (!this.firstChunkSent) firstPieceOfTurn = true;
       this.wsSend({ type: 'Speak', text: clean + ' ' });
       this.firstChunkSent = true;
-      spoke = true;
     }
-    // ONE Flush per drain, not per sentence. Flushing per piece bursts when a
-    // buffered batch drains at once (the voice-hold release, or a fast model
-    // streaming many sentences) and trips Deepgram's EXCESSIVE_FLUSH limit.
-    if (spoke) this.wsSend({ type: 'Flush' });
+    // A Flush finalizes the buffered text at an arbitrary point with no
+    // lookahead, so every flush is a prosody reset (Deepgram documents the
+    // quality hit and caps flushes at 20/60s). Flush exactly twice per turn:
+    // once after the opening clause so speech starts immediately, and once in
+    // finish(); between those, Aura synthesizes complete sentences on its own.
+    if (firstPieceOfTurn) this.wsSend({ type: 'Flush' });
   }
 }

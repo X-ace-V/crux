@@ -10,7 +10,7 @@
 // streaming latency is unaffected.
 
 export interface DrawBlock {
-  tag: 'draw' | 'annotate';
+  tag: 'draw' | 'annotate' | 'control';
   content: string;
 }
 
@@ -23,7 +23,7 @@ export interface FenceFilterHooks {
   onBlock?: (block: DrawBlock) => void;
 }
 
-const TAGS = ['annotate', 'draw'] as const;
+const TAGS = ['annotate', 'draw', 'control'] as const;
 // Longest thing we might be mid-way through matching: "```annotate"
 const MAX_HOLDBACK = 3 + 8;
 
@@ -181,12 +181,12 @@ export class StreamFenceFilter {
     return null;
   }
 
-  /** Longest suffix of s that could still become "```annotate"/"```draw". */
+  /** Longest suffix of s that could still become one of our opening fences. */
   private holdbackLen(s: string): number {
     const max = Math.min(s.length, MAX_HOLDBACK);
     for (let len = max; len > 0; len--) {
       const suffix = s.slice(s.length - len);
-      if ('```annotate'.startsWith(suffix) || '```draw'.startsWith(suffix)) return len;
+      if (TAGS.some((tag) => ('```' + tag).startsWith(suffix))) return len;
     }
     return 0;
   }

@@ -116,6 +116,7 @@ export const registerLiveAssistRoute = (fastify: FastifyInstance): void => {
             capturedAt: typeof msg.capturedAt === 'number' ? msg.capturedAt : Date.now(),
             sensitive: msg.sensitive === true,
             displayId: typeof msg.displayId === 'string' ? msg.displayId : undefined,
+            cleanJpegBase64: typeof msg.cleanJpegBase64 === 'string' ? msg.cleanJpegBase64 : undefined,
           });
           break;
         }
@@ -126,7 +127,11 @@ export const registerLiveAssistRoute = (fastify: FastifyInstance): void => {
           if (typeof msg.turnId !== 'string') return;
           const jpeg = typeof msg.jpegBase64 === 'string' && msg.jpegBase64.length <= MAX_CLIENT_FRAME_CHARS
             ? msg.jpegBase64 : '';
-          session.ingestVerifyFrame(msg.turnId, jpeg);
+          session.ingestVerifyFrame(
+            msg.turnId,
+            jpeg,
+            typeof msg.displayId === 'string' ? msg.displayId : undefined,
+          );
           break;
         }
         case 'ground-frame': {

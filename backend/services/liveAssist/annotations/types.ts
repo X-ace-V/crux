@@ -16,7 +16,7 @@
 
 export interface PrimitiveStyle {
   color?: string;        // CSS hex, sanitized
-  strokeWidth?: number;  // px, 1-20
+  strokeWidth?: number;  // px, 1-8
   fill?: string;         // CSS hex or 'none'
 }
 
@@ -70,7 +70,7 @@ const sanitizeStyle = (raw: any): PrimitiveStyle => {
   const style: PrimitiveStyle = {};
   const color = sanitizeColor(raw?.color);
   if (color) style.color = color;
-  const sw = clamp(raw?.strokeWidth, 1, 20);
+  const sw = clamp(raw?.strokeWidth, 1, 8);
   if (sw != null) style.strokeWidth = sw;
   if (raw?.fill === 'none') style.fill = 'none';
   else {
@@ -107,14 +107,25 @@ const sanitizeText = (t: unknown): string | null => {
  */
 export const extractJsonArray = (raw: string): unknown[] | null => {
   const start = raw.indexOf('[');
+  if (start === -1) return null;
   const end = raw.lastIndexOf(']');
-  if (start === -1 || end === -1 || end <= start) return null;
-  try {
-    const parsed = JSON.parse(raw.slice(start, end + 1));
-    return Array.isArray(parsed) ? parsed : null;
-  } catch {
-    return null;
+  if (end > start) {
+    try {
+      const parsed = JSON.parse(raw.slice(start, end + 1));
+      if (Array.isArray(parsed)) return parsed;
+    } catch { /* fall through to truncation salvage */ }
   }
+  // Truncated array (a MAX_TOKENS cutoff mid-stream): salvage every COMPLETE
+  // object emitted before the cutoff instead of dropping the whole block —
+  // a partial diagram beats no diagram.
+  const lastObjEnd = raw.lastIndexOf('}');
+  if (lastObjEnd > start) {
+    try {
+      const parsed = JSON.parse(`${raw.slice(start, lastObjEnd + 1)}]`);
+      if (Array.isArray(parsed)) return parsed;
+    } catch { /* genuinely malformed */ }
+  }
+  return null;
 };
 
 /** Validate one raw object into a primitive, or null if malformed. */

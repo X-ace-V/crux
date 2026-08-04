@@ -46,6 +46,7 @@ import {
   reconcileActiveMcps,
   connectMcpIfNeeded,
   buildActiveConnectorsPrompt,
+  buildAvailableConnectorsPrompt,
 } from '../../services/mcp/sessionMcp.js';
 import { createLogger, errMsg } from '../../utils/logger.js';
 import { event } from '../../services/analytics/index.js';
@@ -103,7 +104,12 @@ interface ChatBody {
   variant?: string;     // Reasoning effort level - passed to OpenCode session.prompt()
   runtime?: 'local' | 'cloud'; // Where to run this chat; only honored when the session row is first created
   bashMode?: 'no_access' | 'full_access'; // Per-session bash gate (desktop/overlay). Re-asserted each turn so a re-spawned session keeps the user's choice; defaults to no_access.
+  surface?: 'overlay' | 'desktop'; // Which UI sent the turn; overlay build turns are remapped to the quick-actions assistant agent
 }
+
+// Overlay typed sends run this action-oriented primary agent (.agents/assistant/)
+// instead of opencode's stock coding build agent, when it is registered.
+const OVERLAY_ASSISTANT_AGENT = 'assistant';
 
 async function buildPromptParts(
   message: string,
@@ -300,7 +306,7 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
     message,
     images,
     sessionId,
-    agent = 'build',
+    agent: requestedAgent = 'build',
     model,
     provider,
     mcpIds = [],
@@ -308,7 +314,19 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
     variant,
     runtime = 'local',
     bashMode,
+    surface,
   } = req.body;
+
+  const agent = surface === 'overlay' && requestedAgent === 'build' && getAgentIds().has(OVERLAY_ASSISTANT_AGENT)
+    ? OVERLAY_ASSISTANT_AGENT
+    : requestedAgent;
+  if (agent !== requestedAgent) {
+    log.info(`Overlay surface: agent ${requestedAgent} -> ${agent} for session ${sessionId}`);
+  } else if (surface === 'overlay') {
+    // Overlay send that did NOT remap — the assistant agent is missing from
+    // the registry or a non-build mode was requested. Loud, greppable.
+    log.warn(`Overlay surface: keeping agent ${requestedAgent} (assistant registered: ${getAgentIds().has(OVERLAY_ASSISTANT_AGENT)})`);
+  }
 
   if (!sessionId) {
     return reply.code(400).send({ error: 'Session ID is required' });
@@ -815,7 +833,16 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
     // changes. Re-inject only when it changes, mirroring the markdown-memory
     // pattern, so the model stops re-running find_connectors/use_connector for
     // connectors that are already plugged in.
-    const activeConnectorsPrompt = leanLocalChat ? '' : buildActiveConnectorsPrompt(activeState);
+    let activeConnectorsPrompt = leanLocalChat ? '' : buildActiveConnectorsPrompt(activeState);
+    // Overlay turns also learn which CONNECTED connectors are one use_connector
+    // away, so "compose a mail" activates gmail directly instead of a discovery
+    // detour (or a wrong "I cannot access email").
+    if (surface === 'overlay' && !leanLocalChat && chatOwnerId) {
+      const availableConnectorsPrompt = await buildAvailableConnectorsPrompt(chatOwnerId, chatSlug, activeState);
+      if (availableConnectorsPrompt) {
+        activeConnectorsPrompt = [activeConnectorsPrompt, availableConnectorsPrompt].filter(Boolean).join('\n\n');
+      }
+    }
     if (activeConnectorsPrompt) {
       currentSystemPrompt = `${currentSystemPrompt}\n\n${activeConnectorsPrompt}`;
     }

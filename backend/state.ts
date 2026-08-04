@@ -113,6 +113,11 @@ export interface SessionState {
   // entry by clearing+adding.
   activeMcpIds: Set<string>;
   connectedMcpIds: Set<string>;
+  // Connectors the AGENT pulled in mid-turn via use_connector. Reconcile spares
+  // these — the frontend's per-turn mcpIds only reflects the user's plus-menu
+  // picks, and dropping an agent activation between turns breaks follow-ups
+  // ("compose a mail" then "make it shorter").
+  agentActivatedMcpIds: Set<string>;
   currentModel: string;
   currentProvider: string;
   currentImageModel: string;
@@ -243,6 +248,7 @@ export const createSessionState = (
   sandboxPath,
   activeMcpIds: new Set(),
   connectedMcpIds: new Set(),
+  agentActivatedMcpIds: new Set(),
   currentModel: '',
   currentProvider: '',
   currentImageModel: '',
