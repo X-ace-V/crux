@@ -207,7 +207,7 @@ const OverlayResponseBox = ({ isVisible, windowed = false, dragOffset, registerD
             before the agent's first thinking/tool event lands. Once the agent
             bubble is appended the last message is no longer the user's, so this
             hands off cleanly to the streaming loaders of either lane. */}
-        {(waitingOnTypedLane || waitingOnVoiceLane) && <CruxLogoLoader />}
+        {(waitingOnTypedLane || waitingOnVoiceLane) && <CruxLogoLoader alwaysWhite />}
       </div>
     </div>
   );

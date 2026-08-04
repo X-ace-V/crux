@@ -54,8 +54,8 @@ export interface AnnotationsPayload {
 }
 
 export const DEFAULT_COLOR = '#FF5C5C';
-export const DEFAULT_STROKE = 4;
-export const DEFAULT_TEXT_SIZE = 22;
+export const DEFAULT_STROKE = 3;
+export const DEFAULT_TEXT_SIZE = 18;
 
 /** Excalidraw's handwriting font (subset copied into assets) + handwritten fallbacks. */
 export const HAND_FONT = `'Excalifont', 'Segoe Print', 'Comic Sans MS', 'Chalkboard SE', cursive`;
@@ -170,7 +170,7 @@ export const primitiveToRough = (
     case 'arrow': {
       const x1 = mapX(prim.x1, width), y1 = mapY(prim.y1, height);
       const x2 = mapX(prim.x2, width), y2 = mapY(prim.y2, height);
-      const [[ax, ay], [bx, by]] = arrowHead(x1, y1, x2, y2, Math.max(14, stroke * 3.5));
+      const [[ax, ay], [bx, by]] = arrowHead(x1, y1, x2, y2, Math.max(12, stroke * 3));
       return {
         drawables: [
           gen.line(x1, y1, x2, y2, opts),

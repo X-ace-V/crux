@@ -96,45 +96,61 @@ const OverlayRoot = () => {
     return () => cleanup?.();
   }, [stopLiveAssist]);
 
-  // Electron mouse forwarding — use a global approach with MutationObserver
-  // to handle both static and dynamically added interactive elements (menus, dialogs)
+  // Electron mouse forwarding — decided by hit-testing the cursor position, not
+  // mouseenter/mouseleave pairs. Paired listeners get stuck: when a hovered
+  // element is removed from the DOM (a closing menu, a dialog backdrop) its
+  // mouseleave never fires, the window stays non-ignoring, and every click on
+  // the "empty" desktop is swallowed. With forward:true the renderer keeps
+  // receiving mousemove while ignoring, so re-deciding per move self-heals.
   useEffect(() => {
     if (!window.electronAPI?.setIgnoreMouseEvents) return;
 
-    const handleMouseEnter = () => {
-      window.electronAPI?.setIgnoreMouseEvents?.(false);
-    };
-    const handleMouseLeave = () => {
-      window.electronAPI?.setIgnoreMouseEvents?.(true, { forward: true });
+    let isInteractive: boolean | null = null; // null = not yet applied
+    let lastClientX = -1;
+    let lastClientY = -1;
+    let isMouseButtonDown = false; // flipping to ignore mid-drag would sever the drag
+
+    const applyInteractive = (next: boolean) => {
+      if (next === isInteractive) return;
+      isInteractive = next;
+      if (next) window.electronAPI?.setIgnoreMouseEvents?.(false);
+      else window.electronAPI?.setIgnoreMouseEvents?.(true, { forward: true });
     };
 
-    const attachListeners = (el: Element) => {
-      el.addEventListener('mouseenter', handleMouseEnter);
-      el.addEventListener('mouseleave', handleMouseLeave);
-    };
-    const detachListeners = (el: Element) => {
-      el.removeEventListener('mouseenter', handleMouseEnter);
-      el.removeEventListener('mouseleave', handleMouseLeave);
-    };
+    const cursorOverInteractive = () =>
+      !!document.elementFromPoint(lastClientX, lastClientY)?.closest('[data-overlay-interactive]');
 
-    // Attach to all current interactive elements
-    const getAll = () => document.querySelectorAll('[data-overlay-interactive]');
-    getAll().forEach(attachListeners);
+    const handleMouseMove = (event: MouseEvent) => {
+      lastClientX = event.clientX;
+      lastClientY = event.clientY;
+      if (isMouseButtonDown) return;
+      applyInteractive(cursorOverInteractive());
+    };
+    const handleMouseDown = () => { isMouseButtonDown = true; };
+    const handleMouseUp = () => {
+      isMouseButtonDown = false;
+      applyInteractive(cursorOverInteractive());
+    };
+    window.addEventListener('mousemove', handleMouseMove, true);
+    window.addEventListener('mousedown', handleMouseDown, true);
+    window.addEventListener('mouseup', handleMouseUp, true);
 
-    // Watch for new interactive elements (menus/dialogs appearing)
+    // An interactive element vanishing under a motionless cursor (menu closed
+    // by click or Escape) produces no mousemove to correct the state — re-run
+    // the hit test whenever the DOM changes.
     const observer = new MutationObserver(() => {
-      getAll().forEach((el) => {
-        if (!(el as any).__overlayBound) {
-          attachListeners(el);
-          (el as any).__overlayBound = true;
-        }
-      });
+      if (lastClientX < 0 || isMouseButtonDown) return;
+      applyInteractive(cursorOverInteractive());
     });
     observer.observe(document.body, { childList: true, subtree: true });
 
+    applyInteractive(false); // start click-through, matching the window's native default
+
     return () => {
       observer.disconnect();
-      getAll().forEach(detachListeners);
+      window.removeEventListener('mousemove', handleMouseMove, true);
+      window.removeEventListener('mousedown', handleMouseDown, true);
+      window.removeEventListener('mouseup', handleMouseUp, true);
       window.electronAPI?.setIgnoreMouseEvents?.(false);
     };
   }, []);

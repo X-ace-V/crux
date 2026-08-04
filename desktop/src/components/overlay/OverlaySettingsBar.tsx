@@ -137,15 +137,6 @@ const OverlaySettingsBar = ({
     {
       caption: 'Session',
       rows: [
-        {
-          id: 'desktop',
-          icon: rowIcon(DesktopWhite),
-          label: 'Desktop app',
-          disabled: isAgentWorking,
-          title: isAgentWorking ? 'Wait for the agent to finish before switching modes' : undefined,
-          closeOnClick: true,
-          onClick: handleDesktopClick,
-        },
         ...(hasMessages
           ? [{
               id: 'responses',
@@ -167,14 +158,6 @@ const OverlaySettingsBar = ({
     {
       caption: 'Workspace',
       rows: [
-        {
-          id: 'folder',
-          icon: rowIcon(WorkspaceWhite, isFolderConnected ? { filter: BLUE_FILTER } : undefined),
-          label: isFolderConnected ? (folderName || 'Connected folder') : 'Connect folder',
-          title: isFolderConnected ? 'Disconnect folder' : 'Connect a folder',
-          closeOnClick: true,
-          onClick: () => void handleWorkspaceClick(),
-        },
         {
           id: 'runtime',
           icon: rowIcon(runtime === 'cloud' ? CloudWhite : LocalWhite),
@@ -199,15 +182,17 @@ const OverlaySettingsBar = ({
     {
       caption: 'Assistant',
       rows: [
-        {
-          id: 'bash',
-          icon: rowIcon(BashWhite),
-          label: 'Bash access',
-          state: bashMode === 'full_access' ? 'Full' : 'No access',
-          stateClassName: bashMode === 'full_access' ? 'text-green-400' : 'text-red-400',
-          title: bashMode === 'full_access' ? 'Runs commands without asking' : 'Asks before each command',
-          onClick: (rowRect) => onOpenBashMenu?.(rowRect),
-        },
+        ...(liveAssist
+          ? [{
+              id: 'persona',
+              icon: rowIcon(PersonaIcon, (liveAssist.currentPersona || liveAssist.isEditingPersona) ? { filter: BLUE_FILTER } : undefined),
+              label: 'Persona',
+              state: liveAssist.currentPersona ? 'Active' : 'Off',
+              title: liveAssist.currentPersona ? 'Edit persona (active)' : 'Set persona',
+              closeOnClick: true,
+              onClick: handleTogglePersona,
+            }]
+          : []),
         ...(reasoningEffortLabel
           ? [{
               id: 'reasoning',
@@ -288,26 +273,49 @@ const OverlaySettingsBar = ({
           <img src={SearchWhite} alt="Search" className="w-4 h-4" />
         </button>
 
-        {/* Assistant cluster: both controls belong to the voice engine, so the
-            whole cluster (and its separator) is gone without a live context. */}
+        <ClusterSeparator />
+
+        {/* Access cluster: the switches people reach for most, promoted out of
+            the overflow menu — desktop hand-off, folder scope, bash policy. */}
+        <button
+          onClick={handleDesktopClick}
+          disabled={isAgentWorking}
+          className={`${iconBtnClass} ${isAgentWorking ? 'opacity-40 cursor-not-allowed' : ''}`}
+          title={isAgentWorking ? 'Wait for the agent to finish before switching modes' : 'Open in desktop app'}
+        >
+          <img src={DesktopWhite} alt="Desktop app" className="w-4 h-4" />
+        </button>
+
+        <button
+          onClick={() => void handleWorkspaceClick()}
+          className={iconBtnClass}
+          title={isFolderConnected ? `Disconnect ${folderName || 'folder'}` : 'Connect a folder'}
+        >
+          <img
+            src={WorkspaceWhite}
+            alt="Folder"
+            className="w-4 h-4"
+            style={isFolderConnected ? { filter: BLUE_FILTER } : undefined}
+          />
+        </button>
+
+        <button
+          onClick={(e) => onOpenBashMenu?.(e.currentTarget.getBoundingClientRect())}
+          className={`${iconBtnClass} relative`}
+          title={bashMode === 'full_access' ? 'Bash: full access - runs commands without asking' : 'Bash: no access - asks before each command'}
+        >
+          <img src={BashWhite} alt="Bash access" className="w-4 h-4" />
+          <span
+            className={`absolute bottom-0.5 right-0.5 w-1.5 h-1.5 rounded-full ${
+              bashMode === 'full_access' ? 'bg-green-400' : 'bg-red-400'
+            }`}
+          />
+        </button>
+
+        {/* Voice cluster: gone without a live context. */}
         {liveAssist && (
           <>
             <ClusterSeparator />
-
-            {/* Persona: with a voice session it edits that session's persona;
-                without one it edits the user-level default applied next session. */}
-            <button
-              onClick={handleTogglePersona}
-              className={iconBtnClass}
-              title={liveAssist.currentPersona ? 'Edit persona (active)' : 'Set persona'}
-            >
-              <img
-                src={PersonaIcon}
-                alt="Persona"
-                className="w-4 h-4"
-                style={(liveAssist.currentPersona || liveAssist.isEditingPersona) ? { filter: BLUE_FILTER } : undefined}
-              />
-            </button>
 
             {/* Voice replies is a persisted preference, so it's settable before
                 the mic is ever turned on. */}

@@ -39,7 +39,13 @@ function lerp(a: number, b: number, t: number) {
   return a + (b - a) * t;
 }
 
-const CruxLogoLoader = () => {
+interface CruxLogoLoaderProps {
+  /** Overlay surfaces are dark glass regardless of app theme, so the theme
+   *  cannot decide the dot color there — force white instead. */
+  alwaysWhite?: boolean;
+}
+
+const CruxLogoLoader = ({ alwaysWhite = false }: CruxLogoLoaderProps) => {
   const svgRef = useRef<SVGSVGElement>(null);
   const circleRefs = useRef<(SVGCircleElement | null)[]>([]);
   const rafRef = useRef<number>(0);
@@ -93,7 +99,7 @@ const CruxLogoLoader = () => {
 
   if (isReconnecting) return null;
 
-  const fillColor = isDark ? '#ffffff' : '#000000';
+  const fillColor = (alwaysWhite || isDark) ? '#ffffff' : '#000000';
 
   return (
     <div className="flex items-center mb-6">
