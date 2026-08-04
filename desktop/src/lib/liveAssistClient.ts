@@ -597,11 +597,50 @@ export class LiveAssistClient {
     this.micCtx = new AudioContext();
     await this.micCtx.audioWorklet.addModule(WORKLET_URL);
     this.micWorklet = this.buildPipeline(this.micCtx, this.micStream, 'mic');
+    this.watchMicTrack();
 
     if (this.sysStream) {
       this.sysCtx = new AudioContext();
       await this.sysCtx.audioWorklet.addModule(WORKLET_URL);
       this.sysWorklet = this.buildPipeline(this.sysCtx, this.sysStream, 'sys');
+    }
+  }
+
+  /** The OS can kill a live mic input under us — device unplugged/switched, or
+   *  a CoreAudio wedge (AudioUnitRender -10863 floods) that makes Chromium
+   *  abandon the input. The track fires 'ended', and without recovery Live
+   *  Assist keeps "listening" to a dead mic while speech silently goes
+   *  nowhere. Re-acquire and rewire instead. */
+  private watchMicTrack(): void {
+    const track = this.micStream?.getAudioTracks()[0];
+    if (!track) return;
+    track.onended = () => { void this.recoverMic(); };
+  }
+
+  private async recoverMic(): Promise<void> {
+    if (this.stopped) return;
+    try { this.micWorklet?.disconnect(); } catch {}
+    try { void this.micCtx?.close(); } catch {}
+    this.micStream?.getTracks().forEach((t) => { try { t.stop(); } catch {} });
+    this.micWorklet = null;
+    this.micCtx = null;
+    this.micStream = null;
+    try {
+      this.micStream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+        video: false,
+      });
+      this.micCtx = new AudioContext();
+      await this.micCtx.audioWorklet.addModule(WORKLET_URL);
+      this.micWorklet = this.buildPipeline(this.micCtx, this.micStream, 'mic');
+      this.watchMicTrack();
+    } catch {
+      this.emit({
+        type: 'error',
+        code: 'AUDIO_DEVICE_LOST',
+        message: 'Microphone input was lost. Toggle Live Assist to reconnect.',
+        terminal: false,
+      });
     }
   }
 
