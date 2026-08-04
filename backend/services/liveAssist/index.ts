@@ -73,6 +73,12 @@ const ANNOTATION_PLAN_MAX_TOKENS = 2048;
 // VAD's 350ms speech-end threshold stay this tight (~550ms of silence before
 // the LLM is asked anything, down from ~900ms).
 const DISPATCH_GRACE_MS = 200;
+// How long turn completion waits for the Tier 2 planner to finish, for the
+// history drawing-note. Bounded: a big draw plan streams seconds past the
+// spoken answer, and holding the turn open queued the user's next speech
+// behind an already-finished reply. On timeout the note is skipped — the
+// marks themselves still draw (the runner is fed independently).
+const ANNOTATION_NOTE_WAIT_MS = 1_500;
 
 export type LiveAssistOutbound =
   | { type: 'ready' }
@@ -1324,11 +1330,15 @@ export class LiveAssistSession {
       // Memory of what this turn drew. Appended to the persisted agent message
       // so follow-ups like "what's the purple rectangle?" resolve from history —
       // the visible text never described the drawing and the raw screen capture
-      // can't see the (content-protected) overlay. The Tier 2 planner owns the
-      // blocks; await its plan (grounding keeps running in the background inside
-      // runAnnotationTier) so the note is accurate without delaying the answer.
-      const drawnBlocks = await annotationBlocks;
-      const drawingNote = drawnBlocks.length > 0
+      // can't see the (content-protected) overlay. The wait is BOUNDED: the
+      // planner can stream seconds past the spoken answer, and holding the
+      // turn open for it queued the user's next speech behind a finished
+      // reply. Marks still draw either way; only the note is best-effort.
+      const drawnBlocks = await Promise.race([
+        annotationBlocks,
+        sleep(ANNOTATION_NOTE_WAIT_MS).then(() => null),
+      ]);
+      const drawingNote = drawnBlocks && drawnBlocks.length > 0
         ? summarizeBlocksForHistory(drawnBlocks)
         : '';
       const userText = formatTurnLines(turn);
