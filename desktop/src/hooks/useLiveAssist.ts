@@ -197,6 +197,21 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
   const currentAssistantIdRef = useRef<string | null>(null);
   const messageCounterRef = useRef(0);
 
+  // hint-token batching: a setState per token rebuilds the whole message list
+  // many times per second while streaming. Tokens accumulate here and flush
+  // once per animation frame — visually identical, a fraction of the renders.
+  const pendingTokensRef = useRef<{ id: string | null; text: string; raf: number | null }>({ id: null, text: '', raf: null });
+  const flushPendingTokens = useCallback(() => {
+    const pending = pendingTokensRef.current;
+    if (pending.raf != null) cancelAnimationFrame(pending.raf);
+    pendingTokensRef.current = { id: null, text: '', raf: null };
+    if (!pending.id || !pending.text) return;
+    const { id, text } = pending;
+    setLiveMessages((prev) => prev.map((m) =>
+      m.messageId === id ? { ...m, content: (m.content || '') + text } : m,
+    ));
+  }, []);
+
   // Screen capture state — loop runs while live; visionMessageIds remembers
   // which agent messages were generated with a frame attached so the UI can
   // render the 👁 indicator.
@@ -654,12 +669,17 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
         if (!id) return;
         // First token = retry succeeded (or never needed retry). Clear the banner.
         setRetryStatus(null);
-        setLiveMessages((prev) => prev.map((m) =>
-          m.messageId === id ? { ...m, content: (m.content || '') + ev.text } : m,
-        ));
+        pendingTokensRef.current.id = id;
+        pendingTokensRef.current.text += ev.text;
+        if (pendingTokensRef.current.raf == null) {
+          pendingTokensRef.current.raf = requestAnimationFrame(() => flushPendingTokens());
+        }
         break;
       }
       case 'hint-end': {
+        // Flush any tokens still waiting on their animation frame FIRST — the
+        // empty-bubble check below must see the full streamed content.
+        flushPendingTokens();
         const id = currentAssistantIdRef.current;
         currentAssistantIdRef.current = null;
         if (!id) return;
@@ -780,7 +800,7 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
         break;
       }
     }
-  }, [clearAnnotations, respondToVerifyRequest, respondToGroundRequest, getPlayer]);
+  }, [clearAnnotations, respondToVerifyRequest, respondToGroundRequest, getPlayer, flushPendingTokens]);
 
   const start = useCallback(async (): Promise<void> => {
     if (clientRef.current) return;
