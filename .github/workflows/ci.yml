@@ -2,9 +2,19 @@ name: CI
 
 on:
   pull_request:
-    branches: [prod, master]
   push:
-    branches: [master]
+    branches: [master, oss-local]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Lint/build/test never launch Electron; skip the ~100 MB binary download.
+  ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
 
 jobs:
   backend:
@@ -13,24 +23,130 @@ jobs:
       run:
         working-directory: backend
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: backend/package-lock.json
-
-      - name: Install dependencies
-        run: npm ci
-
+      - run: npm ci
       - name: Typecheck
         run: npx tsc --noEmit
-
-      # Electron-bundled backend build. Also exercises the forbidden-imports
-      # guard, so analytics/hosted-era packages can never leak into the installer.
+      - name: Smoke tests
+        run: npm test
+      # Also runs the forbidden-imports guard (hosted-era packages, analytics).
       - name: Build local bundle
+        run: npm run build:local
+
+  desktop:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
+
+  extension:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: Crux-Browser-Extension-UI/package-lock.json
+      - name: Build
+        working-directory: Crux-Browser-Extension-UI
         run: |
-          node esbuild.local.cjs
-          node esbuild.plugin.cjs
-          node esbuild.google-workspace.cjs
+          npm ci
+          npm run build
+      # Crux-Browser-MCP/ holds the committed build output; it must match the source.
+      - name: Committed bundle matches source
+        run: |
+          git diff --exit-code -- Crux-Browser-MCP
+          if [ -n "$(git status --porcelain -- Crux-Browser-MCP)" ]; then
+            git status --porcelain -- Crux-Browser-MCP
+            echo "::error::Crux-Browser-MCP/ is stale: rebuild Crux-Browser-Extension-UI and commit the output"
+            exit 1
+          fi
+
+  offline:
+    name: no-phone-home + offline boot
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            backend/package-lock.json
+            desktop/package-lock.json
+      - name: Build backend
+        working-directory: backend
+        run: |
+          npm ci
+          npm run build:local
+      - name: Build desktop
+        working-directory: desktop
+        run: |
+          npm ci
+          npm run build
+
+      # Hosts and SDK fingerprints of the old hosted stack / telemetry. None of
+      # them may appear in anything that ships. manifest.json is skipped: its
+      # base64 `key` field can contain any letters.
+      - name: Built outputs contain no hosted or telemetry endpoints
+        run: |
+          PATTERN='crux\.org\.in|api\.crux|posthog|sentry\.io|@sentry/|neon\.tech|@neondatabase|@prisma/client|prisma\.io|better-auth|dodopayments'
+          if grep -rEnoI --exclude=manifest.json "$PATTERN" \
+              backend/dist-local backend/custom-plugin/custom-tools.bundle.mjs backend/google-workspace/dist \
+              desktop/dist desktop/electron Crux-Browser-MCP; then
+            echo "::error::phone-home strings found in built output (see above)"
+            exit 1
+          fi
+
+      # Boot the shipped bundle with a scratch data dir and watch its sockets:
+      # it may only listen on / talk to loopback.
+      - name: Offline boot
+        run: |
+          DATA="$RUNNER_TEMP/crux-data"; mkdir -p "$DATA"
+          TOKEN=$(openssl rand -hex 32)
+          PORT=47611
+          NODE_ENV=production CRUX_BACKEND_PORT=$PORT CRUX_DATA_DIR="$DATA" CRUX_LOCAL_TOKEN=$TOKEN \
+            ENCRYPTION_KEY=$(openssl rand -hex 32) OAUTH_STATE_SECRET=$(openssl rand -hex 32) \
+            OPENCODE_SERVER_PASSWORD=$(openssl rand -hex 16) \
+            node backend/dist-local/server.cjs > "$RUNNER_TEMP/backend.log" 2>&1 &
+          PID=$!
+          trap 'kill $PID 2>/dev/null || true; tail -n 40 "$RUNNER_TEMP/backend.log"' EXIT
+          for _ in $(seq 1 60); do
+            curl -sf "http://127.0.0.1:$PORT/api/health" > /dev/null && break
+            kill -0 $PID 2>/dev/null || { echo "::error::backend exited during boot"; exit 1; }
+            sleep 1
+          done
+          curl -sf "http://127.0.0.1:$PORT/api/health"; echo
+          test "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/api/sessions")" = 401
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:$PORT/api/sessions")" = 200
+          BAD=0
+          for _ in $(seq 1 5); do
+            # Columns: netid state recv-q send-q local peer process. Local must be
+            # loopback; peer loopback or a wildcard (unconnected / listening).
+            HITS=$(ss -tunapH | grep "pid=$PID," | awk '{
+              l = $5; sub(/:[^:]*$/, "", l)
+              p = $6; sub(/:[^:]*$/, "", p)
+              lo = "^(127\\.|\\[::1\\]|\\[::ffff:127\\.)"
+              if (l !~ lo || (p !~ lo && p !~ /^(0\.0\.0\.0|\[::\]|\*)$/)) print
+            }' || true)
+            if [ -n "$HITS" ]; then echo "::error::non-loopback socket: $HITS"; BAD=1; fi
+            sleep 3
+          done
+          ss -tunapH | grep "pid=$PID," || true
+          exit $BAD
