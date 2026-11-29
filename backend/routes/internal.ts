@@ -1,7 +1,7 @@
 // routes/internal.ts
 // Internal endpoints consumed by the opencode plugin subprocess — NOT by the
 // frontend or external clients. These are called from the same machine via
-// localhost so we skip heavy auth and just verify the request is local.
+// localhost; they must be loopback and carry the per-boot INTERNAL_API_SECRET.
 
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import { getBootstrapToken } from '../auth/localTokenValidator.js';
@@ -27,10 +27,9 @@ const isLoopback = (req: FastifyRequest): boolean => {
   const ip = req.ip;
   const ipIsLoopback = ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1';
   if (!ipIsLoopback) return false;
-  // A same-host reverse proxy can make req.ip read as loopback, so when
-  // INTERNAL_API_SECRET is configured we additionally require a matching
-  // x-internal-secret header. Left unset in local dev, where loopback suffices.
-  if (INTERNAL_API_SECRET && req.headers['x-internal-secret'] !== INTERNAL_API_SECRET) {
+  // Loopback alone admits any local process or a cross-site form POST, so we also
+  // require x-internal-secret (random per boot unless set; see config/env.ts).
+  if (req.headers['x-internal-secret'] !== INTERNAL_API_SECRET) {
     return false;
   }
   return true;

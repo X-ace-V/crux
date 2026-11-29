@@ -17,7 +17,7 @@ import { catalogEnvVar } from '../providers/opencodeCatalog.js';
 import { getConnectedSubscriptionIds } from '../storage/subscriptions.js';
 import { buildAgentConfig } from '../../config/agentRegistry.js';
 import { createLogger } from '../../utils/logger.js';
-import { PROJECT_ROOT, isDev } from '../../config/env.js';
+import { PROJECT_ROOT, isDev, INTERNAL_API_SECRET } from '../../config/env.js';
 import { runWithUserDb, markInFlightAssistantInterrupted } from '../storage/database.js';
 import { Agent as UndiciAgent } from 'undici';
 
@@ -217,6 +217,8 @@ export const startOpencodeServer = async (sessionState: SessionState, cwd: strin
       // of a session created without a sandbox — plugin falls back to tmpdir.
       CRUX_SANDBOX_PATH: sessionState.sandboxPath || '',
       CRUX_BACKEND_PORT: String(process.env.CRUX_BACKEND_PORT || process.env.PORT || 3000),
+      // Plugin tools send this on /api/internal/* calls (see custom-plugin/connector-tools.ts).
+      INTERNAL_API_SECRET,
       // Agent skills shell out to Python (docx/xlsx/pdf builders). Without
       // this, every invocation scatters __pycache__ directories next to our
       // skill scripts and dirties the worktree.

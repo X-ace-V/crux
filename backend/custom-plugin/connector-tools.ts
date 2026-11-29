@@ -26,8 +26,9 @@ const backendBaseUrl = (): string => {
   return `http://localhost:${port}`;
 };
 
-const sessionHeader = (): Record<string, string> => ({
+const internalHeaders = (): Record<string, string> => ({
   'x-crux-session-id': process.env.CRUX_SESSION_ID || '',
+  'x-internal-secret': process.env.INTERNAL_API_SECRET || '',
 });
 
 const INTERNAL_CALL_TIMEOUT_MS = 60_000;
@@ -45,8 +46,8 @@ const callBackend = async (
     const res = await fetch(`${backendBaseUrl()}${path}`, {
       method: init.method,
       headers: isPost
-        ? { ...sessionHeader(), 'Content-Type': 'application/json' }
-        : sessionHeader(),
+        ? { ...internalHeaders(), 'Content-Type': 'application/json' }
+        : internalHeaders(),
       ...(isPost ? { body: '{}' } : {}),
       signal: controller.signal,
     });

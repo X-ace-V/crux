@@ -1,0 +1,74 @@
+// auth/localRequestGuard.ts
+// Front door of the local server, run in onRequest before any handler:
+//   1. Host must be our own loopback address. Blocks DNS rebinding, where a web
+//      page re-points its own domain at 127.0.0.1 to reach us same-origin.
+//   2. Auth is decided on the MATCHED route pattern (request.routeOptions.url),
+//      never the raw URL: the router decodes percent-encoding, so a prefix check
+//      on req.url let `/%61pi/...` reach handlers with no token. Default is
+//      "install token required"; exemptions are listed by exact pattern.
+
+import crypto from 'crypto';
+import type { FastifyRequest, FastifyReply } from 'fastify';
+import { INTERNAL_API_SECRET } from '../config/env.js';
+import { validateLocalToken, attachLocalIdentity } from './localTokenValidator.js';
+
+const NO_AUTH_ROUTES = new Set([
+  '/api/health',
+  // opencode -> remote MCP sanitizing proxy: carries the upstream's Bearer, not ours,
+  // and resolves the upstream from static config, so it holds nothing of ours.
+  '/api/mcp-proxy/:mcpId',
+]);
+
+// OAuth providers redirect the user's browser here, so no install token rides
+// along; the handlers verify their own signed state / one-time nonce instead.
+const OAUTH_CALLBACK_ROUTES = new Set([
+  '/api/mcp/google/oauth/callback',
+  '/api/mcp/opencode-oauth/local-callback',
+]);
+
+// Called by opencode (custom plugin tools, its MCP client for the Chrome bridge),
+// which gets INTERNAL_API_SECRET in its env / MCP headers instead of the install token.
+const isInternalSecretRoute = (route: string): boolean =>
+  route === '/api/chrome-mcp' || route.startsWith('/api/internal/');
+
+export const isAllowedLocalHost = (host: unknown, port: number): boolean =>
+  typeof host === 'string'
+  && [`127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`].includes(host.toLowerCase());
+
+const matchesInternalSecret = (value: unknown): boolean => {
+  if (typeof value !== 'string') return false;
+  const a = Buffer.from(value);
+  const b = Buffer.from(INTERNAL_API_SECRET);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+};
+
+/**
+ * Rejects (reply sent) or admits the request. Returns true when the request is
+ * bound to the local identity, so the caller sets up the per-user DB context.
+ */
+export const guardLocalRequest = async (
+  req: FastifyRequest,
+  reply: FastifyReply,
+  port: number,
+): Promise<boolean> => {
+  if (!isAllowedLocalHost(req.headers.host, port)) {
+    reply.code(403).send({ error: 'Forbidden host' });
+    return false;
+  }
+  // undefined when nothing matched: falls through to the token check, so an
+  // unknown path answers 401 (or 404 with a valid token) and never runs a handler.
+  const route = req.routeOptions.url;
+  if (route && NO_AUTH_ROUTES.has(route)) return false;
+  if (route && isInternalSecretRoute(route)) {
+    if (!matchesInternalSecret(req.headers['x-internal-secret'])) {
+      reply.code(401).send({ error: 'Authentication required' });
+    }
+    return false;
+  }
+  if (route && OAUTH_CALLBACK_ROUTES.has(route)) {
+    attachLocalIdentity(req);
+    return true;
+  }
+  await validateLocalToken(req, reply);
+  return !reply.sent;
+};

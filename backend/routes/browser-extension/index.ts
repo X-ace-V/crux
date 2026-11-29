@@ -51,7 +51,7 @@ export const registerBrowserExtensionRoutes = (fastify: FastifyInstance): void =
   // Unpaid users get *nothing* on /agent/* — no chat, sessions, projects, or
   // stream. The sidepanel mirrors this with a full-screen upgrade prompt.
   fastify.addHook('onRequest', async (req, reply) => {
-    if (!req.url.startsWith('/agent/')) return;
+    if (!req.routeOptions.url?.startsWith('/agent/')) return; // matched route, not raw (percent-encoded) URL
     await validateLocalToken(req, reply);
     if (reply.sent) return; // validateLocalToken already 401'd
     if ((req as any).authUser?.paid !== true) {

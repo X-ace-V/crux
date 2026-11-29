@@ -18,6 +18,7 @@
 //   import './config/env.js';                              // side-effect import (server.ts)
 //   import { NODE_ENV, isDev, isProd, PROJECT_ROOT } from './config/env.js';
 
+import crypto from 'crypto';
 import dotenv from 'dotenv';
 import path from 'path';
 import fs from 'fs';
@@ -123,7 +124,7 @@ if (missingSecrets.length > 0) {
 export const ANALYTICS_DATABASE_URL = process.env.ANALYTICS_DATABASE_URL || '';
 export const DISCORD_ERROR_WEBHOOK = process.env.DISCORD_ERROR_WEBHOOK || '';
 
-// Optional shared secret for /api/internal/* (defense in depth behind the
-// loopback guard). Only enforced when set — empty in local dev so loopback
-// alone still admits the opencode plugin subprocess.
-export const INTERNAL_API_SECRET = process.env.INTERNAL_API_SECRET || '';
+// Shared secret for /api/internal/* and /api/chrome-mcp (x-internal-secret).
+// Random per boot unless set; opencode gets it via env (services/session/opencode.ts)
+// so its plugin tools and MCP client can call back. Never log it.
+export const INTERNAL_API_SECRET = process.env.INTERNAL_API_SECRET || crypto.randomBytes(32).toString('hex');

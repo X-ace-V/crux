@@ -66,7 +66,7 @@ import { getBootstrapToken } from './auth/localTokenValidator.js';
 import { HOSTED_URL } from './config/hostedUrl.js';
 import { ensureEncryptionKey } from './lib/encryption.js';
 import { event, errorTracker, recordHttp, flushAnalyticsNow } from './services/analytics/index.js';
-import { validateLocalToken, attachLocalIdentity } from './auth/localTokenValidator.js';
+import { guardLocalRequest } from './auth/localRequestGuard.js';
 import { createLogger, setLoggerErrorHandler } from './utils/logger.js';
 import { GLOBAL_RATE_LIMIT, rateLimitKeyGenerator } from './middleware/rateLimit.js';
 import { startSSEHeartbeat, stopSSEHeartbeat } from './services/sse.js';
@@ -81,29 +81,6 @@ const RATE_LIMIT_FALLBACK_TTL_MS = 60000;
 const fastify = Fastify({ logger: false, trustProxy: true });
 
 const PORT = parseInt(process.env.CRUX_BACKEND_PORT || String(DEFAULT_LOCAL_PORT), 10);
-
-// ── Route Checks (mirrors server-hosted.ts but no admin/auth/oauth-callback paths) ──
-const isApiRoute = (requestUrl: string): boolean => requestUrl.startsWith('/api/');
-const isHealthRoute = (requestUrl: string): boolean => requestUrl === '/api/health' || requestUrl.startsWith('/api/health?');
-const isInternalRoute = (requestUrl: string): boolean => requestUrl.startsWith('/api/internal/');
-const isChromeMcpProxyRoute = (requestUrl: string): boolean => requestUrl.startsWith('/api/chrome-mcp');
-const isRemoteMcpProxyRoute = (requestUrl: string): boolean => requestUrl.startsWith('/api/mcp-proxy');
-// OAuth providers redirect the user's browser here, so no install token rides
-// along; the handlers verify their own signed state / one-time nonce instead.
-const OAUTH_CALLBACK_PATHS = ['/api/mcp/google/oauth/callback', '/api/mcp/opencode-oauth/local-callback'];
-const isOAuthCallbackRoute = (requestUrl: string): boolean => {
-  const pathOnly = requestUrl.split('?')[0];
-  return OAUTH_CALLBACK_PATHS.includes(pathOnly);
-};
-
-const shouldRequireLocalAuth = (requestUrl: string): boolean => {
-  if (!isApiRoute(requestUrl)) return false;
-  if (isHealthRoute(requestUrl)) return false;
-  if (isInternalRoute(requestUrl)) return false;       // localhost-only, opencode plugin subprocess
-  if (isChromeMcpProxyRoute(requestUrl)) return false; // extension proxy, auth handled downstream
-  if (isRemoteMcpProxyRoute(requestUrl)) return false; // opencode→remote MCP proxy, carries upstream Bearer, not the install token
-  return true;
-};
 
 // Crux Pro gate — URLs that spawn opencode sessions or burn compute require
 // User.paidAt to be set. The `paid` claim on the JWT is the source of truth;
@@ -202,16 +179,11 @@ await fastify.register(rateLimit, {
 });
 
 // ── Auth + per-request DB context ──
+// Host allowlist + install-token / internal-secret check on the matched route
+// (auth/localRequestGuard.ts). Everything is token-required unless exempted there.
 fastify.addHook('onRequest', (req, reply, done) => {
-  if (!shouldRequireLocalAuth(req.url)) {
-    done();
-    return;
-  }
-
   (async () => {
-    if (isOAuthCallbackRoute(req.url)) attachLocalIdentity(req);
-    else await validateLocalToken(req, reply);
-    if (reply.sent) return null;
+    if (!(await guardLocalRequest(req, reply, PORT))) return null;
     const authUser = (req as any).authUser as { slug?: string; paid?: boolean } | undefined;
     const slug = authUser?.slug;
     if (!slug) return null;
@@ -255,7 +227,7 @@ fastify.addHook('onResponse', async (req, reply) => {
 
 fastify.setErrorHandler((err, req, reply) => {
   const errMsg = err instanceof Error ? err.message : (typeof err === 'string' ? err : JSON.stringify(err));
-  log.error(`Route handler error on ${req.method} ${req.url}: ${errMsg}`, err);
+  log.error(`Route handler error on ${req.method} ${req.url.split('?')[0]}: ${errMsg}`, err);
   errorTracker.capture(err, {
     route: req.url.split('?')[0],
     user_id: (req as any).authUser?.id ?? null,

@@ -4,6 +4,7 @@
 import { PORT } from '../../config.js';
 import type { SessionState } from '../../state.js';
 import { createLogger } from '../../utils/logger.js';
+import { INTERNAL_API_SECRET } from '../../config/env.js';
 import { isBridgeAlive, waitForBridge } from './chromeBridge.js';
 
 const log = createLogger('CHROME_MCP');
@@ -32,6 +33,7 @@ export const buildChromeBrowserMcpConfig = (
     headers: {
       'x-crux-browser-owner': owner,
       'x-crux-browser-session-id': sessionState.sessionId,
+      'x-internal-secret': INTERNAL_API_SECRET,
     },
   };
 };

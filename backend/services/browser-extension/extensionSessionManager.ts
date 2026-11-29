@@ -28,6 +28,7 @@ import {
 } from './extensionDb.js';
 import { killBridgeProcess, waitForBridge, isBridgeAlive } from '../mcp/chromeBridge.js';
 import { createLogger, errMsg } from '../../utils/logger.js';
+import { INTERNAL_API_SECRET } from '../../config/env.js';
 import { event } from '../analytics/index.js';
 import { getDefaultModelForProvider } from '../../config/modelConfig.js';
 
@@ -485,6 +486,7 @@ async function connectChromeBrowserMcp(sessionState: SessionState): Promise<void
     headers: {
       'x-crux-browser-owner': 'extension',
       'x-crux-browser-session-id': sessionState.sessionId,
+      'x-internal-secret': INTERNAL_API_SECRET,
     },
   };
 
