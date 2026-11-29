@@ -52,8 +52,12 @@
         "to": "package.json"
       },
       {
-        "from": "../backend/dist-local/server.cjs",
-        "to": "backend/server.cjs"
+        "from": "../backend/dist-local",
+        "to": "backend",
+        "filter": [
+          "server.cjs",
+          "chrome-native-host.cjs"
+        ]
       },
       {
         "from": "../backend/custom-plugin",
@@ -183,6 +187,10 @@
           "filter": [
             "Open Computer Use.app/**"
           ]
+        },
+        {
+          "from": "../backend/dist-local/chrome-native-host.sh",
+          "to": "backend/chrome-native-host.sh"
         }
       ]
     },
@@ -227,6 +235,10 @@
           "filter": [
             "windows/**"
           ]
+        },
+        {
+          "from": "../backend/dist-local/chrome-native-host.bat",
+          "to": "backend/chrome-native-host.bat"
         }
       ]
     },

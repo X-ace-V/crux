@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "cross-env NODE_ENV=development tsx watch server-local.ts",
-    "build:local": "node esbuild.local.cjs && node esbuild.plugin.cjs && node esbuild.google-workspace.cjs",
+    "build:local": "node esbuild.local.cjs && node esbuild.plugin.cjs && node esbuild.google-workspace.cjs && node esbuild.chrome-host.cjs",
     "build:plugin": "node esbuild.plugin.cjs",
     "build:google-workspace": "node esbuild.google-workspace.cjs",
     "download:opencode": "node scripts/download-opencode.cjs",
