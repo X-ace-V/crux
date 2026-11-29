@@ -1,12 +1,12 @@
 // routes/internal.ts
 // Internal endpoints consumed by the opencode plugin subprocess — NOT by the
 // frontend or external clients. These are called from the same machine via
-// localhost; they must be loopback and carry the per-boot INTERNAL_API_SECRET.
+// localhost; they must be loopback and carry the per-boot INTERNAL_API_SECRET
+// (checked timing-safe by auth/localRequestGuard.ts for every /api/internal/* route).
 
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import { getBootstrapToken } from '../auth/localTokenValidator.js';
 import { HOSTED_URL } from '../config/hostedUrl.js';
-import { INTERNAL_API_SECRET } from '../config/env.js';
 import { createLogger } from '../utils/logger.js';
 import { getSessionBySpawnId } from '../services/session/sessionManager.js';
 import { getConnectedMCPList } from '../services/mcp/mcp.js';
@@ -23,16 +23,10 @@ const log = createLogger('INTERNAL');
 // but 127.0.0.1 / ::1 regardless — the local backend binds only to loopback
 // — but defense in depth is cheap. If a caller somehow arrives over a public
 // interface we 403 instead of leaking the no-auth behavior.
-const isLoopback = (req: FastifyRequest): boolean => {
+export const isLoopback = (req: FastifyRequest): boolean => {
   const ip = req.ip;
-  const ipIsLoopback = ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1';
-  if (!ipIsLoopback) return false;
-  // Loopback alone admits any local process or a cross-site form POST, so we also
-  // require x-internal-secret (random per boot unless set; see config/env.ts).
-  if (req.headers['x-internal-secret'] !== INTERNAL_API_SECRET) {
-    return false;
-  }
-  return true;
+  // trustProxy is off on the local server, so req.ip is the socket peer, not X-Forwarded-For.
+  return ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1';
 };
 
 // GET /api/internal/bridge-debug

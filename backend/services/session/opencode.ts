@@ -17,7 +17,7 @@ import { catalogEnvVar } from '../providers/opencodeCatalog.js';
 import { getConnectedSubscriptionIds } from '../storage/subscriptions.js';
 import { buildAgentConfig } from '../../config/agentRegistry.js';
 import { createLogger } from '../../utils/logger.js';
-import { PROJECT_ROOT, isDev, INTERNAL_API_SECRET } from '../../config/env.js';
+import { PROJECT_ROOT, isDev, INTERNAL_API_SECRET, childProcessEnv } from '../../config/env.js';
 import { runWithUserDb, markInFlightAssistantInterrupted } from '../storage/database.js';
 import { Agent as UndiciAgent } from 'undici';
 
@@ -198,7 +198,7 @@ export const startOpencodeServer = async (sessionState: SessionState, cwd: strin
     log.info(`Spawning ${OPENCODE_CMD} on port ${port}... (${sandboxMode ? 'SANDBOX' : 'FULL'} mode)`);
 
     const childEnv: NodeJS.ProcessEnv = {
-      ...process.env,
+      ...childProcessEnv(),
       // Pin opencode's data/config/cache/state to a Crux-private tree so a user's
       // global opencode (and its forward-only db migrations) can never touch ours.
       ...getOpencodeRuntimeEnv(),

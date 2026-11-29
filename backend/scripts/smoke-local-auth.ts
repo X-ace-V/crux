@@ -74,6 +74,7 @@ const main = async () => {
   check('different-length token -> 401', (await run({ authorization: 'Bearer short' })).status === 401);
 
   await guardChecks(token);
+  await childEnvChecks();
 
   if (failed > 0) {
     console.error(`\n${failed} check(s) failed`);
@@ -86,11 +87,15 @@ const main = async () => {
 // Real Fastify router + the server-local onRequest guard, driven with inject().
 const guardChecks = async (token: string) => {
   const { default: Fastify } = await import('fastify');
-  const { guardLocalRequest, isAllowedLocalHost } = await import('../auth/localRequestGuard.js');
+  const { guardLocalRequest, isAllowedLocalHost, isAllowedCorsOrigin, LOCAL_SERVER_OPTIONS } = await import('../auth/localRequestGuard.js');
+  const { isLoopback } = await import('../routes/internal.js');
+  const { default: cors } = await import('@fastify/cors');
   const { opencodeOAuthCallbackRoute, mcpOAuthCallbackRoute, pendingOAuthFlows } = await import('../routes/mcp/oauthFlows.js');
   const { buildCustomOAuthState } = await import('../services/mcp/mcpAuth.js');
   const port = 47561;
-  const app = Fastify();
+  const app = Fastify(LOCAL_SERVER_OPTIONS);
+  await app.register(cors, { origin: (origin, cb) => cb(null, isAllowedCorsOrigin(origin)), credentials: true });
+  app.get('/api/health/ip', async (req) => ({ ip: req.ip, loopback: isLoopback(req) }));
   app.addHook('onRequest', async (req, reply) => { await guardLocalRequest(req, reply, port); });
   const ok = async () => ({ ok: true });
   for (const r of ['/api/health', '/api/sessions', '/api/live-assist', '/api/internal/connectors', '/agent/sessions', '/api/mcp-proxy/:mcpId']) app.get(r, ok);
@@ -152,7 +157,41 @@ const guardChecks = async (token: string) => {
   const state = encodeURIComponent(buildCustomOAuthState('no-such-mcp', 'local'));
   check('custom oauth state accepted once', (await hit(`/api/mcp/google/oauth/callback?code=x&state=${state}`)) === 404);
   check('custom oauth state replay -> 400', (await hit(`/api/mcp/google/oauth/callback?code=x&state=${state}`)) === 400);
+  // CORS: parsed origin, not a prefix match
+  const preflight = async (origin: string) => (await app.inject({ method: 'OPTIONS', url: '/api/sessions',
+    headers: { host, origin, 'access-control-request-method': 'GET' } })).headers['access-control-allow-origin'];
+  check('CORS allows http://localhost:5173', (await preflight('http://localhost:5173')) === 'http://localhost:5173');
+  check('CORS allows http://127.0.0.1:3000', (await preflight('http://127.0.0.1:3000')) === 'http://127.0.0.1:3000');
+  for (const bad of ['http://localhost:3000.evil.com', 'http://127.0.0.1:80.evil.com', 'https://localhost:3000', 'http://localhost.evil.com',
+    'http://user@localhost:3000', 'chrome-extension://someotherextensionid', 'null']) {
+    check(`CORS rejects ${bad}`, (await preflight(bad)) === undefined && !isAllowedCorsOrigin(bad));
+  }
+
+  // Repeated query params arrive as arrays: the result page must not throw
+  for (const cb of ['/api/mcp/google/oauth/callback', '/api/mcp/opencode-oauth/local-callback']) {
+    const res = await app.inject({ method: 'GET', url: `${cb}?error=a%3Cb&error=c`, headers: { host } });
+    check(`${cb} ?error=a&error=b -> 400 page`, res.statusCode === 400 && res.body.includes('a&lt;b') && !res.body.includes('a<b'));
+  }
+
+  // trustProxy off: X-Forwarded-For cannot fake a loopback peer (or hide one)
+  const ip = async (remoteAddress: string, xff?: string) => JSON.parse((await app.inject({ method: 'GET', url: '/api/health/ip',
+    remoteAddress, headers: { host, ...bearer, ...(xff ? { 'x-forwarded-for': xff } : {}) } })).body);
+  const spoofed = await ip('10.0.0.5', '127.0.0.1');
+  check('X-Forwarded-For 127.0.0.1 from remote peer -> not loopback', spoofed.ip === '10.0.0.5' && spoofed.loopback === false);
+  const real = await ip('127.0.0.1', '10.0.0.5');
+  check('X-Forwarded-For ignored for loopback peer', real.ip === '127.0.0.1' && real.loopback === true);
   await app.close();
+};
+
+// Backend-only secrets never reach opencode / agent shells / plugin loaders.
+const childEnvChecks = async () => {
+  const { BACKEND_ONLY_SECRETS, childProcessEnv } = await import('../config/env.js');
+  for (const key of BACKEND_ONLY_SECRETS) process.env[key] = 'secret-value';
+  const env = childProcessEnv();
+  const leaked = BACKEND_ONLY_SECRETS.filter((key) => key in env);
+  check(`child env drops backend-only secrets${leaked.length ? ` (leaked: ${leaked.join(', ')})` : ''}`, leaked.length === 0);
+  check('child env keeps the rest (PATH)', env.PATH === process.env.PATH && process.env.ENCRYPTION_KEY === 'secret-value');
+  for (const must of ['ENCRYPTION_KEY', 'BETTER_AUTH_SECRET']) check(`denylist has ${must}`, BACKEND_ONLY_SECRETS.includes(must));
 };
 
 void main();

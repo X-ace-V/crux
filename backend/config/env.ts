@@ -128,3 +128,28 @@ export const DISCORD_ERROR_WEBHOOK = process.env.DISCORD_ERROR_WEBHOOK || '';
 // Random per boot unless set; opencode gets it via env (services/session/opencode.ts)
 // so its plugin tools and MCP client can call back. Never log it.
 export const INTERNAL_API_SECRET = process.env.INTERNAL_API_SECRET || crypto.randomBytes(32).toString('hex');
+
+// Secrets only the backend itself reads. Never handed to child processes (opencode,
+// its agent shells and MCP servers, plugin loaders, helper CLIs): anything the agent
+// runs could print them. Children that need INTERNAL_API_SECRET get it explicitly.
+export const BACKEND_ONLY_SECRETS: readonly string[] = [
+  'ENCRYPTION_KEY',
+  'BETTER_AUTH_SECRET',
+  'CRUX_LOCAL_TOKEN',
+  'INTERNAL_API_SECRET',
+  'HOSTED_JWT_PRIVATE_KEY',
+  'DATABASE_URL',
+  'AUTH_GOOGLE_CLIENT_SECRET',
+  'DISCORD_CLIENT_SECRET',
+  'DISCORD_BOT_TOKEN',
+  'TELEGRAM_BOT_TOKEN',
+  'DODO_API_KEY',
+  'DODO_WEBHOOK_SECRET',
+];
+
+/** process.env minus BACKEND_ONLY_SECRETS: the base env for every child process. */
+export const childProcessEnv = (): NodeJS.ProcessEnv => {
+  const env = { ...process.env };
+  for (const key of BACKEND_ONLY_SECRETS) delete env[key];
+  return env;
+};

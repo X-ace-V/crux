@@ -34,12 +34,13 @@ export const authErrorRedirect = (
   extra: Record<string, string | undefined> = {},
 ): string => buildCallbackUrl('error', { ...extra, message });
 
-const escapeHtml = (s: string): string =>
-  s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
+// Query values may arrive as arrays (`?error=a&error=b`): take the first, never throw.
+const escapeHtml = (v: unknown): string =>
+  String((Array.isArray(v) ? v[0] : v) ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 
 // Self-contained page the local backend serves straight from an OAuth callback,
 // so the browser never leaves the machine (no hosted /auth/callback).
-export const authResultPage = (status: 'success' | 'error', message?: string): string => {
+export const authResultPage = (status: 'success' | 'error', message?: unknown): string => {
   const title = status === 'success' ? 'Connected' : 'Connection failed';
   const body = status === 'success'
     ? 'Connected. You can close this tab and return to Crux.'

@@ -13,6 +13,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { createLogger } from '../../utils/logger.js';
+import { childProcessEnv } from '../../config/env.js';
 import { extractJsonArray } from './annotations/types.js';
 
 const log = createLogger('LIVE-CONTROL');
@@ -112,7 +113,7 @@ export const parseControlBlock = (content: string): ParsedControlBlock => {
 
 const run = (file: string, args: string[]): Promise<{ ok: boolean; detail: string }> =>
   new Promise((resolve) => {
-    execFile(file, args, { timeout: EXEC_TIMEOUT_MS }, (err, stdout, stderr) => {
+    execFile(file, args, { env: childProcessEnv(), timeout: EXEC_TIMEOUT_MS }, (err, stdout, stderr) => {
       if (err) {
         resolve({ ok: false, detail: (stderr || err.message || 'failed').trim().slice(0, 200) });
       } else {

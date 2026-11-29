@@ -8,7 +8,7 @@ import { fileURLToPath } from 'url';
 import axios from 'axios';
 import { IS_WINDOWS, CHROME_BRIDGE_PORT } from '../../config.js';
 import { createLogger } from '../../utils/logger.js';
-import { PROJECT_ROOT } from '../../config/env.js';
+import { PROJECT_ROOT, childProcessEnv } from '../../config/env.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -113,7 +113,7 @@ export const checkBridgeHealth = async (): Promise<{
  *  ELECTRON_RUN_AS_NODE flag — process.execPath is the Electron binary in that
  *  case, and the flag tells it to behave as plain Node. */
 const resolveNodeExecutable = (): { command: string; env: NodeJS.ProcessEnv } => {
-  const env = { ...process.env };
+  const env = childProcessEnv();
   if (process.versions.electron) {
     env.ELECTRON_RUN_AS_NODE = '1';
     return { command: process.execPath, env };

@@ -10,6 +10,7 @@
 import crypto from 'crypto';
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import { INTERNAL_API_SECRET } from '../config/env.js';
+import { isAllowedExtensionOrigin } from '../config.js';
 import { validateLocalToken, attachLocalIdentity } from './localTokenValidator.js';
 
 const NO_AUTH_ROUTES = new Set([
@@ -30,6 +31,24 @@ const OAUTH_CALLBACK_ROUTES = new Set([
 // which gets INTERNAL_API_SECRET in its env / MCP headers instead of the install token.
 const isInternalSecretRoute = (route: string): boolean =>
   route === '/api/chrome-mcp' || route.startsWith('/api/internal/');
+
+// Electron renderer sends no Origin (file://) or the Vite dev origin; any localhost
+// port is fine in dev. Chrome extensions are pinned to our ID (config.ts). Parsed,
+// not prefix-matched: `http://localhost:3000.evil.com` must not pass.
+// Shared by server-local.ts and the smoke test. No proxy sits in front of a loopback
+// server, so req.ip must be the socket peer and X-Forwarded-For must be ignored.
+export const LOCAL_SERVER_OPTIONS = { logger: false, trustProxy: false } as const;
+
+export const isAllowedCorsOrigin = (origin?: string): boolean => {
+  if (!origin) return true;
+  if (origin.startsWith('chrome-extension://')) return isAllowedExtensionOrigin(origin);
+  try {
+    const u = new URL(origin);
+    return u.protocol === 'http:' && (u.hostname === 'localhost' || u.hostname === '127.0.0.1') && u.origin === origin;
+  } catch {
+    return false;
+  }
+};
 
 export const isAllowedLocalHost = (host: unknown, port: number): boolean =>
   typeof host === 'string'

@@ -28,7 +28,7 @@ import {
 } from './extensionDb.js';
 import { killBridgeProcess, waitForBridge, isBridgeAlive } from '../mcp/chromeBridge.js';
 import { createLogger, errMsg } from '../../utils/logger.js';
-import { INTERNAL_API_SECRET } from '../../config/env.js';
+import { INTERNAL_API_SECRET, childProcessEnv } from '../../config/env.js';
 import { event } from '../analytics/index.js';
 import { getDefaultModelForProvider } from '../../config/modelConfig.js';
 
@@ -141,7 +141,7 @@ const startExtensionOpencodeServer = (
       shell: true,
       stdio: 'pipe',
       env: {
-        ...process.env,
+        ...childProcessEnv(),
         // Same Crux-private opencode tree as the main spawn — keep the extension's
         // opencode isolated from the user's global install too.
         ...getOpencodeRuntimeEnv(),

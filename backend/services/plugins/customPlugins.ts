@@ -20,7 +20,7 @@ import { execFile } from 'child_process';
 import { pathToFileURL } from 'url';
 import { build } from 'esbuild';
 import { getUserPaths } from '../../config.js';
-import { PROJECT_ROOT } from '../../config/env.js';
+import { PROJECT_ROOT, childProcessEnv } from '../../config/env.js';
 import { isLocalRuntime } from '../../config/runtime.js';
 import { safeReadJSON, safeWriteJSON, ensureParentDir } from '../storage/storage.js';
 import { createLogger } from '../../utils/logger.js';
@@ -185,7 +185,7 @@ const validateBundle = async (bundlePath: string): Promise<{ ok: boolean; messag
       {
         // ELECTRON_RUN_AS_NODE makes the packaged Electron binary behave as Node;
         // a plain node/bun execPath ignores it, so this is safe on every runtime.
-        env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', __CRUX_PLUGIN_URL__: url },
+        env: { ...childProcessEnv(), ELECTRON_RUN_AS_NODE: '1', __CRUX_PLUGIN_URL__: url },
         encoding: 'utf8',
         timeout: 10_000,
         maxBuffer: 1024 * 1024,

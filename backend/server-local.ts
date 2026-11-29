@@ -39,7 +39,7 @@ import Fastify from 'fastify';
 import cors from '@fastify/cors';
 import multipart from '@fastify/multipart';
 import rateLimit from '@fastify/rate-limit';
-import { CRUX_DATA_DIR, isAllowedExtensionOrigin, OPENCODE_CMD, getOpencodeVersion } from './config.js';
+import { CRUX_DATA_DIR, OPENCODE_CMD, getOpencodeVersion } from './config.js';
 import { healthRoute } from './routes/health.js';
 import { registerLocalRoutes } from './routes/local.js';
 import { globalState } from './state.js';
@@ -66,7 +66,7 @@ import { getBootstrapToken } from './auth/localTokenValidator.js';
 import { HOSTED_URL } from './config/hostedUrl.js';
 import { ensureEncryptionKey } from './lib/encryption.js';
 import { event, errorTracker, recordHttp, flushAnalyticsNow } from './services/analytics/index.js';
-import { guardLocalRequest } from './auth/localRequestGuard.js';
+import { guardLocalRequest, isAllowedCorsOrigin, LOCAL_SERVER_OPTIONS } from './auth/localRequestGuard.js';
 import { createLogger, setLoggerErrorHandler } from './utils/logger.js';
 import { GLOBAL_RATE_LIMIT, rateLimitKeyGenerator } from './middleware/rateLimit.js';
 import { startSSEHeartbeat, stopSSEHeartbeat } from './services/sse.js';
@@ -78,7 +78,7 @@ const DEFAULT_LOCAL_PORT = 47561;
 const MAX_UPLOAD_SIZE_BYTES = 30 * 1024 * 1024;
 const RATE_LIMIT_FALLBACK_TTL_MS = 60000;
 
-const fastify = Fastify({ logger: false, trustProxy: true });
+const fastify = Fastify(LOCAL_SERVER_OPTIONS);
 
 const PORT = parseInt(process.env.CRUX_BACKEND_PORT || String(DEFAULT_LOCAL_PORT), 10);
 
@@ -100,19 +100,6 @@ const isPaidGatedUrl = (requestUrl: string): boolean => {
   return PAID_GATED_PREFIXES.some((prefix) => {
     return requestUrl === prefix || requestUrl.startsWith(`${prefix}?`) || requestUrl.startsWith(`${prefix}/`);
   });
-};
-
-const isAllowedCorsOrigin = (origin?: string): boolean => {
-  // Local backend is localhost-only. Electron renderer is the main caller
-  // (file:// origin, which browsers send as null or omit). Any localhost port
-  // works in dev. Chrome extensions are pinned to the Crux extension ID via
-  // ALLOWED_EXTENSION_IDS in config.ts — any other `chrome-extension://` is
-  // some random extension trying to reach our local backend and gets denied.
-  if (!origin) return true;
-  if (origin.startsWith('chrome-extension://')) return isAllowedExtensionOrigin(origin);
-  if (origin.startsWith('http://localhost:')) return true;
-  if (origin.startsWith('http://127.0.0.1:')) return true;
-  return false;
 };
 
 const getRateLimitRetryAfterSeconds = (ttlMs?: number): number => {
