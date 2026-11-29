@@ -185,7 +185,8 @@ const RemotionCard = ({ app }: McpAppCardProps) => {
             <iframe
               ref={iframeRef}
               srcDoc={playerHtml}
-              sandbox="allow-scripts allow-same-origin"
+              // No allow-same-origin: generated code must not reach window.parent.electronAPI.
+              sandbox="allow-scripts"
               className="w-full h-full border-0"
               title="Remotion Player"
               style={{ backgroundColor: '#0a0a0a' }}

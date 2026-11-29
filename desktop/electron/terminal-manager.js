@@ -15,7 +15,7 @@
  */
 
 import os from 'os';
-import { app, ipcMain } from 'electron';
+import { app } from 'electron';
 import { createRequire } from 'module';
 
 const require = createRequire(import.meta.url);
@@ -117,22 +117,23 @@ function killAllTerminals() {
   for (const id of [...terminals.keys()]) killTerminal(id);
 }
 
-export function registerTerminalIpc() {
-  ipcMain.handle('terminal:create', (event, payload) => createTerminal(event, payload || {}));
+// `ipc` is main.js's sender-checked wrapper around ipcMain.
+export function registerTerminalIpc(ipc) {
+  ipc.handle('terminal:create', (event, payload) => createTerminal(event, payload || {}));
 
-  ipcMain.on('terminal:input', (_event, { id, data }) => {
+  ipc.on('terminal:input', (_event, { id, data }) => {
     const rec = terminals.get(id);
     if (rec) { try { rec.proc.write(data); } catch { /* exited */ } }
   });
 
-  ipcMain.on('terminal:resize', (_event, { id, cols, rows }) => {
+  ipc.on('terminal:resize', (_event, { id, cols, rows }) => {
     const rec = terminals.get(id);
     if (rec && cols > 0 && rows > 0) {
       try { rec.proc.resize(cols, rows); } catch { /* exited */ }
     }
   });
 
-  ipcMain.on('terminal:kill', (_event, { id }) => killTerminal(id));
+  ipc.on('terminal:kill', (_event, { id }) => killTerminal(id));
 
   app.on('before-quit', killAllTerminals);
 }

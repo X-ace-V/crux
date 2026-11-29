@@ -606,21 +606,51 @@ let screenStreamInterval = null; // interval ID for continuous screen capture
 // open) to whatever origin the WebContents ends up on. Pinning both windows to
 // their own bundled content is what stops a stray navigation (dropped link,
 // redirect, window.open) from handing that surface to a remote origin.
+const APP_ENTRY_URL = pathToFileURL(path.join(__dirname, '../dist/index.html'));
 function isAppOrigin(targetUrl) {
   try {
     // Exact origin, not a prefix: `http://localhost:5173.evil.com` must not pass.
-    const { protocol, origin } = new URL(targetUrl);
-    return isDev ? origin === 'http://localhost:5173' : protocol === 'file:';
+    // Packaged: only the bundled index.html (HashRouter keeps routes in the hash), not any file: URL.
+    const u = new URL(targetUrl);
+    if (isDev) return u.protocol === 'http:' && u.host === 'localhost:5173';
+    return u.protocol === 'file:' && !u.host && u.pathname === APP_ENTRY_URL.pathname;
   } catch {
     return false;
   }
 }
+
+// Every IPC handler goes through `ipc`: only the app's own top-level page may call
+// into main. Sub-frames (generated UI, previews, PDFs) and foreign pages are refused.
+function isTrustedSender(event) {
+  const frame = event.senderFrame;
+  return !!frame && !frame.parent && isAppOrigin(frame.url);
+}
+const ipc = {
+  handle(channel, fn) {
+    ipcMain.handle(channel, (event, ...args) => {
+      if (!isTrustedSender(event)) throw new Error(`ipc ${channel}: untrusted sender`);
+      return fn(event, ...args);
+    });
+  },
+  on(channel, fn) {
+    ipcMain.on(channel, (event, ...args) => {
+      if (!isTrustedSender(event)) return console.warn(`[ipc] ${channel}: dropped untrusted sender`);
+      return fn(event, ...args);
+    });
+  },
+};
 
 function applyNavigationGuards(win) {
   win.webContents.on('will-navigate', (event, targetUrl) => {
     if (isAppOrigin(targetUrl)) return;
     event.preventDefault();
     if (/^https?:\/\//i.test(targetUrl)) shell.openExternal(targetUrl);
+  });
+  // Sub-frames may load web content but never the app itself or local files, which
+  // would make them same-origin with the renderer (and its electronAPI).
+  win.webContents.on('will-frame-navigate', (event) => {
+    if (event.isMainFrame) return;
+    if (isAppOrigin(event.url) || /^file:/i.test(event.url)) event.preventDefault();
   });
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:\/\//i.test(url)) shell.openExternal(url);
@@ -1124,14 +1154,17 @@ app.whenReady().then(() => {
   // (e.g. the OAuth popup) is denied outright. `media` = mic for STT;
   // `display-capture` pairs with setDisplayMediaRequestHandler for live assist.
   const APP_GRANTED_PERMISSIONS = new Set(['media', 'display-capture']);
-  const isPermissionAllowed = (permission, origin) =>
-    APP_GRANTED_PERMISSIONS.has(permission) && isAppOrigin(origin || '');
+  // Judged on the requesting frame's full URL (packaged origin is just `file://`) and main frame only.
+  const isPermissionAllowed = (permission, webContents, details) =>
+    APP_GRANTED_PERMISSIONS.has(permission) &&
+    details?.isMainFrame !== false &&
+    isAppOrigin(details?.requestingUrl || webContents?.getURL?.() || '');
 
-  session.defaultSession.setPermissionRequestHandler((webContents, permission, callback) => {
-    callback(isPermissionAllowed(permission, webContents?.getURL?.()));
+  session.defaultSession.setPermissionRequestHandler((webContents, permission, callback, details) => {
+    callback(isPermissionAllowed(permission, webContents, details));
   });
-  session.defaultSession.setPermissionCheckHandler((webContents, permission, requestingOrigin) => {
-    return isPermissionAllowed(permission, requestingOrigin || webContents?.getURL?.());
+  session.defaultSession.setPermissionCheckHandler((webContents, permission, _requestingOrigin, details) => {
+    return isPermissionAllowed(permission, webContents, details);
   });
 
   // Prime every macOS permission at startup so nothing prompts mid-response:
@@ -1160,18 +1193,18 @@ app.whenReady().then(() => {
 // secure context, so `navigator.clipboard` is undefined and every Copy button
 // fails silently. Route writes through the main process where the native
 // `clipboard` module always works, regardless of context or platform.
-ipcMain.handle('clipboard:write-text', (_, text) => {
+ipc.handle('clipboard:write-text', (_, text) => {
   clipboard.writeText(String(text ?? ''));
   return true;
 });
 
 // In-app terminal — PTY lifecycle + I/O channels (see terminal-manager.js).
-registerTerminalIpc();
+registerTerminalIpc(ipc);
 
 // Backend discovery — renderer needs the dynamically-chosen local port +
 // the hosted base URL (which differs between dev and packaged builds).
-ipcMain.handle('get-backend-port', () => getBackendPort());
-ipcMain.handle('get-hosted-url', () => HOSTED_URL);
+ipc.handle('get-backend-port', () => getBackendPort());
+ipc.handle('get-hosted-url', () => HOSTED_URL);
 
 // Bash approval sound — plays ONE alert when a No Access command is waiting on
 // Allow/Deny. The main window and the overlay both fire this IPC for the same
@@ -1189,7 +1222,7 @@ const playApprovalSound = () => {
   }
 };
 const beepedApprovals = new Set();
-ipcMain.on('bash-approval-pending', (_evt, approvalId) => {
+ipc.on('bash-approval-pending', (_evt, approvalId) => {
   if (!approvalId || beepedApprovals.has(approvalId)) return;
   beepedApprovals.add(approvalId);
   // Bound the set so it can't grow unbounded over a long-lived session.
@@ -1198,19 +1231,19 @@ ipcMain.on('bash-approval-pending', (_evt, approvalId) => {
 });
 
 // Local install token — the renderer attaches it to every backend request.
-// Only our own windows/frames get the token, never a remote page or iframe that got a preload.
-ipcMain.handle('local-token-get', (event) => (isAppOrigin(event.senderFrame?.url ?? '') ? getLocalToken() : null));
+// The ipc wrapper limits it to our own top-level pages.
+ipc.handle('local-token-get', () => getLocalToken());
 
 // Launch-at-login — Settings UI reads/writes this. openAsHidden only matters
 // on macOS (tray-only launch); ignored elsewhere.
-ipcMain.handle('login-item-get', () => {
+ipc.handle('login-item-get', () => {
   try {
     return !!app.getLoginItemSettings().openAtLogin;
   } catch {
     return false;
   }
 });
-ipcMain.handle('login-item-set', (_, enabled) => {
+ipc.handle('login-item-set', (_, enabled) => {
   try {
     app.setLoginItemSettings({ openAtLogin: !!enabled, openAsHidden: !!enabled });
     return true;
@@ -1223,8 +1256,8 @@ ipcMain.handle('login-item-set', (_, enabled) => {
 // Background mode — single switch that bundles login-item, tray icon, and the
 // global shortcut. Settings UI flips this; persists to userData/preferences.json
 // so the next launch (cold-start or autolaunched) re-applies the same state.
-ipcMain.handle('background-mode-get', () => getBackgroundMode());
-ipcMain.handle('background-mode-set', (_, enabled) => {
+ipc.handle('background-mode-get', () => getBackgroundMode());
+ipc.handle('background-mode-set', (_, enabled) => {
   try {
     const persisted = setBackgroundMode(!!enabled);
     if (enabled) {
@@ -1242,8 +1275,8 @@ ipcMain.handle('background-mode-set', (_, enabled) => {
 // One-time intro video. The renderer asks whether to play it on boot; after
 // the video ends or is skipped it reports back, and we persist the flag so it
 // never plays again. Persisted in userData/preferences.json.
-ipcMain.handle('intro-seen-get', () => getIntroSeen());
-ipcMain.handle('intro-seen-set', () => {
+ipc.handle('intro-seen-get', () => getIntroSeen());
+ipc.handle('intro-seen-set', () => {
   try {
     return !!setIntroSeen(true);
   } catch (err) {
@@ -1253,7 +1286,7 @@ ipcMain.handle('intro-seen-set', () => {
 });
 
 // Handle folder selection
-ipcMain.handle('select-folder', async () => {
+ipc.handle('select-folder', async () => {
   const result = await dialog.showOpenDialog({
     properties: ['openDirectory']
   });
@@ -1272,11 +1305,11 @@ ipcMain.handle('select-folder', async () => {
 });
 
 // Title bar window controls — use mainWindow directly (getFocusedWindow returns null after overlay mode)
-ipcMain.on('window-minimize', () => {
+ipc.on('window-minimize', () => {
   mainWindow?.minimize();
 });
 
-ipcMain.on('window-maximize', () => {
+ipc.on('window-maximize', () => {
   if (mainWindow?.isMaximized()) {
     mainWindow.unmaximize();
   } else {
@@ -1284,7 +1317,7 @@ ipcMain.on('window-maximize', () => {
   }
 });
 
-ipcMain.on('window-close', () => {
+ipc.on('window-close', () => {
   mainWindow?.close();
 });
 
@@ -1297,7 +1330,7 @@ ipcMain.on('window-close', () => {
 // must not break the rest of the app — Glass just silently falls back to
 // the in-renderer translucent surfaces (still looks like soft glass, just
 // without the OS blur of the desktop behind it).
-ipcMain.on('set-glass-mode', (_, enabled) => {
+ipc.on('set-glass-mode', (_, enabled) => {
   if (!mainWindow) return;
   try {
     if (process.platform === 'win32') {
@@ -1333,7 +1366,7 @@ ipcMain.on('set-glass-mode', (_, enabled) => {
 });
 
 // Open OAuth in a popup window (returns when auth completes or window closes)
-ipcMain.handle('open-oauth-window', async (_, url) => {
+ipc.handle('open-oauth-window', async (_, url) => {
   return new Promise((resolve) => {
     const authWindow = new BrowserWindow({
       width: 600,
@@ -1380,7 +1413,7 @@ ipcMain.handle('open-oauth-window', async (_, url) => {
 });
 
 // --- Open external URLs in default browser ---
-ipcMain.on('open-external-url', (_, url) => {
+ipc.on('open-external-url', (_, url) => {
   // tg:// opens the Telegram app directly for the connect flow — several ISPs
   // DNS-block t.me, so the https link can't be the only path. Everything else
   // stays http(s); arbitrary schemes through shell.openExternal are unsafe.
@@ -1396,7 +1429,7 @@ ipcMain.on('open-external-url', (_, url) => {
 // so the renderer can surface it to the user.
 const OFFICE_EXTENSIONS = new Set(['docx', 'xlsx', 'pptx', 'doc', 'xls', 'ppt', 'csv']);
 
-ipcMain.handle('files:open-native', async (_, absolutePath) => {
+ipc.handle('files:open-native', async (_, absolutePath) => {
   if (typeof absolutePath !== 'string' || !absolutePath) {
     return { ok: false, error: 'Invalid path' };
   }
@@ -1422,7 +1455,7 @@ ipcMain.handle('files:open-native', async (_, absolutePath) => {
 
 // Promoted to ipcMain.handle so callers get a pass/fail signal. shell.showItemInFolder
 // has no return; we treat a thrown exception or non-existent path as failure.
-ipcMain.handle('files:reveal-native', async (_, absolutePath) => {
+ipc.handle('files:reveal-native', async (_, absolutePath) => {
   if (typeof absolutePath !== 'string' || !absolutePath || !path.isAbsolute(absolutePath)) {
     return { ok: false, error: 'Invalid path' };
   }
@@ -1439,7 +1472,7 @@ ipcMain.handle('files:reveal-native', async (_, absolutePath) => {
 });
 
 // --- Screen capture for screen-viewing mode ---
-ipcMain.handle('capture-screen', async () => {
+ipc.handle('capture-screen', async () => {
   try {
     const sources = await desktopCapturer.getSources({
       types: ['screen'],
@@ -1465,7 +1498,7 @@ ipcMain.handle('capture-screen', async () => {
 });
 
 // --- Continuous screen capture stream ---
-ipcMain.on('start-screen-stream', (event) => {
+ipc.on('start-screen-stream', (event) => {
   // Prevent duplicate intervals
   if (screenStreamInterval) return;
 
@@ -1498,7 +1531,7 @@ ipcMain.on('start-screen-stream', (event) => {
   }, 2000);
 });
 
-ipcMain.on('stop-screen-stream', () => {
+ipc.on('stop-screen-stream', () => {
   if (screenStreamInterval) {
     clearInterval(screenStreamInterval);
     screenStreamInterval = null;
@@ -1508,7 +1541,7 @@ ipcMain.on('stop-screen-stream', () => {
 // --- Live Assist IPC ---
 // start/stop returns WS URL + readiness; capture-frame is used by Milestone B
 // to supply on-demand JPEG frames when a trigger fires.
-ipcMain.handle('live-assist:start', async () => {
+ipc.handle('live-assist:start', async () => {
   initLiveAssistLoopback();
   const port = getBackendPort();
   if (!port) {
@@ -1522,7 +1555,7 @@ ipcMain.handle('live-assist:start', async () => {
   };
 });
 
-ipcMain.handle('live-assist:stop', async () => {
+ipc.handle('live-assist:stop', async () => {
   // Renderer owns the socket + streams; main only tears down the annotation
   // surface so no marks linger after Live Assist turns off.
   hideAnnotationWindow();
@@ -1532,7 +1565,7 @@ ipcMain.handle('live-assist:stop', async () => {
 // Annotation relay: the overlay control window (which owns the Live Assist
 // WS) forwards drawing payloads here; main routes them to the dedicated
 // annotation window on the right display.
-ipcMain.on('live-annotations:show', (event, payload) => {
+ipc.on('live-annotations:show', (event, payload) => {
   if (!senderOverlayPanel(event)) return;
   if (!payload || !Array.isArray(payload.items)) return;
   let display = null;
@@ -1554,7 +1587,7 @@ ipcMain.on('live-annotations:show', (event, payload) => {
   else deliver();
 });
 
-ipcMain.on('live-annotations:clear', (event) => {
+ipc.on('live-annotations:clear', (event) => {
   if (!senderOverlayPanel(event)) return;
   hideAnnotationWindow();
 });
@@ -1620,7 +1653,7 @@ async function captureActiveDisplayFrame(thumbnailSize, jpegQuality, applyProtec
   }
 }
 
-ipcMain.handle('live-assist:capture-frame', async () => {
+ipc.handle('live-assist:capture-frame', async () => {
   try {
     return await captureActiveDisplayFrame({ width: 1280, height: 720 }, 60, false);
   } catch (err) {
@@ -1639,7 +1672,7 @@ ipcMain.handle('live-assist:capture-frame', async () => {
 // (DAW knobs, map labels). Capture at native width up to this bound instead;
 // the crop sent to the model stays well under any provider image limit.
 const HD_CAPTURE_MAX_WIDTH = 3840;
-ipcMain.handle('live-assist:capture-frame-hd', async () => {
+ipc.handle('live-assist:capture-frame-hd', async () => {
   try {
     const cursor = screen.getCursorScreenPoint();
     const activeDisplay = screen.getDisplayNearestPoint(cursor);
@@ -1674,7 +1707,7 @@ const ACCESSIBILITY_PANE =
 const screenRecordingAtLaunch =
   process.platform === 'darwin' ? systemPreferences.getMediaAccessStatus('screen') : 'granted';
 
-ipcMain.handle('computer-use:check-permissions', () => {
+ipc.handle('computer-use:check-permissions', () => {
   if (process.platform !== 'darwin') {
     // Windows nut.js needs no TCC; treat as ready so the gate is a no-op.
     return { accessibility: 'granted', screenRecording: 'granted', screenRecordingAtLaunch: 'granted' };
@@ -1691,20 +1724,20 @@ ipcMain.handle('computer-use:check-permissions', () => {
 
 // Fires the native "Crux would like to control this computer" prompt that
 // deep-links to the Accessibility pane. No-op off macOS.
-ipcMain.handle('computer-use:request-accessibility', () => {
+ipc.handle('computer-use:request-accessibility', () => {
   if (process.platform !== 'darwin') return { accessibility: 'granted' };
   const granted = systemPreferences.isTrustedAccessibilityClient(true);
   return { accessibility: granted ? 'granted' : 'denied' };
 });
 
-ipcMain.on('computer-use:open-permission-settings', (_, which) => {
+ipc.on('computer-use:open-permission-settings', (_, which) => {
   if (process.platform !== 'darwin') return;
   shell.openExternal(which === 'screen-recording' ? SCREEN_CAPTURE_PANE : ACCESSIBILITY_PANE);
 });
 
 // Clean relaunch so a freshly-granted Screen Recording permission is picked up
 // (macOS only re-reads the TCC decision on a new process launch).
-ipcMain.on('computer-use:relaunch', () => {
+ipc.on('computer-use:relaunch', () => {
   app.relaunch();
   app.quit();
 });
@@ -1718,7 +1751,7 @@ const senderOverlayPanel = (event) => {
   return win && !win.isDestroyed() && overlayPanelWindows.has(win) ? win : null;
 };
 
-ipcMain.on('set-ignore-mouse', (event, ignore, opts) => {
+ipc.on('set-ignore-mouse', (event, ignore, opts) => {
   const win = senderOverlayPanel(event);
   if (win) win.setIgnoreMouseEvents(ignore, opts || {});
 });
@@ -1728,13 +1761,13 @@ ipcMain.on('set-ignore-mouse', (event, ignore, opts) => {
 // presence of resizeOverlayToContent as a feature-detect for the modern overlay
 // (see `windowed` in OverlayRoot). The old overlay:move-by /
 // overlay:control-fullscreen channels are gone — nothing moves or resizes.
-ipcMain.on('overlay:resize-to-content', () => {
+ipc.on('overlay:resize-to-content', () => {
   /* intentionally empty — overlay geometry is fixed; see createOverlayWindow */
 });
 
 // Renderer pushes its current billing.isPaid here so main-process code paths
 // (global shortcut, tray) can refuse to open overlay for unpaid users.
-ipcMain.on('set-paid-status', (_, paid) => {
+ipc.on('set-paid-status', (_, paid) => {
   isUserPaid = !!paid;
 });
 
@@ -1742,7 +1775,7 @@ ipcMain.on('set-paid-status', (_, paid) => {
 // the agent is producing a response can defer the backend shutdown until
 // the response finishes. When the renderer flips back to idle and a
 // shutdown is pending, the deferred path runs.
-ipcMain.on('set-agent-working', (_, working) => {
+ipc.on('set-agent-working', (_, working) => {
   agentWorking = !!working;
   if (!agentWorking && pendingSoftShutdown) {
     void performSoftShutdown();
@@ -1750,12 +1783,12 @@ ipcMain.on('set-agent-working', (_, working) => {
 });
 
 // User clicked the "Restart to update" pill in the TitleBar.
-ipcMain.on('restart-to-update', () => {
+ipc.on('restart-to-update', () => {
   quitAndInstallNow();
 });
 
 // Manual "Check for updates" from Settings.
-ipcMain.handle('updates:check-now', () => checkForUpdatesNow());
+ipc.handle('updates:check-now', () => checkForUpdatesNow());
 
 // Set at boot when the running version differs from the previous run's stamp
 // (first launch after an update). Consumed one-shot by app:get-update-info so
@@ -1766,14 +1799,14 @@ let pendingUpdatedFrom = null;
 // Renderer pulls this on mount: current version plus, on the first call after
 // an update, the version we came from. Pull (vs push) avoids racing a
 // webContents that isn't listening yet.
-ipcMain.handle('app:get-update-info', () => {
+ipc.handle('app:get-update-info', () => {
   const updatedFrom = pendingUpdatedFrom;
   pendingUpdatedFrom = null;
   return { version: app.getVersion(), updatedFrom };
 });
 
 // --- Overlay Mode ---
-ipcMain.on('set-overlay-mode', (_, enabled, payload) => {
+ipc.on('set-overlay-mode', (_, enabled, payload) => {
   if (enabled) {
     // Enabling is driven from the live desktop renderer, so a main window must
     // exist; bail if it somehow doesn't.
@@ -1812,7 +1845,7 @@ ipcMain.on('set-overlay-mode', (_, enabled, payload) => {
 });
 
 // --- Overlay session update forwarding ---
-ipcMain.on('overlay-session-update', (_, sessionId) => {
+ipc.on('overlay-session-update', (_, sessionId) => {
   mainWindow?.webContents.send('overlay-session-update', sessionId);
 });
 
@@ -1820,7 +1853,7 @@ ipcMain.on('overlay-session-update', (_, sessionId) => {
 // it changes, so the main process always knows the live session for the global
 // shortcut — even while the reporting window is hidden. Not persisted: soft-close
 // wipes it so a cold shortcut from the tray starts fresh.
-ipcMain.on('current-session:update', (_, sessionId) => {
+ipc.on('current-session:update', (_, sessionId) => {
   currentSessionId = sessionId || null;
 });
 

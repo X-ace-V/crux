@@ -108,9 +108,10 @@ const MainLayout = () => {
     }
   }, [dropEnabled]);
 
+  // preventDefault always (even on Settings): a default drop would navigate the window to the dropped file/link.
   const handleDragOver = useCallback((e: React.DragEvent) => {
-    if (!dropEnabled) return;
     e.preventDefault();
+    if (!dropEnabled) return;
     e.stopPropagation();
   }, [dropEnabled]);
 
@@ -125,8 +126,8 @@ const MainLayout = () => {
   }, [dropEnabled]);
 
   const handleDrop = useCallback((e: React.DragEvent) => {
-    if (!dropEnabled) return;
     e.preventDefault();
+    if (!dropEnabled) return;
     e.stopPropagation();
     dragCounter.current = 0;
     setIsDragging(false);

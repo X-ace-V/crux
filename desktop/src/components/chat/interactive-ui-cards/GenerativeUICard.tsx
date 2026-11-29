@@ -65,6 +65,7 @@ ${html}
     const currentCardId = cardId.current;
     const handler = (e: MessageEvent) => {
       if (
+        e.source === iframeRef.current?.contentWindow &&
         e.data?.type === 'gen-ui-resize' &&
         e.data.id === currentCardId &&
         typeof e.data.height === 'number'
