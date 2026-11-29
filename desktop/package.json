@@ -38,8 +38,7 @@
     "files": [
       "dist/**/*",
       "electron/*.js",
-      "electron/preload.cjs",
-      "build/**/*"
+      "electron/preload.cjs"
     ],
     "asarUnpack": [
       "**/*.node",
@@ -162,7 +161,8 @@
           "filter": [
             "**/*",
             "!linux-x64/**",
-            "!win32-x64/**"
+            "!win32-x64/**",
+            "!darwin-x64/**"
           ]
         },
         {
@@ -192,6 +192,10 @@
           "from": "../backend/dist-local/chrome-native-host.sh",
           "to": "backend/chrome-native-host.sh"
         }
+      ],
+      "files": [
+        "build/iconTemplate*.png",
+        "build/icon.icns"
       ]
     },
     "win": {
@@ -240,6 +244,10 @@
           "from": "../backend/dist-local/chrome-native-host.bat",
           "to": "backend/chrome-native-host.bat"
         }
+      ],
+      "files": [
+        "build/icon-mark-32.png",
+        "build/icon-mark.ico"
       ]
     },
     "nsis": {
