@@ -373,9 +373,14 @@ const routeApprovedMessage = async (
     }
   } else {
     log.info(`${tag} routing as AI prompt (len=${(msg.text ?? '').length})`);
-    await sendToAI(msg, adapter);
+    if (agentForTests) agentForTests(msg);
+    else await sendToAI(msg, adapter);
   }
 };
+
+// Tests only: replaces the agent so a smoke test can never spawn a real opencode.
+let agentForTests: ((msg: ChannelMessage) => void) | null = null;
+export const setAgentForTests = (fn: (msg: ChannelMessage) => void): void => { agentForTests = fn; };
 
 // ── AI Message Pipeline ──
 

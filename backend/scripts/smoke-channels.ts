@@ -175,6 +175,7 @@ const E_OWNER = 'me@example.com';
 const E_PASS = 'pw-good';
 type Mail = { uid: number; from: string; src: string };
 const mailbox: Mail[] = [];
+const sentBox: Mail[] = [];
 const flagged: number[] = [];
 const fullFetched: number[] = [];
 const imapConns = new Set<tls.TLSSocket>();
@@ -185,9 +186,10 @@ const addMail = (from: string, src: string) => {
   mailbox.push({ uid: nextUid++, from, src });
   for (const c of imapConns) c.write(`* ${mailbox.length} EXISTS\r\n`);
 };
-const inSet = (set: string, uid: number) => set.split(',').some((part) => {
+const addSent = (src: string) => { sentBox.push({ uid: sentBox.length + 1, from: E_OWNER, src }); };
+const inSet = (set: string, uid: number, box: Mail[]) => set.split(',').some((part) => {
   const [a, b] = part.split(':');
-  const max = Math.max(...mailbox.map((m) => m.uid), 0);
+  const max = Math.max(...box.map((m) => m.uid), 0);
   const lo = Number(a);
   const hi = b === undefined ? lo : b === '*' ? Math.max(max, lo) : Number(b);
   return uid >= Math.min(lo, hi) && uid <= Math.max(lo, hi);
@@ -195,7 +197,8 @@ const inSet = (set: string, uid: number) => set.split(',').some((part) => {
 const fakeImap = tls.createServer(tlsOpts, (sock) => {
   let buf = '';
   let idleTag = '';
-  sock.write('* OK [CAPABILITY IMAP4rev1 IDLE UIDPLUS] fake ready\r\n');
+  let box = mailbox;
+  sock.write('* OK [CAPABILITY IMAP4rev1 IDLE UIDPLUS SPECIAL-USE] fake ready\r\n');
   sock.on('close', () => imapConns.delete(sock));
   sock.on('error', () => {});
   sock.on('data', (d) => {
@@ -208,29 +211,46 @@ const fakeImap = tls.createServer(tlsOpts, (sock) => {
       const [tag, ...rest] = line.split(' ');
       const cmd = (rest[0] ?? '').toUpperCase();
       const ok = (t = 'done') => sock.write(`${tag} OK ${t}\r\n`);
-      if (cmd === 'CAPABILITY') { sock.write('* CAPABILITY IMAP4rev1 IDLE UIDPLUS\r\n'); ok(); }
+      if (cmd === 'CAPABILITY') { sock.write('* CAPABILITY IMAP4rev1 IDLE UIDPLUS SPECIAL-USE\r\n'); ok(); }
       else if (cmd === 'LOGIN') {
         const args = [...line.matchAll(/"((?:[^"\\]|\\.)*)"|(\S+)/g)].slice(2).map((m) => m[1] ?? m[2]);
         if (args[0] === E_OWNER && args[1] === E_PASS) ok('logged in');
         else sock.write(`${tag} NO [AUTHENTICATIONFAILED] bad login\r\n`);
       } else if (cmd === 'SELECT' || cmd === 'EXAMINE') {
-        imapConns.add(sock);
-        sock.write(`* ${mailbox.length} EXISTS\r\n* 0 RECENT\r\n* FLAGS (\\Seen)\r\n* OK [UIDVALIDITY 7] v\r\n* OK [UIDNEXT ${nextUid}] n\r\n`);
-        ok('[READ-WRITE] selected');
+        const inbox = /^"?INBOX"?$/i.test(rest.slice(1).join(' '));
+        box = inbox ? mailbox : sentBox;
+        if (inbox) imapConns.add(sock); else imapConns.delete(sock);
+        sock.write(`* ${box.length} EXISTS\r\n* 0 RECENT\r\n* FLAGS (\\Seen)\r\n* OK [UIDVALIDITY ${inbox ? 7 : 8}] v\r\n* OK [UIDNEXT ${inbox ? nextUid : sentBox.length + 1}] n\r\n`);
+        ok(cmd === 'EXAMINE' ? '[READ-ONLY] examined' : '[READ-WRITE] selected');
+      } else if (cmd === 'LIST') {
+        // Sent folder found only by its \Sent special-use flag (the name matches no fallback).
+        const pattern = /"([^"]*)"$/.exec(line)?.[1];
+        if (pattern === '') sock.write('* LIST (\\Noselect) "/" ""\r\n');
+        if (pattern === '*' || pattern === 'INBOX') sock.write('* LIST (\\HasNoChildren) "/" "INBOX"\r\n');
+        if (pattern === '*') sock.write('* LIST (\\HasNoChildren \\Sent) "/" "Outbox Copies"\r\n');
+        ok();
+      } else if (cmd === 'UID' && /^SEARCH$/i.test(rest[1] ?? '')) {
+        const want = /HEADER MESSAGE-ID "?([^"\s]+)"?/i.exec(line)?.[1]?.toLowerCase() ?? '';
+        const hits = box.filter((m) => want && (/^message-id:(.*)$/im.exec(m.src)?.[1] ?? '').toLowerCase().includes(want)).map((m) => m.uid);
+        sock.write(`* SEARCH${hits.map((u) => ` ${u}`).join('')}\r\n`);
+        ok();
       } else if (cmd === 'IDLE') { idleTag = tag; sock.write('+ idling\r\n'); }
       else if (cmd === 'LOGOUT') { sock.write(`* BYE bye\r\n`); ok(); sock.end(); }
       else if (cmd === 'UID' && /^(FETCH|STORE)$/i.test(rest[1] ?? '')) {
         const set = rest[2];
         const items = rest.slice(3).join(' ').toUpperCase();
-        mailbox.forEach((m, idx) => {
-          if (!inSet(set, m.uid)) return;
+        box.forEach((m, idx) => {
+          if (!inSet(set, m.uid, box)) return;
           if (/^STORE$/i.test(rest[1])) { flagged.push(m.uid); sock.write(`* ${idx + 1} FETCH (UID ${m.uid} FLAGS (\\Seen))\r\n`); return; }
-          if (items.includes('BODY')) {
-            fullFetched.push(m.uid);
+          if (items.includes('HEADER.FIELDS')) {
+            const ar = m.src.split('\r\n\r\n')[0].split('\r\n').filter((l) => /^authentication-results:/i.test(l)).map((l) => `${l}\r\n`).join('') + '\r\n';
+            sock.write(`* ${idx + 1} FETCH (UID ${m.uid} BODY[HEADER.FIELDS (AUTHENTICATION-RESULTS)] {${Buffer.byteLength(ar)}}\r\n${ar})\r\n`);
+          } else if (items.includes('BODY')) {
+            if (box === mailbox) fullFetched.push(m.uid);
             sock.write(`* ${idx + 1} FETCH (UID ${m.uid} BODY[] {${Buffer.byteLength(m.src)}}\r\n${m.src})\r\n`);
           } else {
             const [local, host] = m.from.split('@');
-            sock.write(`* ${idx + 1} FETCH (UID ${m.uid} ENVELOPE ("Mon, 1 Jan 2024 00:00:00 +0000" "hi" ((NIL NIL "${local}" "${host}")) ((NIL NIL "${local}" "${host}")) ((NIL NIL "${local}" "${host}")) ((NIL NIL "me" "example.com")) NIL NIL NIL "<x${m.uid}@t>"))\r\n`);
+            sock.write(`* ${idx + 1} FETCH (UID ${m.uid} ENVELOPE ("Mon, 1 Jan 2024 00:00:00 +0000" "hi" ((NIL NIL "${local}" "${host}")) ((NIL NIL "${local}" "${host}")) ((NIL NIL "${local}" "${host}")) ((NIL NIL "me" "example.com")) NIL NIL NIL "${/^message-id:\s*(\S+)/im.exec(m.src)?.[1] ?? ''}"))\r\n`);
           }
         });
         ok();
@@ -304,6 +324,9 @@ const main = async () => {
 
   // ── Router gate (fake adapter) ──
   const router = await import('../channels/channelRouter.js');
+  // Never let a test message reach the real agent (it would spawn opencode).
+  const agentCalls: string[] = [];
+  router.setAgentForTests((m) => { agentCalls.push(m.text); });
   const replies: string[] = [];
   let authorized = false;
   const fake: any = {
@@ -500,17 +523,17 @@ const main = async () => {
   await call('DELETE', '/api/channels/discord');
   check('discord: disconnect forgets token + pairing', !router.getOwnedAdapter(router.LOCAL_OWNER, 'discord') && !fs.readFileSync(dCfgPath, 'utf8').includes('secretsEnc'));
 
-  // ── Email: spoof rule (unit) ──
-  const { simpleParser } = await import('mailparser');
-  const { passesAuthResults } = await import('../channels/email/emailParse.js');
-  const ar = async (headers: string) => passesAuthResults(await simpleParser(`${headers}From: ${E_OWNER}\r\nSubject: x\r\n\r\nbody\r\n`), 'example.com');
-  check('email auth: no Authentication-Results -> From-only trust', await ar(''));
-  check('email auth: dkim=pass aligned (header.i=@example.com) -> pass', await ar('Authentication-Results: mx.example.com; dkim=pass header.i=@example.com header.s=x; spf=fail smtp.mailfrom=a@evil.com\r\n'));
-  check('email auth: spf=pass on a subdomain -> pass', await ar('Authentication-Results: mx.example.com; spf=pass (ok) smtp.mailfrom=bounce@mail.example.com\r\n'));
-  check('email auth: dkim+spf pass for ANOTHER domain -> fail', !(await ar('Authentication-Results: mx.example.com; dkim=pass header.d=evil.com; spf=pass smtp.mailfrom=x@evil.com\r\n')));
-  check('email auth: dmarc=fail -> fail even with aligned dkim', !(await ar('Authentication-Results: mx; dkim=pass header.d=example.com; dmarc=fail header.from=example.com\r\n')));
-  check('email auth: only the topmost header counts (forged lower pass)', !(await ar('Authentication-Results: mx.example.com; spf=fail smtp.mailfrom=x@evil.com\r\nAuthentication-Results: mx.example.com; dkim=pass header.d=example.com\r\n')));
-  check('email auth: lookalike domain notexample.com is not aligned', !(await ar('Authentication-Results: mx; dkim=pass header.d=notexample.com\r\n')));
+  // ── Email: spoof rule (unit; the Sent-mailbox half is tested end to end below) ──
+  const { authVerdict, topAuthResults } = await import('../channels/email/emailParse.js');
+  const ar = (headers: string) => authVerdict(topAuthResults(`${headers}From: ${E_OWNER}\r\n`), 'example.com');
+  check('email auth: no Authentication-Results -> none (needs the Sent check)', ar('') === 'none');
+  check('email auth: dmarc=pass aligned -> pass', ar('Authentication-Results: mx.example.com; dmarc=pass header.from=example.com\r\n') === 'pass');
+  check('email auth: dkim=pass aligned (header.i=@example.com, folded header) -> pass', ar('Authentication-Results: mx.example.com;\r\n dkim=pass header.i=@example.com header.s=x; spf=fail smtp.mailfrom=a@evil.com\r\n') === 'pass');
+  check('email auth: spf=pass on a subdomain -> pass', ar('Authentication-Results: mx.example.com; spf=pass (ok) smtp.mailfrom=bounce@mail.example.com\r\n') === 'pass');
+  check('email auth: dkim+spf pass for ANOTHER domain -> none', ar('Authentication-Results: mx.example.com; dkim=pass header.d=evil.com; spf=pass smtp.mailfrom=x@evil.com\r\n') === 'none');
+  check('email auth: dmarc=fail -> fail even with aligned dkim', ar('Authentication-Results: mx; dkim=pass header.d=example.com; dmarc=fail header.from=example.com\r\n') === 'fail');
+  check('email auth: only the topmost header counts (forged lower pass)', ar('Authentication-Results: mx.example.com; spf=fail smtp.mailfrom=x@evil.com\r\nAuthentication-Results: mx.example.com; dkim=pass header.d=example.com\r\n') === 'none');
+  check('email auth: lookalike domain notexample.com is not aligned', ar('Authentication-Results: mx; dkim=pass header.d=notexample.com\r\n') === 'none');
 
   // ── Email end to end: real imapflow + nodemailer against the fakes ──
   manager.setEmailTlsForTests({ rejectUnauthorized: false });
@@ -546,7 +569,23 @@ const main = async () => {
   await sleep(600);
   check('email: stranger + spoofed owner never reach the router, no reply sent', eReached.length === 0 && smtpSent.length === 0);
   check('email: stranger mail never downloaded or flagged', !fullFetched.includes(strangerUid) && !flagged.includes(strangerUid));
-  addMail(E_OWNER, mkMail({ from: `Me <${E_OWNER}>`, id: 'own-1@example.com', subject: 'Status', text: '/help' }));
+  // Spoofing: From = owner, no Authentication-Results, nothing in Sent.
+  addMail(E_OWNER, mkMail({ from: E_OWNER, id: 'forged-1@example.com', text: '/help' }));
+  const forgedUid = nextUid - 1;
+  // dmarc=fail is dropped even though Sent holds the same mail.
+  const dmarcFail = mkMail({ from: E_OWNER, id: 'dfail@example.com', text: '/help' });
+  addSent(dmarcFail);
+  addMail(E_OWNER, `Authentication-Results: mx.example.com; dmarc=fail header.from=example.com\r\n${dmarcFail}`);
+  // Message-ID copied from a real Sent mail, new body: dropped.
+  addSent(mkMail({ from: E_OWNER, id: 'real-1@example.com', text: 'lunch at noon?' }));
+  addMail(E_OWNER, mkMail({ from: E_OWNER, id: 'real-1@example.com', text: '/help' }));
+  await sleep(800);
+  check('email: spoofed owner (no auth, not in Sent) dropped without downloading the body, no reply', eReached.length === 0 && smtpSent.length === 0 && !fullFetched.includes(forgedUid) && !flagged.includes(forgedUid));
+  check('email: dmarc=fail dropped even when in Sent; copied Message-ID with another body dropped', eReached.length === 0 && smtpSent.length === 0);
+  // Self-sent mail without Authentication-Results (Gmail) passes via its Sent copy.
+  const own1 = mkMail({ from: `Me <${E_OWNER}>`, id: 'own-1@example.com', subject: 'Status', text: '/help' });
+  addSent(own1);
+  addMail(E_OWNER, own1);
   check('email: owner mail reaches the router and gets a reply to the owner only', await waitFor(() => eReached.length === 1 && smtpSent.length >= 1) && smtpSent.every((m) => m.rcpt.join() === E_OWNER));
   const reply = smtpSent[0]?.data ?? '';
   check('email: reply is threaded and marked Auto-Submitted', /In-Reply-To: <own-1@example.com>/i.test(reply) && /Auto-Submitted: auto-replied/i.test(reply) && /Subject: Re: Status/.test(reply));
@@ -554,7 +593,9 @@ const main = async () => {
   addMail(E_OWNER, reply.replace(/\r\n\.\./g, '\r\n.'));
   addMail(E_OWNER, mkMail({ from: E_OWNER, id: 'own-2@example.com', text: '/help', extra: 'Authentication-Results: mx.example.com; dkim=pass header.i=@example.com\r\n' }));
   check('email: aligned-auth owner mail processed, own reply landing in the inbox is not (no loop)', await waitFor(() => eReached.length === 2) && (await sleep(300), eReached.length === 2));
-  await waitFor(() => smtpSent.length >= sentBefore + 1);
+  addMail(E_OWNER, mkMail({ from: E_OWNER, id: 'own-3@example.com', text: '/help', extra: 'Authentication-Results: mx.example.com; dmarc=pass header.from=example.com\r\n' }));
+  check('email: dmarc=pass owner mail processed', await waitFor(() => eReached.length === 3));
+  await waitFor(() => smtpSent.length >= sentBefore + 2);
   const sentAfter = smtpSent.length;
   const seenDisk = JSON.parse(fs.readFileSync(eSeenPath, 'utf8'));
   check('email: processed ids + watermark persisted', seenDisk.lastSeenUid === nextUid - 1 && seenDisk.ids.includes('own-1@example.com') && seenDisk.ids.includes('own-2@example.com'));
@@ -612,6 +653,7 @@ const main = async () => {
   check('whatsapp: status lists the linked phone', waStatus?.configured === true && waStatus.phone === '15551234567');
   check('whatsapp: disconnect wipes the auth dir + config', (await call('DELETE', '/api/channels/whatsapp')).status === 200 && !fs.existsSync(waAuth) && !chCfg.loadChannelConfig('whatsapp'));
 
+  check('no test message reached the agent', agentCalls.length === 0);
   await manager.stopAllChannels();
   await app.close();
   dGateway.close();

@@ -50,7 +50,8 @@ Click Connect. Crux checks the IMAP and SMTP logins before saving anything.
 
 - Mail from anyone not on the allowed list is ignored. Crux doesn't download it, doesn't mark it read, and doesn't reply.
 - Mail that was already in the mailbox when you connected is never processed. Each processed email is remembered, so a restart doesn't run it twice.
-- Spoofing check: your provider adds an `Authentication-Results` header to mail it receives. When that header is there, Crux requires DMARC, DKIM or SPF to pass for the sender's own domain, otherwise the email is dropped. Only the top header (the one your provider added) counts.
-- Limitation: mail you send to yourself usually has no such header, so Crux trusts the From address for it. If your provider never adds the header, a forged From address could get through. Use a provider that does (Gmail, iCloud, Outlook and Fastmail all do), and keep the allowed list short.
+- Spoofing check: your provider adds an `Authentication-Results` header to mail it receives. Crux accepts an email when that header (only the top one, the one your provider added) shows DMARC, DKIM or SPF passing for the sender's own domain. If DMARC failed, the email is dropped.
+- Mail you send to yourself often has no such header. Crux then looks for the same email in your own Sent folder (it must have the same Message-ID, be addressed to you, and have the same text). Only you can put mail in your Sent folder, so a forged From address is dropped. This works only for the connected address. Other allowed senders need a passing header.
+- Anything that fails these checks is dropped silently, with no reply.
 - Crux's replies are marked as automatic, so they never trigger another run when they land back in your inbox.
 - The app password is stored encrypted on this computer. Disconnect deletes it.

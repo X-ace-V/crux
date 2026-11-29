@@ -126,30 +126,36 @@ export const isAutomated = (parsed: ParsedMail): boolean => {
   return false;
 };
 
-// Spoofing gate for an allowlisted From. The receiving provider prepends its own
-// Authentication-Results header, so only the TOPMOST one is trusted (lower ones
-// may be forged by the sender). Rule:
-//   - header present: pass only if dmarc=pass for the From domain, or dkim=pass
-//     with header.d/header.i aligned to it, or spf=pass with smtp.mailfrom aligned
-//     to it; dmarc=fail always fails.
-//   - header absent: From-only trust. Gmail and others don't stamp mail you send to
-//     yourself, which is the default allowlist. Limitation: a provider that never
-//     stamps inbound mail leaves this channel trusting the From header alone.
+// Spoofing gate for an allowlisted From, part 1 (part 2, the Sent-mailbox check,
+// lives in emailService). The receiving provider prepends its own
+// Authentication-Results header, so only the TOPMOST one is trusted (lower ones may
+// be forged by the sender). Verdict:
+//   'fail': dmarc=fail. Always dropped.
+//   'pass': dmarc=pass for the From domain, or dkim=pass with header.d/header.i
+//           aligned to it, or spf=pass with smtp.mailfrom aligned to it.
+//   'none': no header, or no aligned pass. Only accepted if the account's own Sent
+//           mailbox holds the same message (Gmail doesn't stamp mail to yourself).
 // Aligned = same domain or one is a subdomain of the other (relaxed alignment
 // without the public-suffix lookup).
-export const passesAuthResults = (parsed: ParsedMail, fromDomain: string): boolean => {
-  const line = parsed.headerLines?.find((h) => h.key === 'authentication-results')?.line;
-  if (!line) return true;
-  const ar = line.replace(/^[^:]*:/, '').replace(/\r?\n\s+/g, ' ').toLowerCase();
+export type AuthVerdict = 'pass' | 'fail' | 'none';
+
+/** First Authentication-Results field of a raw header block, unfolded. */
+export const topAuthResults = (rawHeaders: string): string | undefined => {
+  const m = /(?:^|\r?\n)authentication-results:([^\r\n]*(?:\r?\n[ \t][^\r\n]*)*)/i.exec(rawHeaders);
+  return m ? m[1].replace(/\r?\n[ \t]+/g, ' ') : undefined;
+};
+
+export const authVerdict = (arValue: string | undefined, fromDomain: string): AuthVerdict => {
   const from = fromDomain.toLowerCase();
-  if (!from) return false;
+  if (!arValue || !from) return 'none';
+  const results = arValue.toLowerCase().split(';').map((r) => r.trim());
+  if (results.some((r) => /^dmarc=fail\b/.test(r))) return 'fail';
   const aligned = (d?: string) => !!d && (d === from || from.endsWith(`.${d}`) || d.endsWith(`.${from}`));
-  const results = ar.split(';').map((r) => r.trim());
-  if (results.some((r) => /^dmarc=fail\b/.test(r))) return false;
-  return results.some((r) => {
+  const pass = results.some((r) => {
     if (/^dmarc=pass\b/.test(r)) return aligned(/header\.from=([^\s;]+)/.exec(r)?.[1]);
     if (/^dkim=pass\b/.test(r)) return aligned(/header\.[di]=(?:[^@\s;]*@)?([^\s;]+)/.exec(r)?.[1]);
     if (/^spf=pass\b/.test(r)) return aligned(/smtp\.mailfrom=(?:[^@\s;]*@)?([^\s;]+)/.exec(r)?.[1]);
     return false;
   });
+  return pass ? 'pass' : 'none';
 };

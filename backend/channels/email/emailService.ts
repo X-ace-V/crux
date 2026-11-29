@@ -9,13 +9,14 @@
 // memory; after a restart an old thread gets no reply rather than a guessed one.
 //
 // Mail from anyone else is never fetched beyond its envelope, never flagged, and
-// never answered (no spam reflector). Processed UIDs + Message-IDs are persisted so
+// never answered (no spam reflector). Allowlisted mail must also prove it isn't
+// spoofed (verifySender) before its body is downloaded. Processed UIDs + Message-IDs are persisted so
 // a restart never hands the same mail to the agent twice.
 
 import fs from 'fs';
 import { ImapFlow } from 'imapflow';
 import nodemailer, { type Transporter } from 'nodemailer';
-import { simpleParser } from 'mailparser';
+import { simpleParser, type ParsedMail } from 'mailparser';
 import type { ChannelAdapter, ChannelMessage, ChannelType, MenuItem } from '../../types/channel.js';
 import { safeReadJSON } from '../../services/storage/storage.js';
 import { writeOwnerOnlyJSON } from '../channelConfig.js';
@@ -26,7 +27,8 @@ import {
   extractMessageIds,
   normalizeSubject,
   isAutomated,
-  passesAuthResults,
+  authVerdict,
+  topAuthResults,
   stripQuotedReply,
   htmlToText,
 } from './emailParse.js';
@@ -66,6 +68,8 @@ export const IMAP_STARTTLS_PORTS = [143];
 export const SMTP_STARTTLS_PORTS = [25, 587];
 
 const log = createLogger('EMAIL');
+
+const mailText = (p: ParsedMail): string => (p.text || htmlToText(p.html) || '').replace(/\s+/g, ' ').trim();
 
 const RECONNECT_BASE_MS = 5_000;
 const RECONNECT_MAX_MS = 5 * 60_000;
@@ -238,17 +242,18 @@ export class EmailService implements ChannelAdapter {
     if (this.processing) { this.rerun = true; return; }
     this.processing = true;
     try {
-      const fresh: { uid: number; from: string }[] = [];
+      const fresh: { uid: number; from: string; messageId: string }[] = [];
       for await (const msg of client.fetch(`${this.seen.lastSeenUid + 1}:*`, { uid: true, envelope: true }, { uid: true })) {
         // IMAP `N:*` returns the highest UID when N exceeds it: skip anything at/below the watermark.
-        if (msg.uid > this.seen.lastSeenUid) fresh.push({ uid: msg.uid, from: normalizeAddress(msg.envelope?.from?.[0]?.address) });
+        if (msg.uid > this.seen.lastSeenUid) fresh.push({ uid: msg.uid, from: normalizeAddress(msg.envelope?.from?.[0]?.address), messageId: msg.envelope?.messageId ?? '' });
       }
-      for (const { uid, from } of fresh.sort((a, b) => a.uid - b.uid)) {
+      for (const { uid, from, messageId } of fresh.sort((a, b) => a.uid - b.uid)) {
         let out: ChannelMessage | null = null;
         if (this.allow.has(from)) {
           try {
-            const full = await client.fetchOne(String(uid), { uid: true, source: true }, { uid: true });
-            if (full && full.source) out = await this.handleRaw(uid, full.source);
+            const proof = await this.verifySender(client, uid, from, messageId);
+            const full = proof && await client.fetchOne(String(uid), { uid: true, source: true }, { uid: true });
+            if (proof && full && full.source) out = await this.handleRaw(uid, full.source, proof.sentText);
           } catch (err) {
             log.warn(`failed to handle uid=${uid}: ${errMsg(err)}`);
           }
@@ -268,7 +273,50 @@ export class EmailService implements ChannelAdapter {
     }
   }
 
-  private async handleRaw(uid: number, source: Buffer): Promise<ChannelMessage | null> {
+  // Spoofing gate, decided on headers only so a forged mail is never downloaded.
+  // Accept: the provider's topmost Authentication-Results passes for the From domain,
+  // or (no pass, no dmarc=fail) the mail is from this account and its own Sent
+  // mailbox holds it. Anything else is dropped silently.
+  private async verifySender(client: ImapFlow, uid: number, from: string, messageId: string): Promise<{ sentText?: string } | null> {
+    const hdr = await client.fetchOne(String(uid), { uid: true, headers: ['authentication-results'] }, { uid: true });
+    const verdict = authVerdict(topAuthResults(hdr && hdr.headers ? hdr.headers.toString('utf8') : ''), from.split('@')[1] ?? '');
+    if (verdict === 'pass') return {};
+    if (verdict === 'none' && from === normalizeAddress(this.account.address)) {
+      const sentText = await this.findSentCopy(client, messageId);
+      if (sentText !== null) return { sentText };
+    }
+    log.warn(`drop uid=${uid}: ${verdict === 'fail' ? 'dmarc=fail' : 'not authenticated and not in Sent'} for ${maskEmail(from)} (possible spoof)`);
+    return null;
+  }
+
+  // Only the owner can put mail in their Sent mailbox. The copy must carry this
+  // Message-ID, be addressed to this account, and (checked in handleRaw) have the same
+  // text, so a copied Message-ID with a new body doesn't pass. Returns that text.
+  private async findSentCopy(client: ImapFlow, messageId: string): Promise<string | null> {
+    const id = normalizeMessageId(messageId);
+    if (!id) return null;
+    // imapflow sets specialUse from the \Sent flag, else from common folder names.
+    const sent = (await client.list()).find((m) => m.specialUse === '\\Sent')?.path;
+    if (!sent) return null;
+    const own = normalizeAddress(this.account.address);
+    await client.mailboxOpen(sent, { readOnly: true });
+    try {
+      const uids = await client.search({ header: { 'message-id': id } }, { uid: true });
+      for (const sUid of uids || []) {
+        const m = await client.fetchOne(String(sUid), { uid: true, source: true }, { uid: true });
+        if (!m || !m.source) continue;
+        const p = await simpleParser(m.source);
+        const to = [p.to, p.cc].flat().flatMap((a) => a?.value ?? []).map((a) => normalizeAddress(a.address));
+        if (normalizeMessageId(p.messageId) === id && to.includes(own)) return mailText(p);
+      }
+      return null;
+    } finally {
+      // Back to INBOX for IDLE and the remaining UIDs; if that fails, reconnect rather than read the wrong mailbox.
+      await client.mailboxOpen('INBOX').catch(() => client.close());
+    }
+  }
+
+  private async handleRaw(uid: number, source: Buffer, sentText?: string): Promise<ChannelMessage | null> {
     const parsed = await simpleParser(source);
     const from = normalizeAddress(parsed.from?.value?.[0]?.address);
     if (!this.allow.has(from)) return null;
@@ -277,8 +325,8 @@ export class EmailService implements ChannelAdapter {
       log.info(`drop uid=${uid}: automated mail`);
       return null;
     }
-    if (!passesAuthResults(parsed, from.split('@')[1] ?? '')) {
-      log.warn(`drop uid=${uid}: Authentication-Results does not verify ${maskEmail(from)} (possible spoof)`);
+    if (sentText !== undefined && mailText(parsed) !== sentText) {
+      log.warn(`drop uid=${uid}: Sent copy has different text (possible spoof)`);
       return null;
     }
 
