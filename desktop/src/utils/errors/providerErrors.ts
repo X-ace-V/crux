@@ -9,8 +9,7 @@ export const providerErrors: Record<string, ErrorEntry> = {
   // opencode Zen/Go paid model without billing. The backend prefers the real
   // message (which carries the exact billing link); this is the fallback.
   PAYMENT_REQUIRED:    { title: 'Payment Required', message: 'This model needs a payment method on your opencode account.', severity: 'error' },
-  // Backend watchdog escape — the model produced no events for 45s. Most
-  // commonly the API key is exhausted or the provider is rate-limiting.
-  PROVIDER_NO_PROGRESS:{ title: 'Model Not Responding', message: 'No response from the model. Your API key may be exhausted or the provider is rate-limiting. Check your provider account or try a different model.', severity: 'error' },
+  // Backend watchdog escape: the model produced no events for 60s.
+  PROVIDER_NO_PROGRESS:{ title: 'Model Not Responding', message: "The model didn't respond. Check your connection or try another model.", severity: 'error' },
   INVALID_AGENT:       { title: 'Invalid Agent', message: 'Selected agent is unavailable.', severity: 'error' },
 };

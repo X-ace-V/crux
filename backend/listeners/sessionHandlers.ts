@@ -12,6 +12,7 @@ import {
   runWithUserDb,
 } from '../services/storage/database.js';
 import { PROVIDER } from '../utils/errors/codes.js';
+import { classifyProviderError } from '../utils/errors/providerErrors.js';
 import {
   addFileDiffPart,
   getFinalText,
@@ -65,6 +66,10 @@ export const handleSessionStatus = (properties: SessionStatusProperties, session
   // Stale diffs from previous turn must not bleed into a new session
   if (status === 'started' || status?.state === 'started') {
     sessionState.pendingDiffs = [];
+  }
+
+  if (status?.type === 'retry' && typeof status.message === 'string' && status.message) {
+    sessionState.lastRetryError = status.message;
   }
 
   sendSSE('session_status', { status, sessionId: sessionState.sessionId });
@@ -338,6 +343,7 @@ export const clearNoProgressWatchdog = (sessionState: SessionState): void => {
 
 export const armNoProgressWatchdog = (sessionState: SessionState): void => {
   clearNoProgressWatchdog(sessionState);
+  sessionState.lastRetryError = null;
   const sessionId = sessionState.sessionId;
   sessionState.noProgressWatchdog = setTimeout(() => {
     sessionState.noProgressWatchdog = null;
@@ -348,10 +354,13 @@ export const armNoProgressWatchdog = (sessionState: SessionState): void => {
     // unblock the user's spinner.
     log.warn(`[NO_PROGRESS] ${sessionId} produced no events for ${NO_PROGRESS_WINDOW_MS / 1000}s - surfacing synthetic stuck error`);
 
+    const { lastRetryError } = sessionState;
     sendSSE('error', {
       sessionId,
-      code: PROVIDER.NO_PROGRESS,
-      message: 'The model stopped responding. This usually means the API key is exhausted or the provider is rate-limiting.',
+      // A known retry reason gets the same code a session.error with that text would.
+      code: lastRetryError ? classifyProviderError({ message: lastRetryError }) : PROVIDER.NO_PROGRESS,
+      message: "The model didn't respond. Check your connection or try another model."
+        + (lastRetryError ? ` Last error: ${lastRetryError.slice(0, 200)}` : ''),
       provider: sessionState.currentProvider,
       model: sessionState.currentModel,
     });

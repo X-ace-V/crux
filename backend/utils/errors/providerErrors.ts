@@ -2,7 +2,7 @@
 // Classifies raw provider/SDK errors into error codes.
 // Used by messageHandlers.ts when surfacing provider errors via SSE.
 
-import { AUTH, RATE_LIMIT, PROVIDER } from './codes.js';
+import { AUTH, RATE_LIMIT, PROVIDER, NETWORK } from './codes.js';
 
 interface ProviderErrorInfo {
   name?: string;
@@ -26,6 +26,8 @@ const PATTERN_MAP: [RegExp, string][] = [
   [/Request too large/i, RATE_LIMIT.TOO_LARGE],
   [/unauthorized|invalid.*key/i, AUTH.KEY_INVALID],
   [/forbidden/i, AUTH.ACCESS_DENIED],
+  // Before not.?found: "getaddrinfo ENOTFOUND opencode.ai" is a DNS failure, not a missing model.
+  [/ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENETUNREACH|EHOSTUNREACH|unable to connect/i, NETWORK.ERROR],
   [/not.?found|ModelNotFound/i, PROVIDER.MODEL_NOT_FOUND],
   [/content.?filter|safety|blocked/i, PROVIDER.CONTENT_FILTERED],
   [/overloaded|capacity/i, PROVIDER.OVERLOADED],

@@ -149,6 +149,9 @@ export interface SessionState {
   // silently retrying a 429 (or otherwise wedged) and never surfaces info.error.
   // Without this the spinner runs forever from the user's POV.
   noProgressWatchdog: NodeJS.Timeout | null;
+  // Latest opencode retry reason (session.status type "retry") for the in-flight prompt,
+  // e.g. "Unable to connect". The watchdog shows it instead of guessing a cause.
+  lastRetryError: string | null;
   // Last Markdown memory block injected into this OpenCode session.
   // Used to avoid appending identical memory snapshots on every turn.
   lastMarkdownMemoryPrompt: string | null;
@@ -268,6 +271,7 @@ export const createSessionState = (
   isShuttingDown: false,
   lastErrorDedupKey: null,
   noProgressWatchdog: null,
+  lastRetryError: null,
   lastMarkdownMemoryPrompt: null,
   lastActiveConnectorsPrompt: null,
   compactionStartTimes: new Map(),
