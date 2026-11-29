@@ -5,7 +5,7 @@ import { useTabs } from '../../context/TabContext';
 import { deleteSessionApi } from '../../api/workspaceApi';
 import FadeClip from '../common/FadeClip';
 import api from '../../api/axiosClient';
-import { channelsApi } from '../../api/channelsClient';
+import { fetchChannelsStatus } from '../../api/channelsClient';
 import deleteIcon from '../../assets/delete.svg';
 import telegramIcon from '../../assets/telegram.svg';
 import whatsappIcon from '../../assets/whatsapp.svg';
@@ -133,10 +133,10 @@ const ChatHistoryList = ({ isExpanded }: { isExpanded: boolean }) => {
   useEffect(() => {
     if (emailProvider || !sessions.some((s) => s.originChannel === 'email')) return;
     let cancelled = false;
-    channelsApi.get('/channels/email/link/me')
-      .then(({ data }: { data: { agentAddress?: string | null } }) => {
+    fetchChannelsStatus()
+      .then((status) => {
         if (cancelled) return;
-        const domain = (data?.agentAddress?.split('@')[1] || '').toLowerCase();
+        const domain = (status.email?.address?.split('@')[1] || '').toLowerCase();
         if (domain === 'gmail.com' || domain === 'googlemail.com') setEmailProvider('gmail');
         else if (['outlook.com', 'hotmail.com', 'live.com', 'msn.com'].includes(domain)) setEmailProvider('outlook');
         else setEmailProvider('other');

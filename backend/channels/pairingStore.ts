@@ -66,11 +66,6 @@ export const invalidateUserCacheByCruxUser = (cruxUserId: string): void => {
   }
 };
 
-export const seedUserCache = (user: ChannelUser): void => {
-  const key = `${user.channelType}:${user.channelUserId}`;
-  userCache.set(key, { user, expiresAt: Date.now() + USER_CACHE_TTL });
-};
-
 export const getUsersForCruxUser = async (cruxUserId: string): Promise<ChannelUser[]> => {
   return getAllChannelPairingsForCruxUser(cruxUserId).map(toChannelUserFromSqlite);
 };

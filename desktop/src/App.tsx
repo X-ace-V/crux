@@ -1,6 +1,6 @@
 /** Root component — sets up routing, context providers, and the overlay shortcut. */
 
-import { HashRouter, Routes, Route, Navigate, useNavigate, useLocation } from 'react-router-dom';
+import { HashRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { ThemeProvider } from './context/ThemeContext';
 import { EnvironmentProvider } from './context/EnvironmentContext';
 import { TabProvider } from './context/TabContext';
@@ -8,8 +8,6 @@ import MainLayout from './layouts/MainLayout';
 import ChatPage from './pages/ChatPage';
 import SearchPage from './pages/SearchPage';
 import SettingsPage from './pages/SettingsPage';
-import TelegramAuthPage, { TELEGRAM_LINK_RESULT_EVENT, type TelegramLinkResultDetail } from './pages/TelegramAuthPage';
-import DiscordAuthPage from './pages/DiscordAuthPage';
 import { WorkspaceProvider } from './context/WorkspaceContext';
 import { TerminalProvider } from './context/TerminalContext';
 import { UserProvider } from './context/UserContext';
@@ -23,48 +21,11 @@ import { useTabs, type Tab } from './context/TabContext';
 import { consumePendingOverlaySettings } from './lib/pendingOverlaySettings';
 import IntroVideo from './components/IntroVideo';
 
-// Routes `crux://*` deep links into the renderer. Must be mounted inside
-// <HashRouter> so it works from any screen.
-function DeepLinkRouter() {
-  const navigate = useNavigate();
-
-  useEffect(() => {
-    const cleanupTelegramAuth = window.electronAPI?.onDeepLinkTelegramAuth?.((token) => {
-      if (!token) return;
-      navigate(`/telegram-auth/${encodeURIComponent(token)}`, { replace: true });
-    });
-    return () => {
-      cleanupTelegramAuth?.();
-    };
-  }, [navigate]);
-
-  return null;
-}
-
 function AppShell() {
   const { setOverlayMode, isOverlayMode } = useEnvironment();
   const { sessionId, isAgentWorking, showWorkspaceToast } = useWorkspace();
   const { openSettingsTab, tabs, addTab, switchTab } = useTabs();
   const location = useLocation();
-
-  // Bridge for the Telegram-link deeplink: TelegramAuthPage runs the API
-  // call invisibly, dispatches this event, then routes back to `/`. We're
-  // mounted inside WorkspaceProvider, so we can surface the result via the
-  // shared workspace toast — no full-page takeover, no layout disruption.
-  useEffect(() => {
-    const handler = (e: Event) => {
-      const detail = (e as CustomEvent<TelegramLinkResultDetail>).detail;
-      if (!detail) return;
-      if (detail.success) {
-        const suffix = detail.displayName ? ` (${detail.displayName})` : '';
-        showWorkspaceToast('connected', `Telegram linked${suffix}`, 3000);
-      } else {
-        showWorkspaceToast('disconnected', detail.message || 'Telegram link failed', 4000);
-      }
-    };
-    window.addEventListener(TELEGRAM_LINK_RESULT_EVENT, handler);
-    return () => window.removeEventListener(TELEGRAM_LINK_RESULT_EVENT, handler);
-  }, [showWorkspaceToast]);
 
   // Post-update confirmation. Main stamps the running version each boot; when
   // a launch follows an install (pill click or silent install-on-quit) it
@@ -214,11 +175,8 @@ function App() {
       <EnvironmentProvider>
         <IntroGate>
         <HashRouter>
-          <DeepLinkRouter />
           <Routes>
             {/* Standalone routes — no layout */}
-            <Route path="/telegram-auth/:token" element={<TelegramAuthPage />} />
-            <Route path="/discord-auth/:token" element={<DiscordAuthPage />} />
 
             {/* App routes — all providers */}
             <Route path="/" element={

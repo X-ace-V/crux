@@ -11,11 +11,11 @@ import DiscordIcon from "../../assets/discord.svg";
 import EmailIcon from "../../assets/email-channel.svg";
 import InfoIcon from "../../assets/i.svg";
 import WhatsAppQRModal from "./WhatsAppQRModal";
-import TelegramQRModal from "./TelegramQRModal";
+import BotPairModal from "./BotPairModal";
 import DiscordLinkModal from "./DiscordLinkModal";
 import EmailConnectModal from "./EmailConnectModal";
 import ConnectorSetupGuideSheet from "./ConnectorSetupGuideSheet";
-import { channelsApi, broadcastChannelsChanged, onChannelsChanged } from "../../api/channelsClient";
+import { channelsApi, broadcastChannelsChanged, onChannelsChanged, fetchChannelsStatus, type ChannelStatus, type ChannelsStatus } from "../../api/channelsClient";
 import whatsappGuideUrl from "../../content/whatsapp-setup-guide.md?url";
 import telegramGuideUrl from "../../content/telegram-setup-guide.md?url";
 import discordGuideUrl from "../../content/discord-setup-guide.md?url";
@@ -37,13 +37,13 @@ const REMOTE_GUIDES: Record<
   telegram: {
     title: 'Connect Guide',
     markdownUrl: telegramGuideUrl,
-    subtitle: 'Link Telegram to the Crux bot.',
+    subtitle: 'Run your own Telegram bot.',
     ariaLabel: 'Telegram Setup Guide',
   },
   discord: {
     title: 'Connect Guide',
     markdownUrl: discordGuideUrl,
-    subtitle: 'Authorize Discord for the Crux bot.',
+    subtitle: 'Run your own Discord bot.',
     ariaLabel: 'Discord Setup Guide',
   },
   email: {
@@ -52,6 +52,31 @@ const REMOTE_GUIDES: Record<
     subtitle: 'Give your agent its own mailbox.',
     ariaLabel: 'Email Setup Guide',
   },
+};
+
+const PAIR_BUTTON_CLASS = "w-16 py-1.5 rounded-lg text-xs font-medium font-family-satoshi cursor-pointer transition-colors border border-light-sidebar-stroke dark:border-dark-sidebar-stroke text-light-text-primary dark:text-white hover:bg-[#e0e0e0] dark:hover:bg-[#2a2a2a]";
+
+const channelDetail = (s?: ChannelStatus): { text: string; error: boolean } | null => {
+  if (!s?.configured) return null;
+  if (s.state === 'error') return { text: s.error || 'Error', error: true };
+  if (s.state === 'connecting') return { text: 'Connecting...', error: false };
+  const who = s.botUsername ? `@${s.botUsername}` : s.address || '';
+  if (s.paired === false) return { text: `${who} · not paired yet`, error: false };
+  return { text: s.pairedName ? `${who} · paired with ${s.pairedName}` : who || 'Connected', error: false };
+};
+
+const ChannelLabel = ({ name, status }: { name: string; status?: ChannelStatus }) => {
+  const detail = channelDetail(status);
+  return (
+    <div className="flex flex-col">
+      <span className="text-sm font-family-satoshi font-medium text-light-text-primary dark:text-white">{name}</span>
+      {detail && (
+        <span className={`text-xs font-family-satoshi ${detail.error ? 'text-red-500' : 'text-light-text-secondary dark:text-dark-text-secondary'}`}>
+          {detail.text}
+        </span>
+      )}
+    </div>
+  );
 };
 
 const RemoteSettings = () => {
@@ -76,59 +101,38 @@ const RemoteSettings = () => {
   const [showWhatsAppQR, setShowWhatsAppQR] = useState(false);
   // Channel link states are cached (in memory): instant on revisit, no per-visit
   // re-fetch. They only reload on a link/unlink (via the onChannelsChanged event).
-  const [whatsappConnected, setWhatsappConnected] = useState(() => getCached<boolean>("settings:ch:wa") ?? false);
+  const [whatsappConnected, setWhatsappConnected] = useState(() => !!getCached<ChannelsStatus>("settings:channels")?.whatsapp?.configured);
   const [whatsappDisconnecting, setWhatsappDisconnecting] = useState(false);
   const [showTelegramQR, setShowTelegramQR] = useState(false);
-  const [telegramLinked, setTelegramLinked] = useState(() => getCached<boolean>("settings:ch:tg") ?? false);
+  const [telegramLinked, setTelegramLinked] = useState(() => !!getCached<ChannelsStatus>("settings:channels")?.telegram?.configured);
   const [telegramUnlinking, setTelegramUnlinking] = useState(false);
   const [showDiscordLink, setShowDiscordLink] = useState(false);
-  const [discordLinked, setDiscordLinked] = useState(() => getCached<boolean>("settings:ch:dc") ?? false);
+  const [discordLinked, setDiscordLinked] = useState(() => !!getCached<ChannelsStatus>("settings:channels")?.discord?.configured);
   const [discordUnlinking, setDiscordUnlinking] = useState(false);
   const [showEmailConnect, setShowEmailConnect] = useState(false);
-  const [emailLinked, setEmailLinked] = useState(() => getCached<boolean>("settings:ch:em") ?? false);
+  const [emailLinked, setEmailLinked] = useState(() => !!getCached<ChannelsStatus>("settings:channels")?.email?.configured);
   const [emailDisconnecting, setEmailDisconnecting] = useState(false);
 
   const [activeGuide, setActiveGuide] = useState<RemoteGuideId | null>(null);
   const [showWhatsappNotice, setShowWhatsappNotice] = useState(false);
 
+  const [channels, setChannels] = useState<ChannelsStatus>(() => getCached<ChannelsStatus>("settings:channels") ?? {});
+
   const loadChannelStatus = useCallback(async () => {
-    // All three channels report PER-USER linked state. /channels/status returns
-    // the shared adapter's lifecycle (one paired device for WhatsApp, one bot
-    // process for Telegram/Discord) which is global — using it as the user's
-    // connection state made disconnect look like a no-op for the user.
     try {
-      const { data: waData } = await channelsApi.get("/channels/whatsapp/link/me");
-      const v = waData.linked ?? false;
-      setWhatsappConnected(v);
-      setCached("settings:ch:wa", v);
-    } catch { /* non-critical */ }
-
-    try {
-      const { data: tgData } = await channelsApi.get("/channels/telegram/link/me");
-      const v = tgData.linked ?? false;
-      setTelegramLinked(v);
-      setCached("settings:ch:tg", v);
-    } catch { /* non-critical */ }
-
-    try {
-      const { data: dcData } = await channelsApi.get("/channels/discord/link/me");
-      const v = dcData.linked ?? false;
-      setDiscordLinked(v);
-      setCached("settings:ch:dc", v);
-    } catch { /* non-critical */ }
-
-    try {
-      const { data: emData } = await channelsApi.get("/channels/email/link/me");
-      const v = emData.linked ?? false;
-      setEmailLinked(v);
-      setCached("settings:ch:em", v);
+      const data = await fetchChannelsStatus();
+      setChannels(data);
+      setCached("settings:channels", data);
+      setWhatsappConnected(!!data.whatsapp?.configured);
+      setTelegramLinked(!!data.telegram?.configured);
+      setDiscordLinked(!!data.discord?.configured);
+      setEmailLinked(!!data.email?.configured);
     } catch { /* non-critical */ }
   }, []);
 
   useEffect(() => {
-    // Cold-only initial fetch — a warm cache renders instantly. The listener
-    // still refreshes on any Connect/Disconnect (here or elsewhere).
-    if (getCached("settings:ch:wa") === undefined) loadChannelStatus();
+    // Cached state renders instantly; the fetch refreshes connection errors.
+    loadChannelStatus();
     const off = onChannelsChanged(() => { loadChannelStatus(); });
     return () => { off(); };
   }, [loadChannelStatus]);
@@ -210,7 +214,7 @@ const RemoteSettings = () => {
                 if (whatsappConnected) {
                   setWhatsappDisconnecting(true);
                   try {
-                    await channelsApi.post("/channels/whatsapp/disconnect");
+                    await channelsApi.delete("/channels/whatsapp");
                     setWhatsappConnected(false);
                     broadcastChannelsChanged();
                     showToast("Disconnected", "error");
@@ -279,9 +283,7 @@ const RemoteSettings = () => {
             >
               <img src={TelegramIcon} alt="Telegram" className="w-6 h-6" />
             </div>
-            <span className="text-sm font-family-satoshi font-medium text-light-text-primary dark:text-white">
-              Telegram
-            </span>
+            <ChannelLabel name="Telegram" status={channels.telegram} />
           </div>
           <div className="flex items-center gap-2">
             <button
@@ -291,12 +293,15 @@ const RemoteSettings = () => {
             >
               Setup Guide
             </button>
+            {telegramLinked && !channels.telegram?.paired && channels.telegram?.state === 'connected' && (
+              <button onClick={() => setShowTelegramQR(true)} className={PAIR_BUTTON_CLASS}>Pair</button>
+            )}
             <button
               onClick={async () => {
                 if (telegramLinked) {
                   setTelegramUnlinking(true);
                   try {
-                    await channelsApi.delete("/channels/telegram/link/me");
+                    await channelsApi.delete("/channels/telegram");
                     setTelegramLinked(false);
                     broadcastChannelsChanged();
                     showToast("Disconnected", "error");
@@ -346,7 +351,7 @@ const RemoteSettings = () => {
                 if (discordLinked) {
                   setDiscordUnlinking(true);
                   try {
-                    await channelsApi.delete("/channels/discord/link/me");
+                    await channelsApi.delete("/channels/discord");
                     setDiscordLinked(false);
                     broadcastChannelsChanged();
                     showToast("Disconnected", "error");
@@ -396,7 +401,7 @@ const RemoteSettings = () => {
                 if (emailLinked) {
                   setEmailDisconnecting(true);
                   try {
-                    await channelsApi.post("/channels/email/disconnect");
+                    await channelsApi.delete("/channels/email");
                     setEmailLinked(false);
                     broadcastChannelsChanged();
                     showToast("Disconnected", "error");
@@ -430,14 +435,14 @@ const RemoteSettings = () => {
         }}
       />
 
-      <TelegramQRModal
+      <BotPairModal
+        channel="telegram"
         isOpen={showTelegramQR}
-        onClose={() => setShowTelegramQR(false)}
-        onConnected={() => {
-          setTelegramLinked(true);
-          setShowTelegramQR(false);
+        configured={telegramLinked}
+        onClose={() => { setShowTelegramQR(false); loadChannelStatus(); }}
+        onPaired={() => {
           broadcastChannelsChanged();
-          showToast("Connected");
+          showToast("Paired");
         }}
       />
 

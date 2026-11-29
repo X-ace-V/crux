@@ -1,0 +1,54 @@
+// channels/channelConfig.ts
+// Per-channel settings in <user dir>/channels/<channel>-config.json. Secrets (bot
+// tokens, mailbox passwords) are one AES-256-GCM blob (lib/encryption); the rest
+// is plain JSON the desktop status view can show.
+
+import path from 'path';
+import { getUserPaths } from '../config.js';
+import { encrypt, decrypt } from '../lib/encryption.js';
+import { safeReadJSON, safeWriteJSON } from '../services/storage/storage.js';
+import { getLocalIdentity } from '../auth/localTokenValidator.js';
+import type { ChannelType } from '../types/channel.js';
+import { createLogger } from '../utils/logger.js';
+
+const log = createLogger('CHANNEL');
+
+export interface StoredChannelConfig<P, S> {
+  pub: P;
+  secrets: S;
+}
+
+interface OnDisk<P> {
+  pub?: P;
+  secretsEnc?: string;
+}
+
+export const channelConfigPath = (channel: ChannelType): string =>
+  path.join(getUserPaths(getLocalIdentity().slug).channelsDir, `${channel}-config.json`);
+
+/** null when not configured, or when the file predates this format / can't be decrypted. */
+export const loadChannelConfig = <P, S>(channel: ChannelType): StoredChannelConfig<P, S> | null => {
+  const disk = safeReadJSON<OnDisk<P>>(channelConfigPath(channel), {});
+  if (!disk.pub || !disk.secretsEnc) return null;
+  try {
+    return { pub: disk.pub, secrets: JSON.parse(decrypt(disk.secretsEnc)) as S };
+  } catch (err) {
+    log.warn(`${channel} config could not be decrypted; treating it as not configured`);
+    return null;
+  }
+};
+
+/** Throws if encryption fails: a secret is never written in plaintext. */
+export const saveChannelConfig = <P, S>(channel: ChannelType, cfg: StoredChannelConfig<P, S>): void => {
+  safeWriteJSON(channelConfigPath(channel), { pub: cfg.pub, secretsEnc: encrypt(JSON.stringify(cfg.secrets)) });
+};
+
+export const updateChannelPub = <P>(channel: ChannelType, patch: Partial<P>): void => {
+  const disk = safeReadJSON<OnDisk<P>>(channelConfigPath(channel), {});
+  if (!disk.pub || !disk.secretsEnc) return;
+  safeWriteJSON(channelConfigPath(channel), { ...disk, pub: { ...disk.pub, ...patch } });
+};
+
+export const clearChannelConfig = (channel: ChannelType): void => {
+  safeWriteJSON(channelConfigPath(channel), {});
+};

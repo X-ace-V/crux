@@ -1,26 +1,38 @@
 # Connect Telegram
 
-Telegram uses the Crux Telegram bot. No bot or token to create.
+Crux runs your own Telegram bot on this computer. Telegram messages go straight from Telegram to Crux; no Crux server is involved.
 
-## Connect
+## 1. Create your bot
 
-1. In Crux: Settings, then Remote, then Connect next to Telegram. You get a QR code and an Open in Telegram button.
-2. Scan the QR (or tap Open in Telegram), then press Start in the bot.
-3. If asked, tap Link Account and sign in with your Crux account.
+1. In Telegram, open a chat with **@BotFather** (the blue check mark one).
+2. Send `/newbot`, pick a name and a username ending in `bot`.
+3. BotFather replies with a token like `123456789:AAH...`. Copy it. Anyone with this token can control the bot, so keep it private.
 
-The link expires in 10 minutes. If it does, click Connect again. Once linked, message the bot (text or attachments) and the agent replies.
+## 2. Connect it in Crux
+
+1. Settings, then Remote, then **Connect** next to Telegram.
+2. Paste the token and click Connect. Crux checks it with Telegram and stores it encrypted on this computer.
+
+## 3. Pair your account
+
+Crux shows a one-time pairing code.
+
+- Scan the QR code or click **Open in Telegram**, then press Start. Or
+- send `/pair <code>` to your bot yourself.
+
+The code works once and expires in 10 minutes (click **Pair** again for a new one). After pairing, only your Telegram account can talk to the agent; anyone else who finds the bot gets a "not paired" reply and their messages never reach Crux. Group chats are ignored.
+
+The bot runs while Crux is running (also in the background / tray). Disconnect in Settings stops it and deletes the token. To pair a different Telegram account, click Pair and send the new code from that account.
 
 ## Commands
 
-Type these in Telegram once linked.
+Type these in Telegram once paired.
 
 | Command | What it does | Example |
 | --- | --- | --- |
 | `/help` | Shows the command menu. | `/help` |
-| `/start` | Welcome or account-link prompt. | `/start` |
 | `/status` | Account, active session, and model status. | `/status` |
 | `/cancel` | Cancels messages queued for the current session. | `/cancel` |
-| `/logout` | Unlinks Telegram from Crux. | `/logout` |
 
 ### Projects and sessions
 

@@ -204,7 +204,7 @@ const handleProviderCommand = async (
 ): Promise<void> => {
   const { sessionState, slug: resolvedUsername } = ctx || await resolveChannelContext(msg.channelType, msg.channelUserId);
   if (!resolvedUsername) {
-    await adapter.sendTextMessage(msg.channelUserId, 'Please link your account first from the Crux web interface.');
+    await adapter.sendTextMessage(msg.channelUserId, 'Pair this chat from Crux > Settings > Remote first.');
     return;
   }
   const storedKeys = getAllProviderKeys(resolvedUsername);
@@ -387,7 +387,7 @@ const handleDynamicProjectCommand = async (
     const userSlug = await resolveSlug(chUser?.cruxUserId ?? null);
     const cruxUsername = userSlug;
     if (!cruxUsername) {
-      await adapter.sendTextMessage(msg.channelUserId, 'Please link your account first from the Crux web interface.');
+      await adapter.sendTextMessage(msg.channelUserId, 'Pair this chat from Crux > Settings > Remote first.');
       return;
     }
 
@@ -454,7 +454,7 @@ const handleSessionsCommand = async (
   try {
     const { slug } = ctx || await resolveChannelContext(msg.channelType, msg.channelUserId);
     if (!slug) {
-      await adapter.sendTextMessage(msg.channelUserId, 'Please link your account first from the Crux web interface.');
+      await adapter.sendTextMessage(msg.channelUserId, 'Pair this chat from Crux > Settings > Remote first.');
       return;
     }
     // DB context is already bound by the routeApprovedMessage wrapper.
@@ -512,7 +512,7 @@ const handleContinueCommand = async (
   try {
     const { user: continueUser, slug: continueSlug } = ctx || await resolveChannelContext(msg.channelType, msg.channelUserId);
     if (!continueSlug) {
-      await adapter.sendTextMessage(msg.channelUserId, 'Please link your account first from the Crux web interface.');
+      await adapter.sendTextMessage(msg.channelUserId, 'Pair this chat from Crux > Settings > Remote first.');
       return;
     }
     // DB context is already bound by the routeApprovedMessage wrapper.

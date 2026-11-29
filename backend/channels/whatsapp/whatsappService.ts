@@ -196,6 +196,11 @@ export class WhatsAppService implements ChannelAdapter {
     this.authDir = getUserPaths(slug).whatsappAuthDir;
   }
 
+  // shortcut: fail closed until T7 wires this channel's local pairing, then replace.
+  isAuthorizedSender(_channelUserId: string): boolean {
+    return false;
+  }
+
   isConnected(): boolean {
     if (!this.connected) return false;
     // `this.connected` flips true on first 'open' but Baileys won't fire

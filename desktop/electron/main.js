@@ -388,30 +388,11 @@ const showOverlayFromBackground = async () => {
   activateOverlay(currentSessionId);
 };
 
-// Holds a telegram-auth token that arrived via deep link before the renderer
-// was ready to receive it (cold-start case). When crux://telegram-auth/<token>
-// fires before the React app has mounted, we stash the token and replay once
-// did-finish-load lands so the renderer can navigate into TelegramAuthPage.
-let pendingTelegramAuthToken = null;
-
 // When the overlay hands control back to the desktop but soft-close had already
 // destroyed the main window, we recreate it and replay this session route once
 // its renderer finishes loading — so the freshly-booted desktop lands on the
 // session the user was on in the overlay instead of a blank new chat.
 let pendingMainSessionRoute = null;
-
-const sendTelegramAuthToken = (token) => {
-  if (!mainWindow || mainWindow.isDestroyed()) {
-    pendingTelegramAuthToken = token;
-    return;
-  }
-  const deliver = () => mainWindow.webContents.send('deep-link-telegram-auth', token);
-  if (mainWindow.webContents.isLoading()) {
-    mainWindow.webContents.once('did-finish-load', deliver);
-  } else {
-    deliver();
-  }
-};
 
 const handleDeepLink = (url) => {
   // For crux://open the action is just "foreground the app". crux://pair?id=…
@@ -438,15 +419,6 @@ const handleDeepLink = (url) => {
         console.warn('[pair] unhandled pairing error:', err?.message || err);
       });
     }
-    return;
-  }
-
-  // crux://telegram-auth/<token> — fired by api.crux.org.in/auth/callback when
-  // a Telegram bot link is clicked in the browser. The token is in the path,
-  // not the query string, so it parses out as parsed.pathname.
-  if (action === 'telegram-auth') {
-    const token = parsed.pathname.replace(/^\/+/, '').split(/[/?#]/)[0];
-    if (token) sendTelegramAuthToken(token);
     return;
   }
 };
@@ -685,14 +657,7 @@ function createWindow() {
     void performSoftShutdown();
   });
 
-  // Cold-start deep-link replay — an OS-launched `crux://telegram-auth/<token>`
-  // can arrive before the renderer has mounted, so we queue it and flush once
-  // the first load finishes.
   mainWindow.webContents.once('did-finish-load', () => {
-    if (pendingTelegramAuthToken) {
-      mainWindow.webContents.send('deep-link-telegram-auth', pendingTelegramAuthToken);
-      pendingTelegramAuthToken = null;
-    }
     if (pendingMainSessionRoute) {
       mainWindow.webContents.send('overlay-session-update', pendingMainSessionRoute);
       pendingMainSessionRoute = null;

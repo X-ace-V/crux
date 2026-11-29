@@ -2,7 +2,7 @@ import { useState, useRef, useEffect, useCallback, useMemo, memo} from 'react';
 import FadeClip from '../common/FadeClip';
 import { createPortal } from 'react-dom';
 import { useTheme } from '../../context/ThemeContext';
-import { channelsApi, broadcastChannelsChanged, onChannelsChanged } from '../../api/channelsClient';
+import { broadcastChannelsChanged, onChannelsChanged, fetchChannelsStatus } from '../../api/channelsClient';
 import ModelWhite from '../../assets/model-white.svg';
 import ModelBlack from '../../assets/model-black.svg';
 import UpArrowWhite from '../../assets/uparrow-white.svg';
@@ -55,7 +55,7 @@ import AvatarBuddy from './AvatarBuddy';
 import { getStoredAvatar, AVATAR_CHANGE_EVENT } from '../../utils/avatarRegistry';
 import type { AvatarName, AvatarState } from '../../utils/avatarRegistry';
 import WhatsAppQRModal from '../settings/WhatsAppQRModal';
-import TelegramQRModal from '../settings/TelegramQRModal';
+import BotPairModal from '../settings/BotPairModal';
 import DiscordLinkModal from '../settings/DiscordLinkModal';
 
 const MAX_FILES = 10;
@@ -161,6 +161,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
   const [showDiscordLink, setShowDiscordLink] = useState(false);
   const [whatsappConnected, setWhatsappConnected] = useState(false);
   const [telegramLinked, setTelegramLinked] = useState(false);
+  const [telegramConfigured, setTelegramConfigured] = useState(false);
   const [discordLinked, setDiscordLinked] = useState(false);
 
   // Collapse the control-strip labels once the input container gets narrow
@@ -298,23 +299,12 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
   }, []);
 
   const loadChannelStatus = useCallback(async () => {
-    // All three channels report PER-USER linked state. /channels/status returns
-    // the shared adapter's lifecycle (one paired WhatsApp device, one global
-    // bot process) — using that as the user's state caused the new-chat screen
-    // to keep hiding the WhatsApp setup button after the user disconnected.
     try {
-      const { data: waData } = await channelsApi.get('/channels/whatsapp/link/me');
-      setWhatsappConnected(waData.linked ?? false);
-    } catch {}
-
-    try {
-      const { data: tgData } = await channelsApi.get('/channels/telegram/link/me');
-      setTelegramLinked(tgData.linked ?? false);
-    } catch {}
-
-    try {
-      const { data: dcData } = await channelsApi.get('/channels/discord/link/me');
-      setDiscordLinked(dcData.linked ?? false);
+      const status = await fetchChannelsStatus();
+      setWhatsappConnected(!!status.whatsapp?.configured);
+      setTelegramLinked(!!status.telegram?.paired);
+      setTelegramConfigured(!!status.telegram?.configured);
+      setDiscordLinked(!!status.discord?.paired);
     } catch {}
   }, []);
 
@@ -1486,12 +1476,13 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
         document.body
       )}
       {createPortal(
-        <TelegramQRModal
+        <BotPairModal
+          channel="telegram"
           isOpen={showTelegramQR}
+          configured={telegramConfigured}
           onClose={() => setShowTelegramQR(false)}
-          onConnected={() => {
+          onPaired={() => {
             setTelegramLinked(true);
-            setShowTelegramQR(false);
             broadcastChannelsChanged();
             showToast("Connected");
           }}

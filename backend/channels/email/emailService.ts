@@ -99,6 +99,11 @@ export class EmailService implements ChannelAdapter {
     this.suppressInitErrors = options?.suppressInitErrors ?? false;
   }
 
+  // shortcut: fail closed until T7 wires this channel's local pairing, then replace.
+  isAuthorizedSender(_channelUserId: string): boolean {
+    return false;
+  }
+
   isConnected(): boolean {
     return this.connected;
   }

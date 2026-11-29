@@ -70,7 +70,6 @@ interface ElectronAPI {
   getIntroSeen?: () => Promise<boolean>;
   /** Persist that the intro video has been seen; never plays again after. */
   markIntroSeen?: () => Promise<boolean>;
-  onDeepLinkTelegramAuth?: (callback: (token: string) => void) => () => void;
   /** Per-install token the local backend requires on every request. */
   getLocalToken?: () => Promise<string | null>;
   getBackendPort?: () => Promise<number | null>;

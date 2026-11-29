@@ -1,0 +1,180 @@
+// channels/channelManager.ts
+// Runs the user's own channel connections inside the local backend: starts the
+// configured ones at boot, connects/disconnects them from the desktop settings,
+// and keeps a status (connected / error) per channel.
+
+import type { ChannelAdapter, ChannelType } from '../types/channel.js';
+import { registerAdapter, removeAdapter, getOwnedAdapter, LOCAL_OWNER } from './channelRouter.js';
+import { loadChannelConfig, saveChannelConfig, updateChannelPub, clearChannelConfig } from './channelConfig.js';
+import { clearPairingCode, createPairingCode, type PairableChannel } from './channelPairing.js';
+import { TelegramService } from './telegram/telegramService.js';
+import { sendSSE } from '../services/sse.js';
+import { createLogger, errMsg } from '../utils/logger.js';
+
+const log = createLogger('CHANNEL');
+
+export type ChannelState = 'off' | 'connecting' | 'connected' | 'error';
+
+interface StateEntry {
+  state: ChannelState;
+  error?: string;
+}
+
+const CHANNELS: ChannelType[] = ['telegram'];
+const RETRY_MS = 60_000;
+
+const states = new Map<ChannelType, StateEntry>();
+const retryTimers = new Map<ChannelType, NodeJS.Timeout>();
+
+// Tests point Telegram at a fake Bot API on loopback.
+let telegramApiRoot: string | undefined;
+export const setTelegramApiRootForTests = (root: string | undefined): void => { telegramApiRoot = root; };
+
+/** Errors with a message that is safe and useful to show in the desktop. */
+export class ChannelSetupError extends Error {}
+
+const setState = (channel: ChannelType, state: ChannelState, error?: string): void => {
+  states.set(channel, { state, error });
+  sendSSE('channels_changed', { channel, state });
+};
+
+const friendlyError = (channel: ChannelType, err: unknown): { message: string; retry: boolean } => {
+  if (err instanceof ChannelSetupError) return { message: err.message, retry: false };
+  const code = (err as { response?: { error_code?: number } })?.response?.error_code;
+  const msg = errMsg(err);
+  if (code === 401 || code === 404 || /401|Unauthorized|Not Found/i.test(msg)) {
+    return { message: `${label(channel)} rejected the bot token. Copy it again from @BotFather.`, retry: false };
+  }
+  if (code === 409 || /409|Conflict/i.test(msg)) {
+    return { message: 'Another program is already running this bot (Telegram allows one at a time). Stop it, then reconnect.', retry: true };
+  }
+  return { message: `Couldn't reach ${label(channel)}: ${msg}`, retry: true };
+};
+
+const label = (channel: ChannelType): string => channel[0].toUpperCase() + channel.slice(1);
+
+// ── Telegram ──
+
+interface TelegramPub {
+  botUsername: string;
+  pairedUserId?: string;
+  pairedName?: string;
+}
+interface TelegramSecrets {
+  botToken: string;
+}
+
+const TELEGRAM_TOKEN_RE = /^\d{5,}:[A-Za-z0-9_-]{30,}$/;
+
+const startTelegram = async (botToken: string, pub: TelegramPub): Promise<TelegramService> => {
+  const svc = new TelegramService(botToken, LOCAL_OWNER, {
+    pairedUserId: pub.pairedUserId,
+    apiRoot: telegramApiRoot,
+    onPaired: (pairedUserId, pairedName) => {
+      updateChannelPub<TelegramPub>('telegram', { pairedUserId, pairedName });
+      clearPairingCode('telegram');
+      sendSSE('channels_changed', { channel: 'telegram', paired: true });
+    },
+    onStatus: (state, error) => setState('telegram', state, error ? friendlyError('telegram', new Error(error)).message : undefined),
+  });
+  await svc.initialize();
+  registerAdapter(svc);
+  return svc;
+};
+
+export const connectTelegram = async (rawToken: unknown): Promise<void> => {
+  const botToken = typeof rawToken === 'string' ? rawToken.trim() : '';
+  if (!TELEGRAM_TOKEN_RE.test(botToken)) {
+    throw new ChannelSetupError('That does not look like a bot token. @BotFather sends one like 123456789:AAH...');
+  }
+  const prev = loadChannelConfig<TelegramPub, TelegramSecrets>('telegram');
+  // Same bot: keep the pairing. A different bot starts unpaired.
+  const pub: TelegramPub = prev?.secrets.botToken === botToken ? prev.pub : { botUsername: '' };
+  await stopChannel('telegram');
+  setState('telegram', 'connecting');
+  try {
+    const svc = await startTelegram(botToken, pub);
+    saveChannelConfig<TelegramPub, TelegramSecrets>('telegram', {
+      pub: { ...pub, botUsername: svc.getBotUsername() },
+      secrets: { botToken },
+    });
+  } catch (err) {
+    const { message } = friendlyError('telegram', err);
+    setState('telegram', 'error', message);
+    throw new ChannelSetupError(message);
+  }
+};
+
+// ── Lifecycle ──
+
+const startFromConfig = async (channel: ChannelType): Promise<void> => {
+  retryTimers.delete(channel);
+  if (channel !== 'telegram') return;
+  const cfg = loadChannelConfig<TelegramPub, TelegramSecrets>('telegram');
+  if (!cfg) return;
+  setState(channel, 'connecting');
+  try {
+    await startTelegram(cfg.secrets.botToken, cfg.pub);
+  } catch (err) {
+    const { message, retry } = friendlyError(channel, err);
+    log.warn(`${channel} did not start: ${message}`);
+    setState(channel, 'error', message);
+    if (retry) retryTimers.set(channel, setTimeout(() => void startFromConfig(channel), RETRY_MS).unref());
+  }
+};
+
+export const startConfiguredChannels = async (): Promise<void> => {
+  await Promise.all(CHANNELS.map((c) => startFromConfig(c)));
+};
+
+const stopChannel = async (channel: ChannelType): Promise<void> => {
+  const timer = retryTimers.get(channel);
+  if (timer) clearTimeout(timer);
+  retryTimers.delete(channel);
+  const adapter = getOwnedAdapter(LOCAL_OWNER, channel);
+  if (adapter) {
+    try { await adapter.shutdown(); } catch (err) { log.warn(`${channel} shutdown failed: ${errMsg(err)}`); }
+    removeAdapter(LOCAL_OWNER, channel);
+  }
+  states.set(channel, { state: 'off' });
+};
+
+export const stopAllChannels = async (): Promise<void> => {
+  await Promise.all(CHANNELS.map((c) => stopChannel(c)));
+};
+
+/** Stop the channel and forget its credentials and pairing. */
+export const disconnectChannel = async (channel: ChannelType): Promise<void> => {
+  await stopChannel(channel);
+  if (channel === 'telegram' || channel === 'discord') clearPairingCode(channel);
+  clearChannelConfig(channel);
+  sendSSE('channels_changed', { channel, state: 'off' });
+};
+
+export const newPairingCode = (channel: PairableChannel): { code: string; expiresAt: number; botUsername: string } => {
+  const adapter = getOwnedAdapter(LOCAL_OWNER, channel) as (ChannelAdapter & { getBotUsername(): string }) | undefined;
+  if (!adapter?.isConnected()) throw new ChannelSetupError(`Connect your ${label(channel)} bot first.`);
+  return { ...createPairingCode(channel), botUsername: adapter.getBotUsername() };
+};
+
+export interface ChannelStatus {
+  configured: boolean;
+  state: ChannelState;
+  error?: string;
+  botUsername?: string;
+  paired?: boolean;
+  pairedName?: string;
+}
+
+export const getChannelsStatus = (): Record<string, ChannelStatus> => {
+  const out: Record<string, ChannelStatus> = {};
+  const tg = loadChannelConfig<TelegramPub, TelegramSecrets>('telegram');
+  out.telegram = {
+    configured: !!tg,
+    ...(states.get('telegram') ?? { state: 'off' }),
+    botUsername: tg?.pub.botUsername,
+    paired: !!tg?.pub.pairedUserId,
+    pairedName: tg?.pub.pairedName,
+  };
+  return out;
+};

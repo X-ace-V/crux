@@ -11,7 +11,7 @@
 //      would force an extract at runtime and defeat asarUnpack.
 //   3. Forbidden-imports plugin fails the build if the import graph touches
 //      a package or file that must not ship (hosted-era DB/auth/payments
-//      packages, bot SDKs, analytics).
+//      packages, analytics).
 //
 // Run:  node esbuild.local.cjs
 // Via:  npm run build:local
@@ -21,18 +21,13 @@ const path = require('path');
 
 // Packages that must NEVER appear in the local bundle's import graph.
 // Any transitive import triggers a build error with the offending chain.
-// The first group guards against re-adding the deleted hosted stack. The bot
-// SDKs stay out until T7 makes the channel services run locally.
+// They guard against re-adding the deleted hosted stack.
 const FORBIDDEN_PACKAGES = [
   '@prisma/client',
   '@prisma/adapter-neon',
   '@neondatabase/serverless',
   'better-auth',
   'resend',
-  'baileys',
-  'telegraf',
-  'discord.js',
-  'nodemailer',
 ];
 
 // Relative path substrings that must never resolve in the local bundle.
@@ -42,12 +37,6 @@ const FORBIDDEN_PATHS = [
   '/services/analytics/',
   '/routes/analytics.ts',
   '/routes/versionPolicy.ts',
-  // Bot adapters bring in baileys / discord.js / telegraf (see above).
-  '/channels/telegram/telegramService.ts',
-  '/channels/telegram/telegramConfig.ts',
-  '/channels/discord/discordService.ts',
-  '/channels/discord/discordConfig.ts',
-  '/channels/whatsapp/whatsappService.ts',
 ];
 
 const forbiddenImportsPlugin = {

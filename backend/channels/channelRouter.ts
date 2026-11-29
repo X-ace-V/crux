@@ -33,8 +33,8 @@ import {
 } from '../utils/messageStateHelpers.js';
 import { formatAIResponse, splitMessage } from './responseFormatter.js';
 import { isCommand, parseCommand } from './commandParser.js';
-import { getUser, bindSession, ensureApprovedUser, invalidateUserCache, seedUserCache } from './pairingStore.js';
-import { consumePendingClaim } from './whatsapp/pendingClaim.js';
+import { getUser, bindSession, ensureApprovedUser, invalidateUserCache } from './pairingStore.js';
+import { getLocalIdentity } from '../auth/localTokenValidator.js';
 import { executeCommand } from './commandHandlers.js';
 import { sendCreatedFiles } from './responseHelpers.js';
 import { setCleanupSessionQueue, resolveSlug } from './sessionHelpers.js';
@@ -64,10 +64,8 @@ const traceTag = (msg: ChannelMessage): string => {
 // Keyed by `${ownerCruxUserId}:${channelType}` so multiple Crux users each
 // run their own isolated adapter instance (their own bot / their own phone
 // pair). LOCAL_OWNER is the sentinel for the single local user.
-// SHARED_OWNER is a bot shared by every owner (one getUpdates poller per token).
 
 export const LOCAL_OWNER = '__local__';
-export const SHARED_OWNER = '__shared__';
 
 const adapterKey = (ownerCruxUserId: string, channelType: ChannelType): string =>
   `${ownerCruxUserId}:${channelType}`;
@@ -172,24 +170,19 @@ export const registerAdapter = (adapter: ChannelAdapter): void => {
   log.debug(`Registered adapter: ${adapter.channelType} (owner=${adapter.ownerCruxUserId})`);
 };
 
-// Returns the adapter for the given (Crux owner, channel) pair. Falls back to
-// the SHARED_OWNER deploy-wide bot, then to the LOCAL_OWNER-registered adapter
-// for the same channelType so callers that don't know about per-user keying
-// still resolve correctly.
+// Returns the adapter for the given (Crux owner, channel) pair, falling back to
+// the LOCAL_OWNER-registered adapter for the same channelType.
 export const getAdapter = (
   ownerCruxUserId: string,
   channelType: ChannelType,
 ): ChannelAdapter | undefined => {
   return (
     adapters.get(adapterKey(ownerCruxUserId, channelType)) ??
-    adapters.get(adapterKey(SHARED_OWNER, channelType)) ??
     adapters.get(adapterKey(LOCAL_OWNER, channelType))
   );
 };
 
-// Exact-key lookup — no shared/local fallback. Use where owner identity
-// matters: shutting down "the user's adapter" via the fallback would tear
-// down the shared bot for everyone.
+// Exact-key lookup, no LOCAL_OWNER fallback.
 export const getOwnedAdapter = (
   ownerCruxUserId: string,
   channelType: ChannelType,
@@ -312,89 +305,6 @@ const enqueueMessage = (msg: ChannelMessage): void => {
   userQueues.set(queueKey, next);
 };
 
-// ── Channel auth strategies ──
-
-type AuthStrategy = (msg: ChannelMessage) => Promise<boolean>;
-
-const CHANNEL_AUTH: Record<ChannelType, AuthStrategy> = {
-  telegram: async (msg) => {
-    const linked = await getUser('telegram', msg.channelUserId);
-    if (!linked?.cruxUserId) {
-      log.debug(`Telegram user ${msg.channelUserId} not linked - dropping message`);
-      return false;
-    }
-    // Fire-and-forget — lastMessageAt update should never block message processing
-    ensureApprovedUser('telegram', msg.channelUserId, msg.displayName, linked.cruxUserId).catch(() => {});
-    return true;
-  },
-  email: async (msg) => {
-    // EmailService already verified the sender (From === owner's verified
-    // address + SPF/DKIM/DMARC) before emitting, and stamped the mailbox owner
-    // as ownerCruxUserId. channelUserId is the per-thread key, so each thread
-    // gets its own approved pairing row → its own resolveSession/binding.
-    if (!msg.ownerCruxUserId) {
-      log.warn(`Email message without ownerCruxUserId - dropping (thread=${msg.channelUserId})`);
-      return false;
-    }
-    await ensureApprovedUser('email', msg.channelUserId, msg.displayName, msg.ownerCruxUserId);
-    return true;
-  },
-  whatsapp: async (msg) => {
-    const user = await getUser('whatsapp', msg.channelUserId);
-
-    if (user?.cruxUserId) {
-      ensureApprovedUser('whatsapp', msg.channelUserId, msg.displayName, user.cruxUserId).catch(() => {});
-      return true;
-    }
-
-    // Auto-link: if no channelLink exists but a Crux user is pending in the
-    // claim store (set during /api/channels/whatsapp/connect), atomically
-    // consume that claim and link this inbound sender to that Crux user.
-    // The TTL inside the module bounds the hijack window to 5 min.
-    // Scoped by ownerCruxUserId — only the adapter's owner can claim this
-    // message, preventing cross-bot link hijacking.
-    const pendingCruxUserId = msg.ownerCruxUserId
-      ? consumePendingClaim(msg.ownerCruxUserId)
-      : null;
-    if (pendingCruxUserId) {
-      // channelUserId is a phone number (PII) — drop it from the message; the Crux user ID is enough context
-      log.info(`Auto-linking WhatsApp user → Crux user ${pendingCruxUserId}`);
-      // Must await — the next pipeline step (resolveSession → bindSession) needs the
-      // channelLink row to exist in Postgres, not just in the in-memory cache.
-      try {
-        await ensureApprovedUser('whatsapp', msg.channelUserId, msg.displayName, pendingCruxUserId);
-      } catch (err) {
-        log.error(`Auto-link upsert failed for WhatsApp user - dropping message:`, err);
-        return false;
-      }
-      const now = Date.now();
-      seedUserCache({
-        channelType: 'whatsapp',
-        channelUserId: msg.channelUserId,
-        displayName: msg.displayName,
-        status: 'approved',
-        cruxSessionId: null,
-        cruxUserId: pendingCruxUserId,
-        createdAt: now,
-        lastMessageAt: now,
-      });
-      return true;
-    }
-
-    log.debug(`WhatsApp user ${msg.channelUserId} not linked - dropping message`);
-    return false;
-  },
-  discord: async (msg) => {
-    const linked = await getUser('discord', msg.channelUserId);
-    if (!linked?.cruxUserId) {
-      log.debug(`Discord user ${msg.channelUserId} not linked - dropping message`);
-      return false;
-    }
-    ensureApprovedUser('discord', msg.channelUserId, msg.displayName, linked.cruxUserId).catch(() => {});
-    return true;
-  },
-};
-
 const handleIncomingMessage = async (msg: ChannelMessage): Promise<void> => {
   const tag = traceTag(msg);
   // Never log message content OR the raw channelUserId here — channelUserId
@@ -420,32 +330,23 @@ const handleIncomingMessage = async (msg: ChannelMessage): Promise<void> => {
     return;
   }
 
-  const authStrategy = CHANNEL_AUTH[msg.channelType];
-  const approved = await authStrategy(msg);
-  if (!approved) {
-    log.info(`${tag} dropped - auth strategy rejected (user not linked)`);
+  // The only gate between a remote sender and the agent (see ChannelAdapter.isAuthorizedSender).
+  if (!adapter.isAuthorizedSender(msg.channelUserId)) {
+    log.info(`${tag} dropped - sender not authorized`);
     return;
   }
 
-  // Resolve the Crux user's slug so we can bind a per-message DB context.
-  // Without this wrapper, any DB call inside the channel pipeline (commands,
-  // AI prompts, session lookups) would either throw "No active database" or
-  // operate on whoever's DB happened to be the last "active" one.
-  const channelUser = await getUser(msg.channelType, msg.channelUserId);
-  const slug = await resolveSlug(channelUser?.cruxUserId ?? null);
-  if (!slug) {
-    log.warn(`${tag} dropped - no Crux slug resolved (cruxUserId=${channelUser?.cruxUserId ?? 'null'})`);
-    return;
-  }
-  log.info(`${tag} resolved cruxUser=${channelUser?.cruxUserId} slug=${slug}`);
-  // Mirror the Fastify auth hook: register this slug as active in the
-  // process so background jobs (sweeper, catch-up) operate on it. Without
-  // this, a user who only ever talks via Telegram/Discord would never get
-  // their sessions summarized because the sweeper only walks active users.
+  // Bind a per-message DB context: every DB call in the pipeline (commands,
+  // AI prompts, session lookups) needs one.
+  const slug = getLocalIdentity().slug;
+  // Background jobs (sweeper, catch-up) only walk active users.
   const { markUserActive } = await import('../services/storage/activeUsers.js');
   markUserActive(slug);
 
-  await runWithUserDb(slug, () => routeApprovedMessage(msg, adapter));
+  await runWithUserDb(slug, async () => {
+    await ensureApprovedUser(msg.channelType, msg.channelUserId, msg.displayName, slug);
+    await routeApprovedMessage(msg, adapter);
+  });
 };
 
 const routeApprovedMessage = async (
@@ -538,7 +439,7 @@ const firePrompt = async (
   if (!sessionState.username) {
     log.error(`${tag} firePrompt: sessionState.username is empty - aborting`);
     busySessions.delete(sessionState.sessionId);
-    await adapter.sendTextMessage(msg.channelUserId, 'Account not linked. Please link your account from the Crux web interface.');
+    await adapter.sendTextMessage(msg.channelUserId, 'Pair this chat from Crux > Settings > Remote first.');
     return;
   }
 

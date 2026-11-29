@@ -3,13 +3,8 @@
 import { Telegraf } from 'telegraf';
 import axios from 'axios';
 import type { ChannelAdapter, ChannelMessage, ChannelType, MenuItem } from '../../types/channel.js';
-import { sendSSE } from '../../services/sse.js';
 import { sendChannelError } from '../errors/channelErrors.js';
-import {
-  saveTelegramConfig,
-  type TelegramConfig,
-} from './telegramConfig.js';
-import { getUser } from '../pairingStore.js';
+import { parsePairCommand, redeemPairingCode } from '../channelPairing.js';
 import { createLogger, errMsg } from '../../utils/logger.js';
 
 const log = createLogger('TELEGRAM');
@@ -20,10 +15,21 @@ const FATAL_ERROR_PATTERN = /401|403|409|ETELEGRAM.*Unauthorized|bot was blocked
 // ── Queue Configuration ──
 const SEND_QUEUE_DELAY_MS = 1_000;
 
+export const NOT_PAIRED_REPLY = 'This bot is not paired with you. To pair, open Crux > Settings > Remote > Telegram, get a pairing code and send /pair <code> here.';
+
 interface SendQueueEntry {
   fn: () => Promise<void>;
   resolve: () => void;
   reject: (err: unknown) => void;
+}
+
+export interface TelegramServiceOptions {
+  // Telegram user id of the paired owner; only this private chat reaches the agent.
+  pairedUserId?: string;
+  onPaired?: (telegramUserId: string, displayName: string) => void;
+  onStatus?: (status: 'connected' | 'error', error?: string) => void;
+  // Tests point this at a fake Bot API on loopback.
+  apiRoot?: string;
 }
 
 export class TelegramService implements ChannelAdapter {
@@ -40,28 +46,18 @@ export class TelegramService implements ChannelAdapter {
   // before the bot has even finished its first successful poll.
   private hasConnectedSuccessfully = false;
   private botUsername = '';
-  private ownerUsername: string;
-  private suppressInitErrors: boolean;
+  private pairedUserId: string;
+  private options: TelegramServiceOptions;
 
   private sendQueues = new Map<string, SendQueueEntry[]>();
   private sendQueueActive = new Map<string, boolean>();
 
-  constructor(
-    botToken: string,
-    ownerCruxUserId: string,
-    username: string = '',
-    options?: { suppressInitErrors?: boolean },
-  ) {
-    if (!botToken) {
-      throw new Error('Telegram bot token is required (each Crux user supplies their own from BotFather).');
-    }
-    if (!ownerCruxUserId) {
-      throw new Error('TelegramService requires a Crux user id - each user runs their own bot.');
-    }
-    this.bot = new Telegraf(botToken);
+  constructor(botToken: string, ownerCruxUserId: string, options: TelegramServiceOptions = {}) {
+    if (!botToken) throw new Error('Telegram bot token is required (create a bot with @BotFather).');
+    this.bot = new Telegraf(botToken, options.apiRoot ? { telegram: { apiRoot: options.apiRoot } } : {});
     this.ownerCruxUserId = ownerCruxUserId;
-    this.ownerUsername = username;
-    this.suppressInitErrors = options?.suppressInitErrors ?? false;
+    this.pairedUserId = options.pairedUserId ?? '';
+    this.options = options;
   }
 
   isConnected(): boolean {
@@ -72,66 +68,60 @@ export class TelegramService implements ChannelAdapter {
     return this.botUsername;
   }
 
+  /** getMe first so a bad token fails here, before polling starts. */
   async initialize(): Promise<void> {
+    const botInfo = await this.bot.telegram.getMe();
+    this.bot.botInfo = botInfo;
+    this.botUsername = botInfo.username;
+
     this.setupMessageHandler();
 
     // Handle polling errors — classify as fatal or transient
     this.bot.catch((err: any) => {
       const msg = err?.message || String(err);
       log.error('Bot error:', msg);
-
-      const isFatal = FATAL_ERROR_PATTERN.test(msg);
-      if (isFatal) {
+      if (FATAL_ERROR_PATTERN.test(msg)) {
         this.connected = false;
+        this.options.onStatus?.('error', msg);
         sendChannelError('telegram', 'AUTH_FAILED');
-        sendSSE('telegram_status', { status: 'disconnected', reason: msg, ownerCruxUserId: this.ownerCruxUserId });
       } else if (this.hasConnectedSuccessfully) {
-        // Suppress transient errors before the bot has been healthy at least
-        // once — startup polling hiccups would otherwise toast users immediately.
         sendChannelError('telegram', 'BOT_POLLING_ERROR');
       }
     });
 
-    // Launch with long polling (non-blocking — runs in background)
-    // Catch polling errors (e.g. 409 from overlapping instances during dev restart)
+    // Long polling, no webhook. Resolves only when polling stops.
     this.bot.launch().catch((err: any) => {
-      log.error('Polling stopped:', err?.message || err);
+      const msg = err?.message || String(err);
+      log.error('Polling stopped:', msg);
       this.connected = false;
-      if (!this.suppressInitErrors) sendChannelError('telegram', 'INIT_FAILED');
+      this.options.onStatus?.('error', msg);
     });
 
-    let botInfo;
-    try {
-      botInfo = await this.bot.telegram.getMe();
-    } catch (err) {
-      log.error('getMe() failed:', err);
-      if (!this.suppressInitErrors) sendChannelError('telegram', 'INIT_FAILED');
-      throw err;
-    }
-    this.botUsername = botInfo.username;
     this.connected = true;
     this.hasConnectedSuccessfully = true;
-
-    const config: TelegramConfig = {
-      botToken: (this.bot as any).token,
-      botUsername: this.botUsername,
-    };
-    if (this.ownerUsername) saveTelegramConfig(this.ownerUsername, config);
-
-    if (this.suppressInitErrors) log.debug(`Bot started: @${this.botUsername} (owner=${this.ownerCruxUserId})`);
-    else log.info(`Bot started: @${this.botUsername} (owner=${this.ownerCruxUserId})`);
-    sendSSE('telegram_status', { status: 'connected', botUsername: this.botUsername, ownerCruxUserId: this.ownerCruxUserId });
+    log.info(`Bot started: @${this.botUsername}`);
+    this.options.onStatus?.('connected');
   }
 
   private setupMessageHandler(): void {
-    this.bot.start(async (ctx) => {
-      const telegramUserId = ctx.from.id.toString();
-      const displayName = buildDisplayName(ctx.from);
-      if (await this.isLinked(telegramUserId)) {
-        ctx.reply('Welcome back! You can start chatting now.').catch(() => {});
+    // Single gate in front of every handler: private chats only; pairing commands
+    // are handled here; everything else passes only for the paired user.
+    this.bot.use(async (ctx, next) => {
+      if (!ctx.from || ctx.chat?.type !== 'private') return;
+      const senderId = String(ctx.from.id);
+      const text = ctx.message && 'text' in ctx.message ? ctx.message.text : '';
+      const code = text ? parsePairCommand(text) : null;
+      if (code !== null) {
+        await this.handlePairAttempt(ctx, senderId, buildDisplayName(ctx.from), code);
         return;
       }
-      this.sendAuthPrompt(telegramUserId, displayName, ctx);
+      if (this.isAuthorizedSender(senderId)) return next();
+      log.debug('Dropped update from an unpaired chat');
+      if (text) await ctx.reply(NOT_PAIRED_REPLY).catch(() => {});
+    });
+
+    this.bot.start((ctx) => {
+      ctx.reply('You are paired with Crux. Send a message to start.').catch(() => {});
     });
 
     // Handle text messages (gated by auth)
@@ -143,9 +133,6 @@ export class TelegramService implements ChannelAdapter {
       const text = ctx.message.text;
 
       if (!text.trim()) return;
-
-      const isAuthenticated = await this.checkAuthOrPrompt(userId, displayName, ctx);
-      if (!isAuthenticated) return;
 
       const channelMsg: ChannelMessage = {
         channelType: 'telegram',
@@ -168,9 +155,6 @@ export class TelegramService implements ChannelAdapter {
 
       const userId = ctx.from.id.toString();
       const displayName = buildDisplayName(ctx.from);
-
-      const isAuthenticated = await this.checkAuthOrPrompt(userId, displayName, ctx);
-      if (!isAuthenticated) return;
 
       const photo = ctx.message.photo[ctx.message.photo.length - 1];
 
@@ -224,9 +208,6 @@ export class TelegramService implements ChannelAdapter {
       const userId = ctx.from.id.toString();
       const displayName = buildDisplayName(ctx.from);
 
-      const isAuthenticated = await this.checkAuthOrPrompt(userId, displayName, ctx);
-      if (!isAuthenticated) return;
-
       const voice = (ctx.message as any).voice || (ctx.message as any).audio;
       if (!voice) return;
 
@@ -262,9 +243,6 @@ export class TelegramService implements ChannelAdapter {
 
       const userId = ctx.from.id.toString();
       const displayName = buildDisplayName(ctx.from);
-
-      const isAuthenticated = await this.checkAuthOrPrompt(userId, displayName, ctx);
-      if (!isAuthenticated) return;
 
       const video = (ctx.message as any).video || (ctx.message as any).video_note;
       if (!video) return;
@@ -302,9 +280,6 @@ export class TelegramService implements ChannelAdapter {
       const userId = ctx.from.id.toString();
       const displayName = buildDisplayName(ctx.from);
 
-      const isAuthenticated = await this.checkAuthOrPrompt(userId, displayName, ctx);
-      if (!isAuthenticated) return;
-
       const doc = ctx.message.document;
 
       try {
@@ -336,22 +311,24 @@ export class TelegramService implements ChannelAdapter {
     });
   }
 
-  private async isLinked(telegramUserId: string): Promise<boolean> {
-    return !!(await getUser('telegram', telegramUserId))?.cruxUserId;
+  private async handlePairAttempt(ctx: any, senderId: string, displayName: string, code: string): Promise<void> {
+    const result = redeemPairingCode('telegram', senderId, code);
+    let reply: string;
+    if (result === 'paired') {
+      this.pairedUserId = senderId;
+      this.options.onPaired?.(senderId, displayName);
+      log.info('Paired a Telegram chat');
+      reply = 'Paired with Crux. Messages you send here now go to your Crux agent.';
+    } else if (result === 'rate_limited') {
+      reply = 'Too many pairing attempts. Wait a few minutes and try again.';
+    } else {
+      reply = 'That pairing code is wrong or expired. Get a new one in Crux > Settings > Remote > Telegram.';
+    }
+    await ctx.reply(reply).catch((err: unknown) => log.warn(`pairing reply failed: ${errMsg(err)}`));
   }
 
-  private async checkAuthOrPrompt(telegramUserId: string, displayName: string, ctx: any): Promise<boolean> {
-    if (await this.isLinked(telegramUserId)) return true;
-    await this.sendAuthPrompt(telegramUserId, displayName, ctx);
-    return false;
-  }
-
-  // shortcut: no way to pair yet (the hosted web link flow is gone), T7 adds a local pairing code.
-  private async sendAuthPrompt(telegramUserId: string, _displayName: string, ctx: any): Promise<void> {
-    ctx.reply('This chat is not paired with Crux yet. Pair it from the Crux desktop app.').catch((err: unknown) => {
-      log.error(`Failed to send auth prompt to ${telegramUserId}: ${errMsg(err)}`);
-    });
-    log.debug(`Auth prompt sent to user ${telegramUserId}`);
+  isAuthorizedSender(telegramUserId: string): boolean {
+    return !!this.pairedUserId && telegramUserId === this.pairedUserId;
   }
 
   async shutdown(): Promise<void> {

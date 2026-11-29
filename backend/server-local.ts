@@ -41,6 +41,7 @@ import { guardLocalRequest, isAllowedCorsOrigin, LOCAL_SERVER_OPTIONS } from './
 import { createLogger } from './utils/logger.js';
 import { GLOBAL_RATE_LIMIT, rateLimitKeyGenerator } from './middleware/rateLimit.js';
 import { startSSEHeartbeat, stopSSEHeartbeat } from './services/sse.js';
+import { startConfiguredChannels, stopAllChannels } from './channels/channelManager.js';
 
 const log = createLogger('SERVER-LOCAL');
 const httpLog = createLogger('HTTP');
@@ -179,6 +180,7 @@ const gracefulShutdown = async (signal: string) => {
   stopPortReconciler();
   stopMemoryMaintenance();
 
+  await stopAllChannels();
   await stopAllSessions();
   stopSSEHeartbeat();
   await fastify.close();
@@ -254,6 +256,8 @@ try {
   });
 
   startMemoryMaintenance();
+  // The user's own bots / mailbox, if configured. Never blocks boot.
+  void startConfiguredChannels();
 } catch (err) {
   log.error('Failed to start server:', err);
   process.exit(1);

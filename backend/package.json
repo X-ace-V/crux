@@ -9,7 +9,7 @@
     "build:plugin": "node esbuild.plugin.cjs",
     "build:google-workspace": "node esbuild.google-workspace.cjs",
     "download:opencode": "node scripts/download-opencode.cjs",
-    "test": "tsx scripts/smoke-plugin-env.ts && tsx scripts/smoke-local-auth.ts && tsx scripts/smoke-extension-pairing.ts && tsx scripts/smoke-connectors.ts",
+    "test": "tsx scripts/smoke-plugin-env.ts && tsx scripts/smoke-local-auth.ts && tsx scripts/smoke-extension-pairing.ts && tsx scripts/smoke-connectors.ts && tsx scripts/smoke-channels.ts",
     "lint": "tsc --noEmit"
   },
   "keywords": [],
