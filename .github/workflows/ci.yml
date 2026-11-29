@@ -102,31 +102,44 @@ jobs:
           npm run build
 
       # Hosts and SDK fingerprints of the old hosted stack / telemetry. None of
-      # them may appear in anything that ships. manifest.json is skipped: its
-      # base64 `key` field can contain any letters.
+      # them may appear in anything that ships. The extension manifest is
+      # scanned without its base64 `key` field, which can contain any letters.
+      # grep: 0 = hits (fail), 1 = clean, anything else = error (fail).
       - name: Built outputs contain no hosted or telemetry endpoints
         run: |
           PATTERN='crux\.org\.in|api\.crux|posthog|sentry\.io|@sentry/|neon\.tech|@neondatabase|@prisma/client|prisma\.io|better-auth|dodopayments'
-          if grep -rEnoI --exclude=manifest.json "$PATTERN" \
-              backend/dist-local backend/custom-plugin/custom-tools.bundle.mjs backend/google-workspace/dist \
-              desktop/dist desktop/electron Crux-Browser-MCP; then
-            echo "::error::phone-home strings found in built output (see above)"
-            exit 1
-          fi
+          check() {
+            local rc=0
+            "$@" || rc=$?
+            case $rc in
+              0) echo "::error::phone-home strings found in built output (see above)"; exit 1 ;;
+              1) ;;
+              *) echo "::error::grep failed (exit $rc)"; exit 1 ;;
+            esac
+          }
+          check grep -rEnoI --exclude=manifest.json "$PATTERN" \
+            backend/dist-local backend/custom-plugin/custom-tools.bundle.mjs backend/google-workspace/dist \
+            desktop/dist desktop/electron Crux-Browser-MCP
+          jq 'del(.key)' Crux-Browser-MCP/manifest.json > "$RUNNER_TEMP/manifest.json"
+          check grep -EnoI "$PATTERN" "$RUNNER_TEMP/manifest.json"
 
-      # Boot the shipped bundle with a scratch data dir and watch its sockets:
-      # it may only listen on / talk to loopback.
+      # Boot the shipped bundle in its own network namespace with only loopback
+      # up, so any outbound connection fails. Fails on a failed lookup/connect
+      # in the log, and on any non-loopback socket (sampled for 15 s).
       - name: Offline boot
         run: |
+          cat > "$RUNNER_TEMP/boot.sh" <<'SCRIPT'
+          set -euo pipefail
           DATA="$RUNNER_TEMP/crux-data"; mkdir -p "$DATA"
+          LOG="$RUNNER_TEMP/backend.log"
           TOKEN=$(openssl rand -hex 32)
           PORT=47611
           NODE_ENV=production CRUX_BACKEND_PORT=$PORT CRUX_DATA_DIR="$DATA" CRUX_LOCAL_TOKEN=$TOKEN \
             ENCRYPTION_KEY=$(openssl rand -hex 32) OAUTH_STATE_SECRET=$(openssl rand -hex 32) \
             OPENCODE_SERVER_PASSWORD=$(openssl rand -hex 16) \
-            node backend/dist-local/server.cjs > "$RUNNER_TEMP/backend.log" 2>&1 &
+            node backend/dist-local/server.cjs > "$LOG" 2>&1 &
           PID=$!
-          trap 'kill $PID 2>/dev/null || true; tail -n 40 "$RUNNER_TEMP/backend.log"' EXIT
+          trap 'kill $PID 2>/dev/null || true; tail -n 40 "$LOG"' EXIT
           for _ in $(seq 1 60); do
             curl -sf "http://127.0.0.1:$PORT/api/health" > /dev/null && break
             kill -0 $PID 2>/dev/null || { echo "::error::backend exited during boot"; exit 1; }
@@ -148,5 +161,13 @@ jobs:
             if [ -n "$HITS" ]; then echo "::error::non-loopback socket: $HITS"; BAD=1; fi
             sleep 3
           done
-          ss -tunapH | grep "pid=$PID," || true
+          kill -0 $PID 2>/dev/null || { echo "::error::backend died"; BAD=1; }
+          # Unreachable network / failed DNS = something tried to go out.
+          if grep -nE 'ENETUNREACH|EHOSTUNREACH|EAI_AGAIN|ENOTFOUND|getaddrinfo' "$LOG"; then
+            echo "::error::outbound connection attempt in backend log (see above)"; BAD=1
+          fi
           exit $BAD
+          SCRIPT
+          # Root only to create the namespace and bring lo up; the boot runs as the runner user.
+          sudo unshare -n -- sh -c 'ip link set lo up && exec setpriv --reuid="$1" --regid="$2" --init-groups -- env PATH="$3" HOME="$4" RUNNER_TEMP="$5" bash "$5/boot.sh"' \
+            _ "$(id -u)" "$(id -g)" "$PATH" "$HOME" "$RUNNER_TEMP"
