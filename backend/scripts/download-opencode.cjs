@@ -6,7 +6,7 @@
 // Usage:
 //   npm run download:opencode                  # download missing platforms
 //   OPENCODE_FORCE_DOWNLOAD=1 npm run …        # re-download everything
-//   OPENCODE_TAG=v1.17.11 npm run …           # pin a specific release
+//   OPENCODE_TAG=v1.19.6 npm run …            # pin a specific release
 //
 // Idempotent: if a binary already exists, it's skipped — safe to run repeatedly
 // and as part of the prebuild step.
@@ -18,7 +18,7 @@ const os = require('os');
 const AdmZip = require('adm-zip');
 
 const REPO = process.env.OPENCODE_REPO || 'anomalyco/opencode';
-const RELEASE_TAG = process.env.OPENCODE_TAG || 'v1.17.11';
+const RELEASE_TAG = process.env.OPENCODE_TAG || 'v1.19.6';
 const FORCE = process.env.OPENCODE_FORCE_DOWNLOAD === '1';
 
 // Map: GitHub asset name → Node platform-arch folder + binary filename.

@@ -67,6 +67,13 @@ const readHead = (file: string): string | null => {
 const parseFile = (text: string): ResultMap => {
   const map: ResultMap = new Map();
   for (const line of text.split('\n')) {
+    // opencode >= 1.19 logs 'message="failed to load plugin" path=... error=...' with no
+    // service tag and no per-plugin "loading" line.
+    const failNew = line.match(/message="failed to (?:load|install) plugin"\s.*?\b(?:path|pkg)=(\S+).*?\berror=(.+?)\s*$/);
+    if (failNew) {
+      map.set(pathKeyFromLog(failNew[1]), { attempted: true, failed: true, rawError: failNew[2].replace(/^"|"$/g, '') });
+      continue;
+    }
     if (!line.includes('service=plugin')) continue;
 
     // File plugins log "path=... error=... failed to load plugin"; npm plugins log
