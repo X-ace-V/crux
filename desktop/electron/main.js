@@ -415,8 +415,7 @@ const sendTelegramAuthToken = (token) => {
 
 const handleDeepLink = (url) => {
   // For crux://open the action is just "foreground the app". crux://pair?id=…
-  // forwards the extension's pairing request into the consent + token-mint
-  // flow.
+  // forwards the extension's pairing request into the consent + approve flow.
   if (!url || !url.startsWith(`${CRUX_PROTOCOL}://`)) return;
   focusMainWindow();
 
@@ -452,65 +451,39 @@ const handleDeepLink = (url) => {
   }
 };
 
+// Same shape the backend accepts (backend/auth/extensionToken.ts PAIR_ID_RE).
+const PAIR_ID_RE = /^[A-Za-z0-9_-]{32,128}$/;
+
 async function handleExtensionPairRequest(pairingId) {
-  // Consent dialog runs BEFORE we check anything else — a malicious website
-  // can fire crux://pair, so the user must explicitly approve every time.
+  if (!PAIR_ID_RE.test(pairingId)) return;
+  // Any website can fire crux://pair, so the user must explicitly approve every
+  // time. The backend only hands the token to our pinned extension origin.
   const consent = await dialog.showMessageBox(mainWindow || undefined, {
     type: 'question',
-    title: 'Authorize Crux Chrome extension?',
-    message: 'Allow the Crux Chrome extension to sign in to this account',
-    detail: 'Only click Authorize if you just started pairing from the extension. Cancel if you did not expect this prompt.',
-    buttons: ['Authorize', 'Cancel'],
+    title: 'Connect Crux Chrome extension?',
+    message: 'Allow the Crux Chrome extension to use this app',
+    detail: 'Only click Connect if you just clicked Connect in the extension. Cancel if you did not expect this prompt.',
+    buttons: ['Connect', 'Cancel'],
     defaultId: 0,
     cancelId: 1,
   });
   if (consent.response !== 0) return;
 
-  // We send the fetch from the main process rather than bouncing through the
-  // renderer — but we pull cookies from the default session (which is also
-  // the renderer's session) so better-auth sees the user's live login.
-  let cookieHeader = '';
   try {
-    const cookies = await session.defaultSession.cookies.get({ url: HOSTED_URL });
-    cookieHeader = cookies.map((c) => `${c.name}=${c.value}`).join('; ');
-  } catch (err) {
-    console.warn('[pair] failed to read session cookies:', err?.message || err);
-  }
-
-  if (!cookieHeader) {
-    await dialog.showMessageBox(mainWindow || undefined, {
-      type: 'info',
-      title: 'Sign in required',
-      message: 'Sign in to Crux first',
-      detail: 'You need to be signed in on this desktop app before you can authorize the extension. Sign in, then try again from the extension.',
-      buttons: ['OK'],
-    });
-    return;
-  }
-
-  try {
-    const res = await fetch(`${HOSTED_URL}/api/pair/complete`, {
+    const res = await fetch(`http://127.0.0.1:${getBackendPort()}/api/extension/pair/approve`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'Cookie': cookieHeader,
+        Authorization: `Bearer ${getLocalToken()}`,
       },
-      body: JSON.stringify({ pairingId }),
+      body: JSON.stringify({ id: pairingId }),
     });
     if (!res.ok) {
       const body = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
       throw new Error(body?.error || `HTTP ${res.status}`);
     }
-    await dialog.showMessageBox(mainWindow || undefined, {
-      type: 'info',
-      title: 'Extension authorized',
-      message: 'Extension authorized',
-      detail: 'The Crux Chrome extension is now signed in to this account.',
-      buttons: ['OK'],
-    });
   } catch (err) {
-    const message = err?.message || String(err);
-    dialog.showErrorBox('Pairing failed', message);
+    dialog.showErrorBox('Pairing failed', err?.message || String(err));
   }
 }
 
