@@ -69,12 +69,20 @@ esbuild.build({
   conditions: ['bun', 'node', 'default'],
   target: 'es2020',
   sourcemap: false,
+  metafile: true,
   // NEVER add esbuild minify here — obfuscating minified output produces a
   // `new X()` that Bun/JavaScriptCore rejects ("function is not a constructor"),
   // crashing the whole plugin so every custom tool reads as "invalid". The
   // obfuscator's compact:true already minifies, so minify buys nothing.
 }).then((result) => {
   if (result.errors.length > 0) process.exit(1);
+  // config/env.ts loads backend/.env and scrubs backend secrets from process.env;
+  // inside opencode that deletes INTERNAL_API_SECRET (connector tools then 401).
+  const envModule = Object.keys(result.metafile.inputs).find((f) => f.endsWith('config/env.ts'));
+  if (envModule) {
+    console.error('plugin bundle must not import config/env.ts (use config/projectRoot.ts)');
+    process.exit(1);
+  }
   obfuscate();
   console.log(`✓ custom-plugin bundled + obfuscated → custom-plugin/custom-tools.bundle.mjs`);
 }).catch((err) => {

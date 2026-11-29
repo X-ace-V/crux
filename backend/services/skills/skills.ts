@@ -7,7 +7,7 @@ import { loadCustomSkillsRegistry } from './customSkills.js';
 import { isExtensionOnlySkill } from './extensionSkills.js';
 import { getUserPaths } from '../../config.js';
 import { createLogger } from '../../utils/logger.js';
-import { PROJECT_ROOT } from '../../config/env.js';
+import { PROJECT_ROOT } from '../../config/projectRoot.js';
 
 const log = createLogger('SKILLS');
 

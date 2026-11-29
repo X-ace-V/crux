@@ -22,32 +22,10 @@ import crypto from 'crypto';
 import dotenv from 'dotenv';
 import path from 'path';
 import fs from 'fs';
-import { fileURLToPath } from 'url';
+import { PROJECT_ROOT } from './projectRoot.js';
 
-// ── 1. Resolve PROJECT_ROOT ──
-// Walks up from this file's directory until it finds a package.json. Works in both:
-//   dev:  backend/config/env.ts        → walks up to backend/    (has package.json)
-//   prod: backend/dist/config/env.js   → walks up to backend/    (has package.json)
-// The result is the same physical directory in both modes, so runtime resource lookups
-// (.agents/, custom-plugin/, google-workspace/, etc.) work identically without copying
-// files into dist/ or relying on process.cwd() (which can be set by however the user
-// invokes the command).
-const findProjectRoot = (startDir: string): string => {
-  let dir = startDir;
-  while (true) {
-    if (fs.existsSync(path.join(dir, 'package.json'))) return dir;
-    const parent = path.dirname(dir);
-    if (parent === dir) {
-      throw new Error(
-        `Could not resolve PROJECT_ROOT: walked from ${startDir} to filesystem root and found no package.json`
-      );
-    }
-    dir = parent;
-  }
-};
-
-const envFileDir = path.dirname(fileURLToPath(import.meta.url));
-export const PROJECT_ROOT = findProjectRoot(envFileDir);
+// ── 1. PROJECT_ROOT ── (resolved in projectRoot.ts, which has no side effects)
+export { PROJECT_ROOT };
 
 // ── 2. Resolve NODE_ENV ──
 // NODE_ENV must come from the runtime environment (set by package.json scripts via

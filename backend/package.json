@@ -18,7 +18,7 @@
     "start:dev-local": "cross-env NODE_ENV=development node dist/server-hosted.js",
     "download:opencode": "node scripts/download-opencode.cjs",
     "cloud:release": "node docker/publish-cloud.cjs",
-    "test": "tsx scripts/smoke-bridge-routing.ts && tsx scripts/smoke-bridge-media.ts && tsx scripts/smoke-local-auth.ts",
+    "test": "tsx scripts/smoke-plugin-env.ts && tsx scripts/smoke-bridge-routing.ts && tsx scripts/smoke-bridge-media.ts && tsx scripts/smoke-local-auth.ts",
     "lint": "tsc --noEmit"
   },
   "keywords": [],
