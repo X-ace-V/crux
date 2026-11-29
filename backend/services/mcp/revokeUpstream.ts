@@ -67,6 +67,7 @@ export async function revokeUpstreamAuth(userId: string, id: string): Promise<vo
         headers,
         timeout: TIMEOUT_MS,
         validateStatus: () => true,
+        maxRedirects: 0, // a 307/308 would resend the token + client secret to another origin
       });
       log.info(`Revoked grant at ${revocationEndpoint} for ${id}`);
       return;

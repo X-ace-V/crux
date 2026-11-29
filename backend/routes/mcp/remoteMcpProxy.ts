@@ -15,10 +15,13 @@ import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import axios from 'axios';
 import { getMCPAuthConfig } from '../../services/mcp/mcpAuth.js';
 import { sanitizeRpcEnvelope } from '../../services/mcp/mcpSchemaProxy.js';
+import { isValidHeader } from './customConnectors.js';
 import { createLogger } from '../../utils/logger.js';
 
 const proxyLog = createLogger('MCP_PROXY');
 const REQUEST_TIMEOUT_MS = 60_000;
+// Upstream calls never follow redirects: saved headers (e.g. X-Api-Key) would ride along to
+// the redirect target. The 3xx goes back to the caller as-is (without our saved headers).
 
 const resolveUpstreamUrl = (mcpId: string): string | null => {
   const url = getMCPAuthConfig(mcpId)?.url;
@@ -28,7 +31,10 @@ const resolveUpstreamUrl = (mcpId: string): string | null => {
 const pickForwardHeaders = (req: FastifyRequest): Record<string, string> => {
   const { mcpId } = req.params as { mcpId: string };
   const out: Record<string, string> = {};
-  for (const [name, value] of Object.entries(getMCPAuthConfig(mcpId)?.headers || {})) out[name.toLowerCase()] = value;
+  // Re-check on use: headers saved before validation existed may be reserved/invalid.
+  for (const [name, value] of Object.entries(getMCPAuthConfig(mcpId)?.headers || {})) {
+    if (isValidHeader(name, value)) out[name.toLowerCase()] = value;
+  }
   const accept = req.headers['accept'];
   out['accept'] = (typeof accept === 'string' && accept) || 'application/json, text/event-stream';
   for (const name of ['content-type', 'authorization', 'mcp-session-id', 'mcp-protocol-version']) {
@@ -75,6 +81,7 @@ const handlePost = async (req: FastifyRequest, reply: FastifyReply) => {
       maxContentLength: Infinity,
       maxBodyLength: Infinity,
       validateStatus: () => true,
+      maxRedirects: 0,
     });
 
     const contentType = String(upstreamRes.headers['content-type'] || '');
@@ -111,6 +118,7 @@ const handleGet = async (req: FastifyRequest, reply: FastifyReply) => {
       timeout: 0,
       maxContentLength: Infinity,
       validateStatus: () => true,
+      maxRedirects: 0,
     });
     const headers: Record<string, string> = {};
     copyUpstreamHeaders(upstreamRes.headers, (key, value) => { headers[key] = value; });
@@ -138,6 +146,7 @@ const handleDelete = async (req: FastifyRequest, reply: FastifyReply) => {
       responseType: 'arraybuffer',
       timeout: REQUEST_TIMEOUT_MS,
       validateStatus: () => true,
+      maxRedirects: 0,
     });
     reply.code(upstreamRes.status);
     copyUpstreamHeaders(upstreamRes.headers, (key, value) => reply.header(key, value));

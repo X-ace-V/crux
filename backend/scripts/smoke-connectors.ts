@@ -64,7 +64,7 @@ const filesContain = (dir: string, needle: string): boolean =>
 const main = async () => {
   const { default: Fastify } = await import('fastify');
   const { guardLocalRequest, LOCAL_SERVER_OPTIONS } = await import('../auth/localRequestGuard.js');
-  const { loadMCPAuthConfigs, MCP_AUTH_CONFIGS, getMCPAuthConfig, generateCustomOAuthUrl, initCustomMCPs } = await import('../services/mcp/mcpAuth.js');
+  const { loadMCPAuthConfigs, MCP_AUTH_CONFIGS, getMCPAuthConfig, generateCustomOAuthUrl, initCustomMCPs, addCustomMCP } = await import('../services/mcp/mcpAuth.js');
   const { saveGoogleByokRoute, googleOauthStartRoute } = await import('../routes/mcp/googleByok.js');
   const { connectMCPRoute } = await import('../routes/mcp/connectorLifecycle.js');
   const { addCustomMCPRoute, getCustomMCPsRoute } = await import('../routes/mcp/customConnectors.js');
@@ -151,6 +151,7 @@ const main = async () => {
   app.post('/api/mcp/custom', addCustomMCPRoute as any);
   app.get('/api/mcp/all', getAllMCPsRoute);
   app.get('/api/connectors/:service/status', (await import('../routes/oauth.js')).getStatusRoute as any);
+  app.get('/api/connectors', (await import('../routes/oauth.js')).getConnectorsRoute as any);
   app.get('/api/mcp/available', getAvailableMCPsRoute);
   app.get('/api/mcp/google/oauth/callback', mcpOAuthCallbackRoute as any);
   app.get('/api/mcp/opencode-oauth/local-callback', opencodeOAuthCallbackRoute as any);
@@ -206,6 +207,7 @@ const main = async () => {
   check('legacy github OAuth row lists as disconnected', (await listed('github'))?.connected === false);
   check('legacy github row not in the plus menu', !(await req('GET', '/api/mcp/available')).body.mcps.some((m: any) => m.id === 'github'));
   check('legacy github row: /api/connectors/github/status not connected', (await req('GET', '/api/connectors/github/status')).body.connected === false);
+  check('legacy github row: /api/connectors lists it disconnected', (await req('GET', '/api/connectors')).body.connectors?.find((c: any) => c.id === 'github')?.connected === false);
 
   // ── GitHub: PAT via api_key ──
   check('github is api_key (no OAuth client)', getMCPAuthConfig('github')?.authType === 'api_key' && !(getMCPAuthConfig('github') as any)?.clientId);
@@ -303,6 +305,26 @@ const main = async () => {
   check('X-Api-Key of A arrives upstream', seenA['x-api-key'] === 'key-a');
   check('caller Authorization forwarded, other caller headers and the secret are not', seenA.authorization === 'Bearer caller' && !seenA['x-evil'] && !seenA['x-internal-secret']);
   check("B gets its own header and never A's", seenB['x-other'] === 'key-b' && !seenB['x-api-key'] && !seenA['x-other']);
+
+  // Headers saved before validation existed: reserved ones are dropped on use, valid ones kept.
+  addCustomMCP(slug, { name: 'Hdr Old', url: `${upBase}/old`, headers: { Host: 'evil.example', 'Transfer-Encoding': 'chunked', 'X-Api-Key': 'key-old' }, authType: 'none' });
+  check('pre-validation saved headers: proxy -> 200', (await viaProxy('hdr-old')).statusCode === 200);
+  const seenOld = upstreamSeen['/old'] || {};
+  check('pre-validation saved Host / Transfer-Encoding not forwarded, X-Api-Key is', seenOld.host !== 'evil.example' && !seenOld['transfer-encoding'] && seenOld['x-api-key'] === 'key-old');
+
+  // An upstream 307 to another origin: the proxy never follows it, so the saved header stays home.
+  const redirUp = http.createServer((r, res) => { r.resume(); res.writeHead(307, { location: `${upBase}/landed` }); res.end(); });
+  await new Promise<void>((r) => redirUp.listen(0, '127.0.0.1', r));
+  check('add MCP R (X-Api-Key) on 127.0.0.1', (await req('POST', '/api/mcp/custom', { name: 'Hdr R', url: `http://127.0.0.1:${(redirUp.address() as AddressInfo).port}/r`, headers: { 'X-Api-Key': 'key-r' } })).status === 200);
+  for (const method of ['POST', 'GET', 'DELETE'] as const) {
+    const res = await app.inject({
+      method, url: '/api/mcp-proxy/hdr-r', headers: { host: `127.0.0.1:${port}`, 'x-internal-secret': 'i'.repeat(64) },
+      ...(method === 'POST' ? { payload: { jsonrpc: '2.0', id: 1, method: 'ping' } } : {}),
+    });
+    check(`proxy ${method}: upstream 307 passed back to the caller`, res.statusCode === 307 && res.headers.location === `${upBase}/landed`);
+  }
+  check('redirect target never receives a request (or the saved header)', !upstreamSeen['/landed']);
+  redirUp.close();
   mcpUp.close();
   for (const [what, h] of [['Host', { Host: 'x' }], ['Proxy-Authorization', { 'Proxy-Authorization': 'x' }], ['Transfer-Encoding', { 'transfer-encoding': 'x' }], ['non-Latin-1 value', { X: 'caf\u0100' }], ['oversized value', { X: 'v'.repeat(9000) }]] as const) {
     check(`header ${what} -> 400`, (await req('POST', '/api/mcp/custom', { name: `Bad ${what}`, url: `${upBase}/z`, headers: h })).status === 400);

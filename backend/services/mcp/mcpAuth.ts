@@ -455,6 +455,7 @@ export const exchangeCodeForToken = async (
           'Accept': 'application/json',
         },
         validateStatus: () => true,
+        maxRedirects: 0, // a 307/308 would resend code + client secret to another origin
       }
     );
 

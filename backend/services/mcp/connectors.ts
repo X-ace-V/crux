@@ -98,35 +98,24 @@ export const getAllConnectors = async (_userId: string): Promise<ConnectorInfo[]
     return {
       id: c.id,
       name: c.name,
-      connected: row?.connected ?? false,
+      connected: rowConnected(c.id, row),
       accountEmail: row?.accountEmail ?? null,
       connectedAt: row?.connectedAt ?? null,
     };
   });
 };
 
-export const getConnector = async (_userId: string, id: string): Promise<ConnectorInfo | null> => {
-  const config = getMCPAuthConfig(id);
-  if (!config) return null;
-  const base = { id: config.id, name: config.name };
-  const row = getMcpConnection(id);
-  return {
-    ...base,
-    connected: row?.connected ?? false,
-    accountEmail: row?.accountEmail ?? null,
-    connectedAt: row?.connectedAt ?? null,
-  };
-};
-
 // An api_key connector counts as connected only with a saved key: a GitHub row
 // left by the old OAuth flow holds just an accessToken, so it shows as
 // disconnected and Connect asks for a PAT.
-export const isConnectorConnected = async (_userId: string, id: string): Promise<boolean> => {
-  const row = getMcpConnection(id);
+const rowConnected = (id: string, row: ReturnType<typeof getMcpConnection> | undefined): boolean => {
   if (!row?.connected) return false;
   if (getMCPAuthConfig(id)?.authType !== 'api_key') return true;
   return !!safeDecrypt(row.authDataEnc ?? null)?.credentials?.apiKey;
 };
+
+export const isConnectorConnected = async (_userId: string, id: string): Promise<boolean> =>
+  rowConnected(id, getMcpConnection(id));
 
 export const markConnectorConnected = async (
   _userId: string,
@@ -183,8 +172,4 @@ export const hasConnectorAuthData = async (_userId: string, id: string): Promise
 
 export const disconnectConnector = async (_userId: string, id: string): Promise<boolean> => {
   return deleteMcpConnection(id);
-};
-
-export const isConnectorConnectedGlobal = async (id: string): Promise<boolean> => {
-  return getMcpConnection(id)?.connected ?? false;
 };

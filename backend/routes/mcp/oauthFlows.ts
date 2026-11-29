@@ -251,6 +251,7 @@ export const opencodeOAuthCallbackRoute = async (
       {
         headers: tokenHeaders,
         timeout: TOKEN_EXCHANGE_TIMEOUT_MS,
+        maxRedirects: 0, // a 307/308 would resend code + client secret to another origin
       },
     );
 

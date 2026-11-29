@@ -44,6 +44,9 @@ const RESERVED_HEADER = /^(host|content-length|transfer-encoding|connection|keep
 const HEADER_VALUE = /^[\t\x20-\x7e\x80-\xff]*$/;
 const MAX_HEADERS_BYTES = 8192;
 
+export const isValidHeader = (name: string, value: unknown): value is string =>
+  HEADER_NAME.test(name) && !RESERVED_HEADER.test(name) && typeof value === 'string' && HEADER_VALUE.test(value);
+
 // undefined = absent, null = invalid.
 const parseHeaders = (headers: unknown): Record<string, string> | undefined | null => {
   if (headers === undefined) return undefined;
@@ -51,7 +54,7 @@ const parseHeaders = (headers: unknown): Record<string, string> | undefined | nu
   const out: Record<string, string> = {};
   let size = 0;
   for (const [name, value] of Object.entries(headers)) {
-    if (!HEADER_NAME.test(name) || RESERVED_HEADER.test(name) || typeof value !== 'string' || !HEADER_VALUE.test(value)) return null;
+    if (!isValidHeader(name, value)) return null;
     size += name.length + value.length;
     out[name] = value;
   }
