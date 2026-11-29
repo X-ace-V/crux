@@ -159,10 +159,7 @@ const launchChild = (port, target) => {
   const env = {
     ...process.env,
     NODE_ENV: process.env.NODE_ENV || (app.isPackaged ? 'production' : 'development'),
-    CRUX_RUNTIME: 'local',
     CRUX_BACKEND_PORT: String(port),
-    CRUX_HOSTED_URL: process.env.CRUX_HOSTED_URL
-      || (app.isPackaged ? 'https://api.crux.org.in' : 'http://localhost:3000'),
     // CRUX_DATA_DIR is set by electron/main.js to the single shared Crux root
     // (identical in dev and packaged) and already inherited above via
     // ...process.env. Forward it explicitly so the backend never falls back to
@@ -201,7 +198,7 @@ const launchChild = (port, target) => {
     // backend signs the MCP custom-OAuth state JWT with it (services/mcp/
     // mcpAuth.ts). Local runtime treats it as optional at boot, so without this
     // the Google Workspace OAuth connector fails demanding a 32+ char secret.
-    ...(startupBetterAuthSecret ? { BETTER_AUTH_SECRET: startupBetterAuthSecret } : {}),
+    ...(startupOAuthStateSecret ? { OAUTH_STATE_SECRET: startupOAuthStateSecret } : {}),
     // Enable opencode's EXA-powered web search tools. Opencode reads this
     // when it boots — the local backend forwards process.env when spawning
     // the opencode child, so setting it here is enough.
@@ -273,7 +270,7 @@ const attachSupervisor = (proc, port, target, onCrashFatal) => {
 let startupLocalToken = null;
 let startupEncryptionKey = null;
 let startupOpencodeServerPassword = null;
-let startupBetterAuthSecret = null;
+let startupOAuthStateSecret = null;
 
 /**
  * Spawn the backend, wait until /api/health is 200, and start supervising.
@@ -290,12 +287,12 @@ let startupBetterAuthSecret = null;
  *                               child inherit the same value via process.env.
  *   - onCrashFatal            : called when restart budget is exhausted.
  */
-export const startBackend = async ({ onCrashFatal, localToken, encryptionKey, opencodeServerPassword, betterAuthSecret } = {}) => {
+export const startBackend = async ({ onCrashFatal, localToken, encryptionKey, opencodeServerPassword, oauthStateSecret } = {}) => {
   chosenPort = await findFreePort();
   startupLocalToken = localToken || null;
   startupEncryptionKey = encryptionKey || null;
   startupOpencodeServerPassword = opencodeServerPassword || null;
-  startupBetterAuthSecret = betterAuthSecret || null;
+  startupOAuthStateSecret = oauthStateSecret || null;
   log(`chosen port: ${chosenPort}${localToken ? ' (with local token)' : ' (no local token)'}${encryptionKey ? ' (with per-install ENCRYPTION_KEY)' : ' (no ENCRYPTION_KEY override)'}${opencodeServerPassword ? ' (with opencode pw)' : ''}`);
 
   const target = buildSpawnTarget();

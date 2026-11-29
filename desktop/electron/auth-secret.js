@@ -1,13 +1,10 @@
 // electron/auth-secret.js
-// Per-install random secrets for the local backend: the better-auth secret and
+// Per-install random secrets for the local backend: the OAuth state secret and
 // the local install token (CRUX_LOCAL_TOKEN) that authenticates the renderer.
 //
-// Better-auth secret: The bundled backend
-// signs the MCP custom-OAuth `state` JWT with BETTER_AUTH_SECRET (see
-// services/mcp/mcpAuth.ts). The local runtime otherwise treats this secret as
-// optional (config/env.ts skips it for CRUX_RUNTIME=local), so without this the
-// only OAuth connector that mints its own state — Google Workspace — fails with
-// "BETTER_AUTH_SECRET must be set to a 32+ character random string".
+// OAuth state secret: the backend signs the MCP custom-OAuth `state` JWT with
+// OAUTH_STATE_SECRET (see services/mcp/mcpAuth.ts). It is still stored in
+// auth-secret.enc (the file name predates the rename).
 //
 // Same lifecycle + safeStorage protection as encryption-key.js:
 //   - First launch: generate 32 random bytes, hex-encode (64 chars, satisfies
@@ -44,7 +41,7 @@ const safeStorageReady = () => {
  * handled by the user simply retrying Connect. Long-lived tokens are encrypted
  * with the separate ENCRYPTION_KEY, so they are unaffected.
  */
-export const getOrCreateBetterAuthSecret = () => getOrCreateSecret('auth-secret.enc');
+export const getOrCreateOAuthStateSecret = () => getOrCreateSecret('auth-secret.enc');
 
 // Local install token: the backend accepts a request only if it carries this
 // (Authorization: Bearer, or ?token= on GET). Regenerating it just means the

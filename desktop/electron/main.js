@@ -89,7 +89,7 @@ if (app.isPackaged) {
 import { startBackend, stopBackend, getBackendPort } from './backend-spawner.js';
 import { getOrCreateEncryptionKey } from './encryption-key.js';
 import { getOrCreateOpencodeServerPassword } from './opencode-password.js';
-import { getOrCreateBetterAuthSecret, getOrCreateLocalToken } from './auth-secret.js';
+import { getOrCreateOAuthStateSecret, getOrCreateLocalToken } from './auth-secret.js';
 import { startAutoUpdater, stopAutoUpdater, quitAndInstallNow, checkForUpdatesNow } from './auto-updater.js';
 import { maybePromptAutoLaunch } from './autolaunch-consent.js';
 import {
@@ -277,12 +277,12 @@ const ensureBackendStarted = async () => {
   if (backendPort !== null) return backendPort;
   const encryptionKey = getOrCreateEncryptionKey();
   const opencodeServerPassword = getOrCreateOpencodeServerPassword();
-  const betterAuthSecret = getOrCreateBetterAuthSecret();
+  const oauthStateSecret = getOrCreateOAuthStateSecret();
   backendPort = await startBackend({
     localToken: getLocalToken(),
     encryptionKey,
     opencodeServerPassword,
-    betterAuthSecret,
+    oauthStateSecret,
     onCrashFatal: (err) => {
       const detail = err?.message || String(err);
       dialog.showErrorBox(
@@ -1898,14 +1898,14 @@ const bootApp = async () => {
   // Per-install better-auth secret — signs the MCP custom-OAuth state JWT so
   // OAuth connectors like Google Workspace work in the packaged app. Same
   // safeStorage pattern as the encryption key.
-  const betterAuthSecret = getOrCreateBetterAuthSecret();
+  const oauthStateSecret = getOrCreateOAuthStateSecret();
 
   try {
     backendPort = await startBackend({
       localToken: getLocalToken(),
       encryptionKey,
       opencodeServerPassword,
-      betterAuthSecret,
+      oauthStateSecret,
       onCrashFatal: (err) => {
         const detail = err?.message || String(err);
         dialog.showErrorBox(
