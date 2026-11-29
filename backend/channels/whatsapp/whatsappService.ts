@@ -7,6 +7,7 @@
 // orphan the phone pairing.
 
 import fs from 'fs';
+import path from 'path';
 import { sendSSE } from '../../services/sse.js';
 import { sendChannelError } from '../errors/channelErrors.js';
 import type { ChannelAdapter, ChannelMessage, ChannelType, MenuItem } from '../../types/channel.js';
@@ -129,6 +130,7 @@ const bareJid = (jid?: string | null): string => {
 // Owner-only, 0700 dir / 0600 files: these files ARE the logged-in WhatsApp session.
 export const lockDown = (dir: string): void => {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  fs.chmodSync(path.dirname(dir), 0o700); // the channels dir
   fs.chmodSync(dir, 0o700);
   for (const f of fs.readdirSync(dir)) {
     try { fs.chmodSync(`${dir}/${f}`, 0o600); } catch { /* raced with a rewrite */ }

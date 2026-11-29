@@ -578,7 +578,7 @@ const main = async () => {
   fs.mkdirSync(waDir, { recursive: true });
   fs.writeFileSync(path.join(waDir, 'creds.json'), '{}', { mode: 0o644 });
   wa.lockDown(waDir);
-  check('whatsapp: auth dir 0700, files 0600', (fs.statSync(waDir).mode & 0o777) === 0o700 && (fs.statSync(path.join(waDir, 'creds.json')).mode & 0o777) === 0o600);
+  check('whatsapp: auth dir + its parent 0700, files 0600', (fs.statSync(path.dirname(waDir)).mode & 0o777) === 0o700 && (fs.statSync(waDir).mode & 0o777) === 0o700 && (fs.statSync(path.join(waDir, 'creds.json')).mode & 0o777) === 0o600);
   const waGot: any[] = [];
   const waSvc: any = new wa.WhatsAppService(router.LOCAL_OWNER, waDir);
   waSvc.onMessage = (m: any) => waGot.push(m);
