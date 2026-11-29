@@ -99,15 +99,20 @@ const baileysError = (...args: any[]): void => {
 let makeWASocket: any;
 let useMultiFileAuthState: any;
 let DisconnectReason: any;
-let fetchLatestBaileysVersion: any;
 let downloadMediaMessage: any;
+
+// Message timestamps come from WhatsApp's clock, connectedAt from ours: a local clock running
+// ahead would drop live messages, so accept ones up to 2 min older than the connect time.
+export const CONNECT_SKEW_GRACE_S = 120;
+// null (not undefined) tells Baileys not to build a link preview, which would make the backend
+// fetch every URL in an agent reply.
+const NO_LINK_PREVIEW = null;
 
 const loadBaileys = async () => {
   const baileys = await import('baileys');
   makeWASocket = baileys.makeWASocket;
   useMultiFileAuthState = baileys.useMultiFileAuthState;
   DisconnectReason = baileys.DisconnectReason;
-  fetchLatestBaileysVersion = baileys.fetchLatestBaileysVersion;
   downloadMediaMessage = baileys.downloadMediaMessage;
 };
 
@@ -278,30 +283,29 @@ export class WhatsAppService implements ChannelAdapter {
       throw err;
     }
 
-    // Auth state read + version fetch can throw on disk / network errors.
+    // Auth state read can throw on disk errors.
     // Previously unprotected — left initializing=true forever, locking out
     // every subsequent /connect with "Already initializing".
     let authState: any;
     let saveCreds: () => Promise<void>;
-    let version: any;
     try {
       lockDown(this.authDir);
       let save: () => Promise<void>;
       ({ state: authState, saveCreds: save } = await useMultiFileAuthState(this.authDir));
       saveCreds = async () => { await save(); lockDown(this.authDir); };
-      ({ version } = await fetchLatestBaileysVersion());
     } catch (err) {
       this.initializing = false;
       this.drainFirstConnectResolvers(false);
-      log.error('Failed to bootstrap Baileys auth/version:', err);
+      log.error('Failed to read Baileys auth state:', err);
       sendChannelError('whatsapp', 'INIT_FAILED');
       throw err;
     }
 
     if (this.shuttingDown) { this.initializing = false; throw new Error('WhatsApp was stopped while it was starting'); }
     this.connectedAt = Math.floor(Date.now() / 1000);
+    // No `version`: Baileys uses the WA web version baked into the installed release, so
+    // connecting never fetches GitHub. Upgrading baileys updates it.
     this.socket = makeWASocket({
-      version,
       auth: authState,
       browser: ['Crux AI', 'Chrome', '10.0'],
       // Suppress Baileys verbose logging; drop high-frequency noise so real
@@ -462,7 +466,7 @@ export class WhatsAppService implements ChannelAdapter {
         // Sent before this connection (replayed from the offline queue): never act on it.
         // (Timestamps may be protobuf Longs; a missing/unreadable one fails closed.)
         const ts = Number(msg.messageTimestamp?.toNumber?.() ?? msg.messageTimestamp ?? 0);
-        if (!(ts >= this.connectedAt)) continue;
+        if (!(ts >= this.connectedAt - CONNECT_SKEW_GRACE_S)) continue;
 
         const channelUserId = this.selfJid;
         const displayName = msg.pushName || 'You';
@@ -656,7 +660,7 @@ export class WhatsAppService implements ChannelAdapter {
   async sendTextMessage(userId: string, text: string): Promise<void> {
     if (!this.socket) throw new Error('WhatsApp not connected');
     try {
-      this.rememberSent(await this.socket.sendMessage(userId, { text }));
+      this.rememberSent(await this.socket.sendMessage(userId, { text, linkPreview: NO_LINK_PREVIEW }));
       this.bumpActivity();
     } catch (err) {
       sendChannelError('whatsapp', 'SEND_FAILED');
@@ -696,7 +700,7 @@ export class WhatsAppService implements ChannelAdapter {
     lines.push('', '_Reply with a number to select._');
 
     try {
-      this.rememberSent(await this.socket.sendMessage(userId, { text: lines.join('\n') }));
+      this.rememberSent(await this.socket.sendMessage(userId, { text: lines.join('\n'), linkPreview: NO_LINK_PREVIEW }));
       this.bumpActivity();
     } catch (err) {
       sendChannelError('whatsapp', 'SEND_FAILED');

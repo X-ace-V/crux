@@ -118,6 +118,9 @@ esbuild.build({
     // fails at runtime with "esbuild JavaScript API cannot be bundled". Keep it
     // external and ship esbuild + @esbuild/<platform> via extraResources.
     'esbuild',
+    // Optional Baileys peer for WhatsApp link previews, which we turn off (linkPreview: null);
+    // not installed, so leave Baileys' dynamic import unresolved instead of failing the build.
+    'link-preview-js',
   ],
   define: {
     // CJS has no import.meta — substitute every `import.meta.url` with a
