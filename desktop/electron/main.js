@@ -427,8 +427,21 @@ const handleDeepLink = (url) => {
 // Same shape the backend accepts (backend/auth/extensionToken.ts PAIR_ID_RE).
 const PAIR_ID_RE = /^[A-Za-z0-9_-]{32,128}$/;
 
+// One pairing prompt at a time: any page can fire crux://pair, so repeats while
+// a prompt (or its approve request) is open are dropped instead of stacking dialogs.
+let pairPromptOpen = false;
+
 async function handleExtensionPairRequest(pairingId) {
-  if (!PAIR_ID_RE.test(pairingId)) return;
+  if (!PAIR_ID_RE.test(pairingId) || pairPromptOpen) return;
+  pairPromptOpen = true;
+  try {
+    await promptAndApprovePairing(pairingId);
+  } finally {
+    pairPromptOpen = false;
+  }
+}
+
+async function promptAndApprovePairing(pairingId) {
   // Any website can fire crux://pair, so the user must explicitly approve every
   // time. The backend only hands the token to our pinned extension origin.
   const consent = await dialog.showMessageBox(mainWindow || undefined, {
