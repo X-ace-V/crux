@@ -13,8 +13,6 @@ import DiscordAuthPage from './pages/DiscordAuthPage';
 import { WorkspaceProvider } from './context/WorkspaceContext';
 import { TerminalProvider } from './context/TerminalContext';
 import { UserProvider } from './context/UserContext';
-import { BillingProvider, useBilling } from './context/BillingContext';
-import BillingToast from './components/BillingToast';
 import RouteSync from './components/RouteSync';
 import TabSessionBridge from './components/TabSessionBridge';
 import { useEnvironment } from './context/EnvironmentContext';
@@ -36,13 +34,8 @@ function DeepLinkRouter() {
       if (!token) return;
       navigate(`/telegram-auth/${encodeURIComponent(token)}`, { replace: true });
     });
-    const cleanupBillingReturn = window.electronAPI?.onDeepLinkBillingReturn?.((result) => {
-      window.dispatchEvent(new CustomEvent('crux:billing-return', { detail: result }));
-      navigate('/settings/billing', { replace: false });
-    });
     return () => {
       cleanupTelegramAuth?.();
-      cleanupBillingReturn?.();
     };
   }, [navigate]);
 
@@ -56,7 +49,6 @@ function AppShell() {
   const { setOverlayMode, isOverlayMode } = useEnvironment();
   const { sessionId, isAgentWorking, showWorkspaceToast } = useWorkspace();
   const { openSettingsTab, tabs, addTab, switchTab } = useTabs();
-  const { isPaid, promptUpgrade } = useBilling();
   const location = useLocation();
 
   // Bridge for the Telegram-link deeplink: TelegramAuthPage runs the API
@@ -127,12 +119,8 @@ function AppShell() {
     const path = location.pathname;
     const onChatPage = path === '/' || path.startsWith('/c/');
     if (!onChatPage) return;
-    if (!isPaid) {
-      promptUpgrade('Upgrade to Crux Pro to use overlay mode');
-      return;
-    }
     setOverlayMode(true, { sessionId });
-  }, [sessionId, setOverlayMode, isAgentWorking, isOverlayMode, location.pathname, isPaid, promptUpgrade]);
+  }, [sessionId, setOverlayMode, isAgentWorking, isOverlayMode, location.pathname]);
   useOverlayShortcut(toggleOverlay);
 
   // Report the desktop's live session to the main process so the global
@@ -179,15 +167,6 @@ function AppShell() {
     });
     return () => cleanup?.();
   }, []);
-
-  // Main process refuses overlay launches for unpaid users (global shortcut /
-  // tray paths). Surface the upgrade toast when that happens.
-  useEffect(() => {
-    const cleanup = window.electronAPI?.onOverlayBlockedUnpaid?.(() => {
-      promptUpgrade('Upgrade to Crux Pro to use overlay mode');
-    });
-    return () => cleanup?.();
-  }, [promptUpgrade]);
 
   // Overlay→main handoff: when the overlay disables itself after a click on
   // the "Open Settings" action of an error toast (e.g. missing Deepgram key),
@@ -270,16 +249,13 @@ function App() {
             {/* App routes — all providers */}
             <Route path="/" element={
               <UserProvider>
-                <BillingProvider>
-                  <TabProvider>
-                    <WorkspaceProvider>
-                      <TerminalProvider>
-                        <BillingToast />
-                        <AppShell />
-                      </TerminalProvider>
-                    </WorkspaceProvider>
-                  </TabProvider>
-                </BillingProvider>
+                <TabProvider>
+                  <WorkspaceProvider>
+                    <TerminalProvider>
+                      <AppShell />
+                    </TerminalProvider>
+                  </WorkspaceProvider>
+                </TabProvider>
               </UserProvider>
             }>
               <Route index element={

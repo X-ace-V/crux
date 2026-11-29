@@ -1,6 +1,6 @@
 // Global single-slot coordinator for the top-center toasts.
 //
-// ApiKeyToast, WorkspaceToast and BillingToast all render at the same fixed
+// ApiKeyToast and WorkspaceToast both render at the same fixed
 // `top-0 … pt-14` position with the same z-index. They live in different
 // contexts and don't know about each other, so when two are visible at once
 // they render on the exact same pixels and visibly overlap.

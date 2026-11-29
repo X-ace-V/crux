@@ -104,18 +104,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // against a main process that supports the current overlay.
   resizeOverlayToContent: (width, height) => ipcRenderer.send('overlay:resize-to-content', { width, height }),
 
-  // Sync billing.isPaid to main so the global shortcut / tray paths can
-  // gate overlay launches for unpaid users.
-  setPaidStatus: (paid) => ipcRenderer.send('set-paid-status', !!paid),
-
-  // Main process notifies renderer when an overlay launch was refused due
-  // to unpaid status — used to surface the upgrade toast.
-  onOverlayBlockedUnpaid: (callback) => {
-    const handler = () => callback();
-    ipcRenderer.on('overlay-blocked-unpaid', handler);
-    return () => ipcRenderer.removeListener('overlay-blocked-unpaid', handler);
-  },
-
   // Renderer mirrors `isAgentWorking` to main so a soft-close (X) that lands
   // mid-task can defer the backend shutdown until the response finishes.
   setAgentWorking: (working) => ipcRenderer.send('set-agent-working', !!working),
@@ -232,14 +220,5 @@ contextBridge.exposeInMainWorld('electronAPI', {
     const handler = (_, token) => callback(token);
     ipcRenderer.on('deep-link-telegram-auth', handler);
     return () => ipcRenderer.removeListener('deep-link-telegram-auth', handler);
-  },
-
-  // `crux://billing-return?...` — fired by the hosted Dodo return page after
-  // checkout completes in an external browser. The renderer routes Billing
-  // back into view and lets BillingContext poll the webhook-backed status.
-  onDeepLinkBillingReturn: (callback) => {
-    const handler = (_, result) => callback(result);
-    ipcRenderer.on('deep-link-billing-return', handler);
-    return () => ipcRenderer.removeListener('deep-link-billing-return', handler);
   },
 });

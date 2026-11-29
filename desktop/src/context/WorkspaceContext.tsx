@@ -31,7 +31,6 @@ import { useWorkspaceSession } from './workspacecontextutils/useWorkspaceSession
 import { useEnvironment } from './EnvironmentContext';
 import { useTheme } from './ThemeContext';
 import { useUser } from './UserContext';
-import { useBilling } from './BillingContext';
 import type { WorkspaceContextType, OverlayMessage } from './workspacecontextutils/workspaceTypes';
 import type { ChatImage, SelectedModel, ProviderStatus, BashMode } from '../types/workspace';
 import type { Message, Attachment } from '../types/chat';
@@ -78,7 +77,6 @@ const noopNavigate = (_path: string, _options?: { replace?: boolean }) => {};
 export const WorkspaceProvider = ({ children }: WorkspaceProviderProps) => {
   const { isOverlayMode } = useEnvironment();
   const { user, authActive } = useUser();
-  const { isPaid, promptUpgrade } = useBilling();
 
   const routeInfoRef = useRef<RouteInfo>({
     urlSessionId: undefined,
@@ -760,15 +758,6 @@ export const WorkspaceProvider = ({ children }: WorkspaceProviderProps) => {
     async (text: string, images?: ChatImage[], attachments?: Attachment[], mcpIds?: string[], variant?: string) => {
       if (!text.trim() && (!images || images.length === 0)) return;
 
-      // Pre-send Crux Pro gate. Backend enforces this too (/api/chat returns
-      // 402 for unpaid users), but checking here avoids the pointless round
-      // trip and lets us surface the upgrade toast instantly. promptUpgrade
-      // also navigates the user to /settings/billing.
-      if (!isPaid) {
-        promptUpgrade('Upgrade to Crux Pro to send messages');
-        return;
-      }
-
       // If SSE is disconnected (network down), show network error immediately
       // instead of sending — avoids false "API key not set" from the backend.
       // Also short-circuit on navigator.onLine: the SSE socket is on localhost
@@ -964,7 +953,7 @@ export const WorkspaceProvider = ({ children }: WorkspaceProviderProps) => {
         }
       }
     },
-    [session.sessionId, session.runtime, session.rememberRuntime, workspaceMode, selectedModel, selectedImageModel, session.navigate, isOverlayMode, store, availableProviders, showApiKeyError, isPaid, promptUpgrade, bashMode]
+    [session.sessionId, session.runtime, session.rememberRuntime, workspaceMode, selectedModel, selectedImageModel, session.navigate, isOverlayMode, store, availableProviders, showApiKeyError, bashMode]
   );
 
   const cancelGeneration = useCallback(async () => {

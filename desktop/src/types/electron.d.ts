@@ -31,8 +31,6 @@ interface ElectronAPI {
   onOverlayModeChanged?: (callback: (enabled: boolean) => void) => () => void;
   setIgnoreMouseEvents?: (ignore: boolean, opts?: { forward?: boolean }) => void;
   resizeOverlayToContent?: (width: number, height: number) => void;
-  setPaidStatus?: (paid: boolean) => void;
-  onOverlayBlockedUnpaid?: (callback: () => void) => () => void;
   setAgentWorking?: (working: boolean) => void;
   onUpdateAvailable?: (callback: (info: { version: string | null }) => void) => () => void;
   onUpdateDownloadProgress?: (callback: (progress: { percent: number }) => void) => () => void;
@@ -73,7 +71,6 @@ interface ElectronAPI {
   /** Persist that the intro video has been seen; never plays again after. */
   markIntroSeen?: () => Promise<boolean>;
   onDeepLinkTelegramAuth?: (callback: (token: string) => void) => () => void;
-  onDeepLinkBillingReturn?: (callback: (result: { status?: string; paymentId?: string }) => void) => () => void;
   /** Per-install token the local backend requires on every request. */
   getLocalToken?: () => Promise<string | null>;
   getBackendPort?: () => Promise<number | null>;

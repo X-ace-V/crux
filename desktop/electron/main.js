@@ -221,11 +221,6 @@ if (!gotSingleInstanceLock) {
   app.quit();
 }
 
-// Mirror of BillingContext.isPaid in the main process — needed so the global
-// shortcut + tray-driven overlay open paths can refuse to launch overlay for
-// unpaid users. The renderer pushes this whenever billing status changes.
-let isUserPaid = false;
-
 // Soft-close lifecycle: when the user clicks the title-bar X with background
 // mode on, the renderer's chat state + the local backend should both shut
 // down (so reopening feels like a fresh launch), while the tray icon and
@@ -371,16 +366,6 @@ const showOverlayFromBackground = async () => {
     }
   }
 
-  // Paywall: unpaid users can't open the overlay from the global shortcut /
-  // tray. Surface the main window instead so they see the upgrade prompt.
-  if (!isUserPaid) {
-    await focusMainWindow();
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send('overlay-blocked-unpaid');
-    }
-    return;
-  }
-
   // Open path: hide main, show overlay.
   if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible()) {
     mainWindow.hide();
@@ -401,28 +386,12 @@ const showOverlayFromBackground = async () => {
 // fires before the React app has mounted, we stash the token and replay once
 // did-finish-load lands so the renderer can navigate into TelegramAuthPage.
 let pendingTelegramAuthToken = null;
-// Browser fallback after Dodo redirects to /billing/return. The hosted page
-// fires crux://billing-return so the desktop app can focus Billing even if the
-// checkout ran in the user's system browser.
-let pendingBillingReturn = null;
 
 // When the overlay hands control back to the desktop but soft-close had already
 // destroyed the main window, we recreate it and replay this session route once
 // its renderer finishes loading — so the freshly-booted desktop lands on the
 // session the user was on in the overlay instead of a blank new chat.
 let pendingMainSessionRoute = null;
-
-const sendBillingReturn = (payload) => {
-  if (!mainWindow || mainWindow.isDestroyed()) {
-    pendingBillingReturn = payload;
-    return;
-  }
-  if (mainWindow.webContents.isLoading()) {
-    pendingBillingReturn = payload;
-    return;
-  }
-  mainWindow.webContents.send('deep-link-billing-return', payload);
-};
 
 const sendTelegramAuthToken = (token) => {
   if (!mainWindow || mainWindow.isDestroyed()) {
@@ -472,14 +441,6 @@ const handleDeepLink = (url) => {
   if (action === 'telegram-auth') {
     const token = parsed.pathname.replace(/^\/+/, '').split(/[/?#]/)[0];
     if (token) sendTelegramAuthToken(token);
-    return;
-  }
-
-  if (action === 'billing-return') {
-    sendBillingReturn({
-      status: parsed.searchParams.get('status') || '',
-      paymentId: parsed.searchParams.get('payment_id') || '',
-    });
     return;
   }
 };
@@ -744,17 +705,13 @@ function createWindow() {
     void performSoftShutdown();
   });
 
-  // Cold-start deep-link replay — OS-launched `crux://telegram-auth/<token>`
-  // and `crux://billing-return` can arrive before the renderer has mounted, so
-  // we queue them and flush once the first load finishes.
+  // Cold-start deep-link replay — an OS-launched `crux://telegram-auth/<token>`
+  // can arrive before the renderer has mounted, so we queue it and flush once
+  // the first load finishes.
   mainWindow.webContents.once('did-finish-load', () => {
     if (pendingTelegramAuthToken) {
       mainWindow.webContents.send('deep-link-telegram-auth', pendingTelegramAuthToken);
       pendingTelegramAuthToken = null;
-    }
-    if (pendingBillingReturn) {
-      mainWindow.webContents.send('deep-link-billing-return', pendingBillingReturn);
-      pendingBillingReturn = null;
     }
     if (pendingMainSessionRoute) {
       mainWindow.webContents.send('overlay-session-update', pendingMainSessionRoute);
@@ -1765,12 +1722,6 @@ ipc.on('overlay:resize-to-content', () => {
   /* intentionally empty — overlay geometry is fixed; see createOverlayWindow */
 });
 
-// Renderer pushes its current billing.isPaid here so main-process code paths
-// (global shortcut, tray) can refuse to open overlay for unpaid users.
-ipc.on('set-paid-status', (_, paid) => {
-  isUserPaid = !!paid;
-});
-
 // Renderer mirrors `isAgentWorking` here so a soft-close that lands while
 // the agent is producing a response can defer the backend shutdown until
 // the response finishes. When the renderer flips back to idle and a
@@ -1811,10 +1762,6 @@ ipc.on('set-overlay-mode', (_, enabled, payload) => {
     // Enabling is driven from the live desktop renderer, so a main window must
     // exist; bail if it somehow doesn't.
     if (!mainWindow || mainWindow.isDestroyed()) return;
-    if (!isUserPaid) {
-      mainWindow.webContents.send('overlay-blocked-unpaid');
-      return;
-    }
     const sessionId = payload?.sessionId || null;
     activateOverlay(sessionId);
     mainWindow.hide();

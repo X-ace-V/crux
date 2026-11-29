@@ -331,7 +331,7 @@ html, body {
 .dark .shimmer-amber { background-image: repeating-linear-gradient(90deg,#fcd34d 0%,#fcd34d 42%,#fff6d6 50%,#fcd34d 58%,#fcd34d 100%); }
 /* white text on a dark/black button (auth submit, overlay translucent) */
 .shimmer-on-dark { background-image: repeating-linear-gradient(90deg,#ffffff 0%,#ffffff 42%,#9a9a9a 50%,#ffffff 58%,#ffffff 100%); }
-/* inverting button bg (modal / billing primary): light=white text, dark=black text */
+/* inverting button bg (modal primary): light=white text, dark=black text */
 .shimmer-invert { background-image: repeating-linear-gradient(90deg,#ffffff 0%,#ffffff 42%,#9a9a9a 50%,#ffffff 58%,#ffffff 100%); }
 .dark .shimmer-invert { background-image: repeating-linear-gradient(90deg,#141414 0%,#141414 42%,#8f8f8f 50%,#141414 58%,#141414 100%); }
 /* theme-following text colour (neutral outline buttons, recheck pill) */

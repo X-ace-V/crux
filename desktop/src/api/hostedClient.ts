@@ -2,7 +2,7 @@ import axios from 'axios';
 
 // Separate axios instance for calls that MUST hit the hosted backend instead
 // of the local Electron-bundled one. Used by:
-//   - billing, channels and connectors (removed in T2/T6/T7)
+//   - channels and connectors (removed in T6/T7)
 //
 // Hosted base URL comes from Electron IPC (which knows whether we're packaged
 // or in dev) at runtime. Browser-only dev falls back to localhost:3000.

@@ -2,7 +2,6 @@ import { memo } from 'react';
 import FadeClip from '../common/FadeClip';
 import { useTabs } from '../../context/TabContext';
 import { useUser } from '../../context/UserContext';
-import { useBilling } from '../../context/BillingContext';
 
 interface SidebarFooterProps {
   isExpanded: boolean;
@@ -11,7 +10,6 @@ interface SidebarFooterProps {
 const SidebarFooter = ({ isExpanded }: SidebarFooterProps) => {
   const { openSettingsTab } = useTabs();
   const { user } = useUser();
-  const { isPaid } = useBilling();
 
   const handleProfile = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -19,7 +17,6 @@ const SidebarFooter = ({ isExpanded }: SidebarFooterProps) => {
   };
 
   const displayName = user?.name?.trim() || 'You';
-  const planLabel = isPaid ? 'Crux Pro' : 'Free';
   const initial = displayName.charAt(0).toUpperCase();
 
   return (
@@ -46,7 +43,6 @@ const SidebarFooter = ({ isExpanded }: SidebarFooterProps) => {
           <FadeClip className="text-sm font-family-satoshi font-medium text-black dark:text-white max-w-37.5">
             {displayName}
           </FadeClip>
-          <span className="text-xs text-gray-500">{planLabel}</span>
         </div>
       </button>
     </div>

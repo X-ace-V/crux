@@ -1,6 +1,6 @@
 // Helpers for the Activity settings tab — derives summary stats from the
 // daily-message-counts series and the per-model usage aggregates so the tab
-// can display a Billing-style stat grid without new backend endpoints.
+// can display a stat grid without new backend endpoints.
 
 import type { DailyActivity } from "../api/activityApi";
 import type { ModelTotalUsage } from "../api/workspaceApi";

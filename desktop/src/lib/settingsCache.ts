@@ -9,7 +9,7 @@
 //     ONCE, then served from cache. It only reloads when the app itself changes
 //     it — the save/connect/etc. handler re-runs its load() (which calls
 //     setCached) or writes through via mutateResource(). (staleTime: Infinity.)
-//   - Time-sensitive data (usage, activity, billing): cache renders instantly,
+//   - Time-sensitive data (usage, activity): cache renders instantly,
 //     then a background revalidate refreshes it. (revalidate: true or a finite
 //     staleTime via useSettingsResource.)
 //
