@@ -8,7 +8,6 @@ import { streamRoute } from './extensionSseStream.js';
 import {
   listProjectsRoute,
   createProjectRoute,
-  validatePathRoute,
   defaultRootRoute,
   listProjectSessionsRoute,
   createProjectSessionRoute,
@@ -49,7 +48,6 @@ export const registerBrowserExtensionRoutes = (fastify: FastifyInstance): void =
   // ── Projects ──
   fastify.get('/agent/projects', { config: { rateLimit: rl('read') } }, listProjectsRoute);
   fastify.post('/agent/projects', { config: { rateLimit: rl('write') } }, createProjectRoute);
-  fastify.post('/agent/projects/validate-path', { config: { rateLimit: rl('write') } }, validatePathRoute);
   fastify.post('/agent/projects/default-root', { config: { rateLimit: rl('write') } }, defaultRootRoute);
   fastify.get('/agent/projects/:projectId/sessions', { config: { rateLimit: rl('read') } }, listProjectSessionsRoute);
   fastify.post('/agent/projects/:projectId/sessions', { config: { rateLimit: rl('write') } }, createProjectSessionRoute);

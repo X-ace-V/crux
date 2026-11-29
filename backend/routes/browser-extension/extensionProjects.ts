@@ -1,6 +1,5 @@
 // routes/browser-extension/extensionProjects.ts
 import type { FastifyRequest, FastifyReply } from 'fastify';
-import fs from 'fs';
 import path from 'path';
 import os from 'os';
 import { extensionState, getUserProjects, getUserSessions, type ExtensionProject, type ExtensionSession } from '../../services/browser-extension/extensionState.js';
@@ -90,24 +89,6 @@ export const createProjectRoute = async (
 
   extensionState.projects.set(mapKey, project);
   return { project };
-};
-
-// POST /agent/projects/validate-path
-export const validatePathRoute = async (
-  req: FastifyRequest<{ Body: { rootPath: string } }>,
-  reply: FastifyReply,
-) => {
-  const { rootPath } = req.body;
-  if (!rootPath) return { valid: false, error: 'Path is required' };
-
-  const absolute = path.resolve(rootPath);
-  const exists = fs.existsSync(absolute);
-
-  return {
-    valid: true,
-    absolute,
-    needsCreation: !exists,
-  };
 };
 
 // POST /agent/projects/default-root
