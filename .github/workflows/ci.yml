@@ -12,10 +12,6 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  # Lint/build/test never launch Electron; skip the ~100 MB binary download.
-  ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
-
 jobs:
   backend:
     runs-on: ubuntu-latest

@@ -3,8 +3,8 @@
 // work:
 //   1. global shortcut registration (CommandOrControl+Shift+Space)
 //   2. tray icon (single source of "the app is alive" feedback)
-//   3. OS login-item with openAsHidden so the app is already running when
-//      the user reaches for the shortcut
+//   3. OS login-item so the app is already running when the user reaches
+//      for the shortcut
 //
 // Toggling background mode flips all three on/off as a unit. The user
 // controls it from Settings → General. Quitting the app via the X button
@@ -24,8 +24,8 @@ const __dirname = path.dirname(__filename);
 const SHORTCUT_ACCELERATOR = 'CommandOrControl+Shift+Space';
 
 // Hidden-launch sentinel. Windows passes this through process.argv when the
-// OS auto-launches us as a login item; macOS reports it via
-// app.getLoginItemSettings().wasOpenedAsHidden, which we read in main.js.
+// OS auto-launches us as a login item. macOS 13+ has no hidden login launch
+// (Electron 44 removed openAsHidden/wasOpenedAsHidden), so it opens normally.
 const HIDDEN_FLAG = '--hidden';
 
 let tray = null;
@@ -125,8 +125,6 @@ const setLoginItem = (enabled) => {
   try {
     app.setLoginItemSettings({
       openAtLogin: !!enabled,
-      // macOS: hide dock + windows when the OS launches us at login.
-      openAsHidden: !!enabled,
       // Windows: a CLI flag we read on startup to suppress the main window.
       args: enabled ? [HIDDEN_FLAG] : [],
     });
@@ -171,18 +169,10 @@ export const teardown = () => {
 
 /**
  * True when this process was launched in the silent / login-item path
- * (macOS: openAsHidden honored; Windows: --hidden flag in argv).
+ * (Windows: --hidden flag in argv; never on macOS).
  * main.js uses this to skip createWindow() so a fresh login lands quietly
  * with nothing but a tray icon visible.
  */
-export const wasLaunchedHidden = () => {
-  if (process.platform === 'darwin') {
-    try {
-      const settings = app.getLoginItemSettings();
-      return !!(settings.wasOpenedAtLogin && settings.wasOpenedAsHidden);
-    } catch { return false; }
-  }
-  return process.argv.includes(HIDDEN_FLAG);
-};
+export const wasLaunchedHidden = () => process.argv.includes(HIDDEN_FLAG);
 
 export { SHORTCUT_ACCELERATOR };

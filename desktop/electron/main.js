@@ -1118,8 +1118,8 @@ app.whenReady().then(() => {
 // secure context, so `navigator.clipboard` is undefined and every Copy button
 // fails silently. Route writes through the main process where the native
 // `clipboard` module always works, regardless of context or platform.
-ipc.handle('clipboard:write-text', (_, text) => {
-  clipboard.writeText(String(text ?? ''));
+ipc.handle('clipboard:write-text', async (_, text) => {
+  await clipboard.writeText(String(text ?? ''));
   return true;
 });
 
@@ -1157,8 +1157,7 @@ ipc.on('bash-approval-pending', (_evt, approvalId) => {
 // The ipc wrapper limits it to our own top-level pages.
 ipc.handle('local-token-get', () => getLocalToken());
 
-// Launch-at-login — Settings UI reads/writes this. openAsHidden only matters
-// on macOS (tray-only launch); ignored elsewhere.
+// Launch-at-login — Settings UI reads/writes this.
 ipc.handle('login-item-get', () => {
   try {
     return !!app.getLoginItemSettings().openAtLogin;
@@ -1168,7 +1167,7 @@ ipc.handle('login-item-get', () => {
 });
 ipc.handle('login-item-set', (_, enabled) => {
   try {
-    app.setLoginItemSettings({ openAtLogin: !!enabled, openAsHidden: !!enabled });
+    app.setLoginItemSettings({ openAtLogin: !!enabled });
     return true;
   } catch (err) {
     console.warn('[main] failed to set login item:', err?.message || err);
@@ -1908,7 +1907,7 @@ const bootApp = async () => {
     return;
   }
   // Background-mode autolaunch path: when the OS started us at login with
-  // openAsHidden (macOS) or --hidden (Windows), don't spawn the main window.
+  // --hidden (Windows only; macOS 13+ has no hidden login launch), don't spawn the main window.
   // The tray icon already provides discoverability and the global shortcut
   // is the primary entry point. Backend is up; everything's ready for the
   // first Cmd+Shift+Space.

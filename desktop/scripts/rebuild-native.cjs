@@ -1,7 +1,10 @@
 // scripts/rebuild-native.cjs
 // Fetches better-sqlite3 prebuilt binaries for every platform we ship,
-// matched to Electron's Node ABI, using prebuild-install (no toolchain,
-// no electron-rebuild — see commit history for why we don't use rebuild).
+// matched to Electron's Node ABI, using prebuild-install (no electron-rebuild,
+// see commit history). better-sqlite3 12.x publishes no prebuilds past
+// Electron 42 (ABI 146), so when none exists we compile with node-gyp against
+// Electron's headers. That needs a native toolchain and only works for the
+// host platform: the release workflow builds each OS on its own runner.
 //
 // Two outputs:
 //   1. Host platform — installed in-place in the backend's node_modules so
@@ -11,7 +14,7 @@
 //      installer from a macOS build host without shipping a darwin .node.
 //
 // If you add another target (e.g. darwin-x64 for Intel Macs), add a
-// `runPrebuildInstall(stage(...), platform, arch)` call below and a matching
+// `installNative(stage(...), platform, arch)` call below and a matching
 // `extraResources` entry under the platform key in package.json.
 
 const path = require('path');
@@ -32,9 +35,9 @@ if (!fs.existsSync(sourceDir)) {
   process.exit(1);
 }
 
-const electronVersion = require('../package.json').devDependencies.electron.replace(/^[\^~]/, '');
+const electronVersion = require('electron/package.json').version;
 
-function runPrebuildInstall(cwd, platform, arch) {
+function installNative(cwd, platform, arch) {
   const label = platform && arch ? `${platform}-${arch}` : `host (${process.platform}-${process.arch})`;
   console.log(`[rebuild-native] fetching ${label} binary into ${cwd}`);
 
@@ -48,10 +51,24 @@ function runPrebuildInstall(cwd, platform, arch) {
   if (platform) args.push(`--platform=${platform}`);
   if (arch) args.push(`--arch=${arch}`);
 
-  const result = spawnSync('npx', args, { cwd, stdio: 'inherit', shell: true });
-  if (result.status !== 0) {
-    console.error(`[rebuild-native] prebuild-install failed for ${label}`);
-    process.exit(result.status || 1);
+  if (spawnSync('npx', args, { cwd, stdio: 'inherit', shell: true }).status === 0) return;
+
+  const targetPlatform = platform || process.platform;
+  const targetArch = arch || process.arch;
+  if (targetPlatform !== process.platform || targetArch !== process.arch) {
+    // Can't cross-compile; this platform's package must be built on its own OS.
+    console.warn(`[rebuild-native] WARNING: no prebuilt ${label} binary and can't cross-compile it; build that platform on its own OS`);
+    fs.rmSync(cwd, { recursive: true, force: true });
+    return;
+  }
+  console.log(`[rebuild-native] no prebuilt ${label} binary, compiling against electron ${electronVersion} headers`);
+  const gyp = spawnSync('npx', [
+    '--yes', 'node-gyp@11', 'rebuild', '--release',
+    `--target=${electronVersion}`, '--dist-url=https://electronjs.org/headers', `--arch=${targetArch}`,
+  ], { cwd, stdio: 'inherit', shell: true });
+  if (gyp.status !== 0) {
+    console.error(`[rebuild-native] node-gyp build failed for ${label}`);
+    process.exit(gyp.status || 1);
   }
 }
 
@@ -68,11 +85,11 @@ function stagePackageCopy(targetDir) {
 console.log(`[rebuild-native] electron: ${electronVersion}`);
 
 // 1. Host build — drives mac.extraResources and any dev `electron .` run.
-runPrebuildInstall(sourceDir, null, null);
+installNative(sourceDir, null, null);
 
 // 2. Windows staging — wired into win.extraResources in package.json.
 const winStaging = path.resolve(__dirname, '..', 'native-staging', 'win32-x64', 'better-sqlite3');
 stagePackageCopy(winStaging);
-runPrebuildInstall(winStaging, 'win32', 'x64');
+installNative(winStaging, 'win32', 'x64');
 
 console.log('[rebuild-native] done');

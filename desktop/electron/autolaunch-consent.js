@@ -62,12 +62,7 @@ export const maybePromptAutoLaunch = async ({ parentWindow } = {}) => {
 
   if (result.response === 0) {
     try {
-      app.setLoginItemSettings({
-        openAtLogin: true,
-        // macOS only — honored as "hidden" (icon goes to tray, no dock bounce).
-        // Ignored on Windows/Linux.
-        openAsHidden: true,
-      });
+      app.setLoginItemSettings({ openAtLogin: true });
     } catch (err) {
       console.warn('[autolaunch] failed to set login item:', err?.message || err);
     }
