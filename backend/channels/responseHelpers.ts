@@ -11,11 +11,6 @@ const log = createLogger('CHANNEL');
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
 
-// Email can't carry a whole codebase — a task that generates many files would
-// otherwise blow up the message. Cap attachments for email only; the agent's
-// answer text already describes what it did. Other channels are unaffected.
-const EMAIL_MAX_FILES = 5;
-const EMAIL_MAX_TOTAL_BYTES = 20 * 1024 * 1024;
 const SENDABLE_EXTENSIONS = new Set([
   '.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg',
   '.pdf', '.txt', '.csv', '.json', '.xml',
@@ -94,12 +89,6 @@ export const sendCreatedFiles = async (
   const relativeBase = workingDir ?? scratchDir; // AI's cwd — resolves bare filenames
   const sentFiles = new Set<string>();
 
-  // Email-only attachment cap (see consts above).
-  const isEmail = binding.channelType === 'email';
-  let sentBytes = 0;
-  const emailCapReached = (size: number): boolean =>
-    isEmail && (sentFiles.size >= EMAIL_MAX_FILES || sentBytes + size > EMAIL_MAX_TOTAL_BYTES);
-
   const trySendFile = async (filePath: string): Promise<boolean> => {
     try {
       const absPath = path.isAbsolute(filePath)
@@ -128,18 +117,12 @@ export const sendCreatedFiles = async (
       const ext = path.extname(absPath).toLowerCase();
       if (!SENDABLE_EXTENSIONS.has(ext)) return false;
 
-      if (emailCapReached(stats.size)) {
-        log.info(`email attachment cap reached - not attaching ${path.basename(absPath)}`);
-        return false;
-      }
-
       const buffer = fs.readFileSync(absPath);
       const filename = path.basename(absPath);
       const mimetype = extToMime(ext);
 
       await adapter.sendFile(binding.channelUserId, buffer, mimetype, filename, filename);
       sentFiles.add(absPath);
-      sentBytes += stats.size;
       log.debug(`Sent file: ${filename} (${stats.size} bytes)`);
       return true;
     } catch (err) {
@@ -166,11 +149,9 @@ export const sendCreatedFiles = async (
           const sandboxPath = path.join(scratchDir, `${imageId}${ext}`);
           if (fs.existsSync(sandboxPath)) {
             const imgBuffer = fs.readFileSync(sandboxPath);
-            if (emailCapReached(imgBuffer.length)) { log.info('email attachment cap reached - not attaching generated image'); continue; }
             const imgName = `generated-image${ext}`;
             await adapter.sendFile(binding.channelUserId, imgBuffer, mimeType, imgName, imgName);
             sentFiles.add(sandboxPath);
-            sentBytes += imgBuffer.length;
             log.info(`Sent generated image to channel: ${imgName} (${imgBuffer.length} bytes)`);
             continue;
           }
@@ -179,11 +160,9 @@ export const sendCreatedFiles = async (
         const filePath = parsed?.filePath || parsed?.tempPath || tool.parsedData?.filePath || '';
         if (filePath && fs.existsSync(filePath)) {
           const imgBuffer = fs.readFileSync(filePath);
-          if (emailCapReached(imgBuffer.length)) { log.info('email attachment cap reached - not attaching generated image'); continue; }
           const imgName = `generated-image${ext}`;
           await adapter.sendFile(binding.channelUserId, imgBuffer, mimeType, imgName, imgName);
           sentFiles.add(filePath);
-          sentBytes += imgBuffer.length;
           log.info(`Sent generated image to channel (from plugin path): ${imgName} (${imgBuffer.length} bytes)`);
         }
       } catch (err) {

@@ -4,14 +4,14 @@ import { getAgentDefinitions } from '../../config/agentRegistry.js';
 
 // ── Helpers ──
 
-// Injected only for messaging-channel sessions (WhatsApp / Telegram / Discord /
-// email), which have no interactive UI surface. The rest of the prompt assumes
+// Injected only for messaging-channel sessions (WhatsApp / Telegram / Discord),
+// which have no interactive UI surface. The rest of the prompt assumes
 // the Crux web/desktop chat and tells the model to render inline cards — on a
 // channel those are invisible, so this block overrides that guidance. Placed
 // right after Article I so it's read before any rendering instruction.
 const CHANNEL_DELIVERY_CONSTRAINTS = `## ARTICLE I-B - CHANNEL DELIVERY MODE (OVERRIDES ALL RENDERING GUIDANCE BELOW)
 
-You are talking to the user through a messaging channel - WhatsApp, Telegram, Discord, or email - NOT the Crux web/desktop chat. There is NO interactive UI surface here, so any HTML/CSS/JS card or web UI you try to render is invisible to the user: they see nothing, or a raw broken marker.
+You are talking to the user through a messaging channel - WhatsApp, Telegram, or Discord - NOT the Crux web/desktop chat. There is NO interactive UI surface here, so any HTML/CSS/JS card or web UI you try to render is invisible to the user: they see nothing, or a raw broken marker.
 
 This section OVERRIDES every later mention of render_visualization, the frontend-design skill, and the generative-ui skill:
 - NEVER call the render_visualization tool, and NEVER emit \`{ui_card:...}\` markers. The user cannot see them.

@@ -715,7 +715,7 @@ export const createSession = async (
   // Remote channel the session was started from (telegram/whatsapp/discord).
   // Stamped once here; never overwritten when the chat is later resumed from a
   // different channel. NULL for sessions created in the app.
-  originChannel: 'whatsapp' | 'telegram' | 'discord' | 'email' | null = null,
+  originChannel: 'whatsapp' | 'telegram' | 'discord' | null = null,
 ): Promise<ChatSession> => {
   const { stmts } = active();
   const now = new Date().toISOString();

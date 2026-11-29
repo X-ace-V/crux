@@ -18,7 +18,7 @@ export type ChannelErrorCode =
 
 export interface ChannelErrorPayload {
   code: ChannelErrorCode;
-  channel: 'whatsapp' | 'telegram' | 'discord' | 'email';
+  channel: 'whatsapp' | 'telegram' | 'discord';
   message: string;
   recoverable: boolean;
 }
@@ -297,7 +297,7 @@ export interface ChatSessionSummary {
   firstMessage?: string | null;
   isActive?: boolean;
   // Remote channel this chat started from; absent/null for app-created chats.
-  originChannel?: 'telegram' | 'whatsapp' | 'discord' | 'email' | null;
+  originChannel?: 'telegram' | 'whatsapp' | 'discord' | null;
 }
 
 export interface StoredMessage {

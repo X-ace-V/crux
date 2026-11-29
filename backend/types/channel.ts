@@ -3,7 +3,7 @@
 
 // ── Core Channel Types ──
 
-export type ChannelType = 'whatsapp' | 'telegram' | 'discord' | 'email';
+export type ChannelType = 'whatsapp' | 'telegram' | 'discord';
 
 export type UserStatus = 'pending' | 'approved' | 'blocked';
 
@@ -84,7 +84,7 @@ export interface ChannelAdapter {
   onButtonPress: ((userId: string, buttonId: string) => void) | null;
   isConnected(): boolean;
   // The router's gate: only the paired owner (bot channels), the user's own
-  // "message yourself" chat (WhatsApp) or a self-sent thread (email) passes.
+  // "message yourself" chat (WhatsApp) passes.
   isAuthorizedSender(channelUserId: string): boolean;
 }
 

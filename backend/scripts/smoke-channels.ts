@@ -8,8 +8,6 @@ import fs from 'fs';
 import http from 'http';
 import os from 'os';
 import path from 'path';
-import tls from 'tls';
-import { execFileSync } from 'child_process';
 import { WebSocketServer } from 'ws';
 
 process.env.CRUX_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'crux-smoke-channels-'));
@@ -183,138 +181,9 @@ const dPush = (authorId: string, content: string, guildId?: string) => {
 };
 const dSentTo = (authorId: string) => dSent.filter((s) => s.channel === `5${authorId}`);
 
-// ── Fake IMAP + SMTP (implicit TLS, self-signed cert made here) ──
-const certDir = fs.mkdtempSync(path.join(os.tmpdir(), 'crux-smoke-cert-'));
-execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', path.join(certDir, 'k.pem'), '-out', path.join(certDir, 'c.pem'), '-days', '1', '-subj', '/CN=localhost'], { stdio: 'ignore' });
-const tlsOpts = { key: fs.readFileSync(path.join(certDir, 'k.pem')), cert: fs.readFileSync(path.join(certDir, 'c.pem')) };
-const E_OWNER = 'me@example.com';
-const E_PASS = 'pw-good';
-type Mail = { uid: number; from: string; src: string };
-const mailbox: Mail[] = [];
-const sentBox: Mail[] = [];
-const flagged: number[] = [];
-const fullFetched: number[] = [];
-const imapConns = new Set<tls.TLSSocket>();
-let nextUid = 1;
-const mkMail = (o: { from: string; id: string; subject?: string; text: string; extra?: string }) =>
-  `${o.extra ?? ''}From: ${o.from}\r\nTo: ${E_OWNER}\r\nSubject: ${o.subject ?? 'hi'}\r\nMessage-ID: <${o.id}>\r\nDate: Mon, 1 Jan 2024 00:00:00 +0000\r\n\r\n${o.text}\r\n`;
-const addMail = (from: string, src: string) => {
-  mailbox.push({ uid: nextUid++, from, src });
-  for (const c of imapConns) c.write(`* ${mailbox.length} EXISTS\r\n`);
-};
-const addSent = (src: string) => { sentBox.push({ uid: sentBox.length + 1, from: E_OWNER, src }); };
-const inSet = (set: string, uid: number, box: Mail[]) => set.split(',').some((part) => {
-  const [a, b] = part.split(':');
-  const max = Math.max(...box.map((m) => m.uid), 0);
-  const lo = Number(a);
-  const hi = b === undefined ? lo : b === '*' ? Math.max(max, lo) : Number(b);
-  return uid >= Math.min(lo, hi) && uid <= Math.max(lo, hi);
-});
-const fakeImap = tls.createServer(tlsOpts, (sock) => {
-  let buf = '';
-  let idleTag = '';
-  let box = mailbox;
-  sock.write('* OK [CAPABILITY IMAP4rev1 IDLE UIDPLUS SPECIAL-USE] fake ready\r\n');
-  sock.on('close', () => imapConns.delete(sock));
-  sock.on('error', () => {});
-  sock.on('data', (d) => {
-    buf += d.toString('utf8');
-    let i;
-    while ((i = buf.indexOf('\r\n')) >= 0) {
-      const line = buf.slice(0, i);
-      buf = buf.slice(i + 2);
-      if (idleTag && /^DONE$/i.test(line)) { sock.write(`${idleTag} OK IDLE done\r\n`); idleTag = ''; continue; }
-      const [tag, ...rest] = line.split(' ');
-      const cmd = (rest[0] ?? '').toUpperCase();
-      const ok = (t = 'done') => sock.write(`${tag} OK ${t}\r\n`);
-      if (cmd === 'CAPABILITY') { sock.write('* CAPABILITY IMAP4rev1 IDLE UIDPLUS SPECIAL-USE\r\n'); ok(); }
-      else if (cmd === 'LOGIN') {
-        const args = [...line.matchAll(/"((?:[^"\\]|\\.)*)"|(\S+)/g)].slice(2).map((m) => m[1] ?? m[2]);
-        if (args[0] === E_OWNER && args[1] === E_PASS) ok('logged in');
-        else sock.write(`${tag} NO [AUTHENTICATIONFAILED] bad login\r\n`);
-      } else if (cmd === 'SELECT' || cmd === 'EXAMINE') {
-        const inbox = /^"?INBOX"?$/i.test(rest.slice(1).join(' '));
-        box = inbox ? mailbox : sentBox;
-        if (inbox) imapConns.add(sock); else imapConns.delete(sock);
-        sock.write(`* ${box.length} EXISTS\r\n* 0 RECENT\r\n* FLAGS (\\Seen)\r\n* OK [UIDVALIDITY ${inbox ? 7 : 8}] v\r\n* OK [UIDNEXT ${inbox ? nextUid : sentBox.length + 1}] n\r\n`);
-        ok(cmd === 'EXAMINE' ? '[READ-ONLY] examined' : '[READ-WRITE] selected');
-      } else if (cmd === 'LIST') {
-        // Sent folder found only by its \Sent special-use flag (the name matches no fallback).
-        const pattern = /"([^"]*)"$/.exec(line)?.[1];
-        if (pattern === '') sock.write('* LIST (\\Noselect) "/" ""\r\n');
-        if (pattern === '*' || pattern === 'INBOX') sock.write('* LIST (\\HasNoChildren) "/" "INBOX"\r\n');
-        if (pattern === '*') sock.write('* LIST (\\HasNoChildren \\Sent) "/" "Outbox Copies"\r\n');
-        ok();
-      } else if (cmd === 'UID' && /^SEARCH$/i.test(rest[1] ?? '')) {
-        const want = /HEADER MESSAGE-ID "?([^"\s]+)"?/i.exec(line)?.[1]?.toLowerCase() ?? '';
-        const hits = box.filter((m) => want && (/^message-id:(.*)$/im.exec(m.src)?.[1] ?? '').toLowerCase().includes(want)).map((m) => m.uid);
-        sock.write(`* SEARCH${hits.map((u) => ` ${u}`).join('')}\r\n`);
-        ok();
-      } else if (cmd === 'IDLE') { idleTag = tag; sock.write('+ idling\r\n'); }
-      else if (cmd === 'LOGOUT') { sock.write(`* BYE bye\r\n`); ok(); sock.end(); }
-      else if (cmd === 'UID' && /^(FETCH|STORE)$/i.test(rest[1] ?? '')) {
-        const set = rest[2];
-        const items = rest.slice(3).join(' ').toUpperCase();
-        box.forEach((m, idx) => {
-          if (!inSet(set, m.uid, box)) return;
-          if (/^STORE$/i.test(rest[1])) { flagged.push(m.uid); sock.write(`* ${idx + 1} FETCH (UID ${m.uid} FLAGS (\\Seen))\r\n`); return; }
-          if (items.includes('HEADER.FIELDS')) {
-            const fields = /HEADER\.FIELDS \(([^)]*)\)/.exec(items)?.[1] ?? '';
-            const ar = m.src.split('\r\n\r\n')[0].split('\r\n').filter((l) => fields.split(' ').includes(l.split(':')[0].toUpperCase())).map((l) => `${l}\r\n`).join('') + '\r\n';
-            sock.write(`* ${idx + 1} FETCH (UID ${m.uid} BODY[HEADER.FIELDS (${fields})] {${Buffer.byteLength(ar)}}\r\n${ar})\r\n`);
-          } else if (items.includes('BODY')) {
-            if (box === mailbox) fullFetched.push(m.uid);
-            sock.write(`* ${idx + 1} FETCH (UID ${m.uid} BODY[] {${Buffer.byteLength(m.src)}}\r\n${m.src})\r\n`);
-          } else {
-            // Like a real server: envelope From = every address in the first From header.
-            const addrs = (/^from:(.*)$/im.exec(m.src)?.[1] ?? m.from).match(/[\w.+-]+@[\w.-]+/g) ?? [];
-            const env = `(${addrs.map((a) => `(NIL NIL "${a.split('@')[0]}" "${a.split('@')[1]}")`).join('')})`;
-            sock.write(`* ${idx + 1} FETCH (UID ${m.uid} ENVELOPE ("Mon, 1 Jan 2024 00:00:00 +0000" "hi" ${env} ${env} ${env} ((NIL NIL "me" "example.com")) NIL NIL NIL "${/^message-id:\s*(\S+)/im.exec(m.src)?.[1] ?? ''}"))\r\n`);
-          }
-        });
-        ok();
-      } else ok();
-    }
-  });
-});
-type SmtpMsg = { from: string; rcpt: string[]; data: string };
-const smtpSent: SmtpMsg[] = [];
-const fakeSmtp = tls.createServer(tlsOpts, (sock) => {
-  let buf = '';
-  let cur: SmtpMsg = { from: '', rcpt: [], data: '' };
-  let inData = false;
-  sock.on('error', () => {});
-  sock.write('220 fake ESMTP\r\n');
-  sock.on('data', (d) => {
-    buf += d.toString('utf8');
-    let i;
-    while ((i = buf.indexOf('\r\n')) >= 0) {
-      const line = buf.slice(0, i);
-      buf = buf.slice(i + 2);
-      if (inData) {
-        if (line === '.') { inData = false; smtpSent.push(cur); cur = { from: '', rcpt: [], data: '' }; sock.write('250 queued\r\n'); }
-        else cur.data += `${line}\r\n`;
-        continue;
-      }
-      const verb = line.split(' ')[0].toUpperCase();
-      if (verb === 'EHLO') sock.write('250-fake\r\n250 AUTH PLAIN\r\n');
-      else if (verb === 'AUTH') {
-        const [, user, pass] = Buffer.from(line.split(' ')[2] ?? '', 'base64').toString().split('\0');
-        sock.write(user === E_OWNER && pass === E_PASS ? '235 ok\r\n' : '535 bad credentials\r\n');
-      } else if (verb === 'MAIL') { cur.from = line; sock.write('250 ok\r\n'); }
-      else if (verb === 'RCPT') { cur.rcpt.push(/<([^>]+)>/.exec(line)?.[1] ?? ''); sock.write('250 ok\r\n'); }
-      else if (verb === 'DATA') { inData = true; sock.write('354 go\r\n'); }
-      else if (verb === 'QUIT') { sock.write('221 bye\r\n'); sock.end(); }
-      else sock.write('250 ok\r\n');
-    }
-  });
-});
-
 const main = async () => {
   await new Promise<void>((r) => fakeBotApi.listen(0, '127.0.0.1', () => r()));
   await new Promise<void>((r) => fakeDiscord.listen(0, '127.0.0.1', () => r()));
-  await new Promise<void>((r) => fakeImap.listen(0, '127.0.0.1', () => r()));
-  await new Promise<void>((r) => fakeSmtp.listen(0, '127.0.0.1', () => r()));
   const apiRoot = `http://127.0.0.1:${(fakeBotApi.address() as any).port}`;
 
   // ── Pairing codes (unit) ──
@@ -406,7 +275,8 @@ const main = async () => {
 
   const connected = await call('POST', '/api/channels/telegram/connect', { botToken: GOOD_TOKEN });
   check('good token -> connected', connected.status === 200 && connected.body.state === 'connected' && connected.body.botUsername === 'crux_test_bot' && connected.body.paired === false);
-  const cfgPath = (await import('../channels/channelConfig.js')).channelConfigPath('telegram');
+  const chCfg = await import('../channels/channelConfig.js');
+  const cfgPath = chCfg.channelConfigPath('telegram');
   const onDisk = fs.readFileSync(cfgPath, 'utf8');
   check('bot token is encrypted on disk', !onDisk.includes(GOOD_TOKEN) && !onDisk.includes('A'.repeat(35)) && /secretsEnc/.test(onDisk));
 
@@ -447,9 +317,11 @@ const main = async () => {
   await sleep(400);
   check('stranger text, stranger button and owner-in-group never reach the router', reached.length === before);
 
-  // Restart: pairing survives.
+  // Restart: pairing survives, and a leftover email channel config is deleted.
   await manager.stopAllChannels();
+  fs.writeFileSync(chCfg.channelFilePath('email-config.json'), '{"secretsEnc":"x"}');
   await manager.startConfiguredChannels();
+  check('restart: leftover email channel config deleted', !fs.existsSync(chCfg.channelFilePath('email-config.json')));
   const restarted: any = router.getOwnedAdapter(router.LOCAL_OWNER, 'telegram');
   check('restart: bot running again', !!restarted?.isConnected());
   check('restart: owner still authorized, stranger not', restarted.isAuthorizedSender(String(OWNER)) && !restarted.isAuthorizedSender(String(STRANGER)));
@@ -528,7 +400,7 @@ const main = async () => {
   dDisallowIntents = false;
   const dConn = await call('POST', '/api/channels/discord/connect', { botToken: `Bot ${D_GOOD}` });
   check('discord: good token (with "Bot " prefix) -> connected', dConn.status === 200 && dConn.body.state === 'connected' && dConn.body.botUsername === 'crux_discord_bot' && dConn.body.paired === false);
-  const dCfgPath = (await import('../channels/channelConfig.js')).channelConfigPath('discord');
+  const dCfgPath = chCfg.channelConfigPath('discord');
   check('discord: token encrypted on disk', !fs.readFileSync(dCfgPath, 'utf8').includes(D_GOOD.split('.')[2]) && /secretsEnc/.test(fs.readFileSync(dCfgPath, 'utf8')));
   const dAdapter: any = router.getOwnedAdapter(router.LOCAL_OWNER, 'discord');
   const dReached: string[] = [];
@@ -590,106 +462,6 @@ const main = async () => {
   check('discord: never-READY attempt never re-identifies or reopens', dIdentifies === idAfter && dGateway.clients.size === 0);
   dNoReady = false;
 
-  // ── Email: loop guard (unit) ──
-  const { isAutomated } = await import('../channels/email/emailParse.js');
-  const { simpleParser } = await import('mailparser');
-  check('email: List-Id / List-Unsubscribe mail counts as automated', isAutomated(await simpleParser('List-Id: <news.example.com>\r\nFrom: a@example.com\r\n\r\nx\r\n')) && isAutomated(await simpleParser('List-Unsubscribe: <mailto:u@example.com>\r\nFrom: a@example.com\r\n\r\nx\r\n')) && !isAutomated(await simpleParser('From: a@example.com\r\n\r\nx\r\n')));
-
-  // ── Email end to end: real imapflow + nodemailer against the fakes ──
-  manager.setEmailTlsForTests({ rejectUnauthorized: false });
-  const imapPort = (fakeImap.address() as any).port;
-  const smtpPort = (fakeSmtp.address() as any).port;
-  const closedPort = await new Promise<number>((r) => { const t = http.createServer().listen(0, '127.0.0.1', () => { const p = (t.address() as any).port; t.close(() => r(p)); }); });
-  const eBody = (o: Record<string, unknown> = {}) => ({ address: E_OWNER, password: E_PASS, imapHost: '127.0.0.1', imapPort, smtpHost: '127.0.0.1', smtpPort, ...o });
-  const chCfg = await import('../channels/channelConfig.js');
-  const eCfgPath = chCfg.channelConfigPath('email');
-  const eSeenPath = chCfg.channelFilePath('email-seen.json');
-  addMail(E_OWNER, mkMail({ from: E_OWNER, id: 'old-1@example.com', text: '/help' }));
-  check('email: bad address -> 400', (await call('POST', '/api/channels/email/connect', eBody({ address: 'nope' }))).status === 400);
-  check('email: host with a scheme -> 400', (await call('POST', '/api/channels/email/connect', eBody({ imapHost: 'https://imap.x.com' }))).status === 400);
-  const eDown = await call('POST', '/api/channels/email/connect', eBody({ smtpPort: closedPort }));
-  check('email: unreachable SMTP -> clean 400', eDown.status === 400 && /SMTP server refused/.test(eDown.body.error));
-  const eDownI = await call('POST', '/api/channels/email/connect', eBody({ imapPort: closedPort }));
-  check('email: unreachable IMAP -> clean 400', eDownI.status === 400 && /IMAP server refused/.test(eDownI.body.error));
-  const eBadPw = await call('POST', '/api/channels/email/connect', eBody({ password: 'wrong' }));
-  check('email: failed connect with nothing saved leaves the channel off', (await call('GET', '/api/channels/status')).body.email?.state === 'off');
-  check('email: wrong password -> 400 "rejected the login", nothing saved', eBadPw.status === 400 && /rejected the login/.test(eBadPw.body.error) && (!fs.existsSync(eCfgPath) || !fs.readFileSync(eCfgPath, 'utf8').includes('secretsEnc')));
-  const eOk = await call('POST', '/api/channels/email/connect', eBody());
-  check('email: connect -> 200 connected, status shows the address', eOk.status === 200 && eOk.body.state === 'connected' && eOk.body.address === E_OWNER);
-  const eRaw = fs.readFileSync(eCfgPath, 'utf8');
-  check('email: password encrypted on disk, config + seen file 0600', !eRaw.includes(E_PASS) && eRaw.includes('secretsEnc') && (fs.statSync(eCfgPath).mode & 0o777) === 0o600 && (fs.statSync(eSeenPath).mode & 0o777) === 0o600);
-  const eAdapter: any = router.getOwnedAdapter(router.LOCAL_OWNER, 'email');
-  const eReached: string[] = [];
-  const eOrig = eAdapter.onMessage;
-  eAdapter.onMessage = (m: any) => { eReached.push(m.text); eOrig(m); };
-  await sleep(300);
-  check('email: mail that was already in the inbox is not processed', eReached.length === 0 && smtpSent.length === 0);
-  const lastUid = () => nextUid - 1;
-  // Someone else, even with a passing Authentication-Results: never downloaded, flagged or answered.
-  addMail('stranger@other.com', mkMail({ from: 'stranger@other.com', id: 's1@other.com', text: '/help', extra: 'Authentication-Results: mx.example.com; dmarc=pass header.from=other.com\r\n' }));
-  const strangerUid = lastUid();
-  // Attacker: From = owner, a fake passing Authentication-Results, nothing in Sent.
-  addMail(E_OWNER, mkMail({ from: E_OWNER, id: 'forged-1@example.com', text: '/help', extra: 'Authentication-Results: mx.example.com; dmarc=pass header.from=example.com; dkim=pass header.d=example.com\r\n' }));
-  const forgedUid = lastUid();
-  // Real Sent mail, attacker reuses its Message-ID: other subject, other text, or the copy went to someone else.
-  addSent(mkMail({ from: E_OWNER, id: 'real-1@example.com', subject: 'lunch', text: '/help' }));
-  addMail(E_OWNER, mkMail({ from: E_OWNER, id: 'real-1@example.com', subject: 'other', text: '/help' }));
-  const subjUid = lastUid();
-  addSent(mkMail({ from: E_OWNER, id: 'real-2@example.com', text: 'lunch at noon?' }));
-  addMail(E_OWNER, mkMail({ from: E_OWNER, id: 'real-2@example.com', text: '/help' }));
-  addSent(mkMail({ from: E_OWNER, id: 'real-3@example.com', text: '/help' }).replace(`To: ${E_OWNER}`, 'To: friend@other.com'));
-  addMail(E_OWNER, mkMail({ from: E_OWNER, id: 'real-3@example.com', text: '/help' }));
-  // Ambiguous headers, each with a genuine Sent copy of the plain mail.
-  const amb = mkMail({ from: E_OWNER, id: 'amb-1@example.com', text: '/help' });
-  addSent(amb);
-  addMail(E_OWNER, amb.replace(/^(Message-ID: .*\r\n)/m, 'Message-ID: <amb-2@example.com>\r\n$1'));
-  const twoIdUid = lastUid();
-  addMail(E_OWNER, amb.replace(`From: ${E_OWNER}`, `From: ${E_OWNER}, evil@evil.com`));
-  const twoAddrUid = lastUid();
-  addMail(E_OWNER, amb.replace(/^(From: .*\r\n)/m, '$1From: evil@evil.com\r\n'));
-  const twoFromUid = lastUid();
-  await sleep(900);
-  check('email: nothing above reached the router, no reply sent', eReached.length === 0 && smtpSent.length === 0);
-  check('email: stranger mail never downloaded or flagged', !fullFetched.includes(strangerUid) && !flagged.includes(strangerUid));
-  check('email: owner From + fake Authentication-Results, not in Sent -> dropped, body never fetched', !fullFetched.includes(forgedUid) && !flagged.includes(forgedUid));
-  check('email: Sent copy with another subject -> dropped before the body', !fullFetched.includes(subjUid));
-  check('email: two Message-ID headers / two From addresses / two From headers -> dropped before the body', [twoIdUid, twoAddrUid, twoFromUid].every((u) => !fullFetched.includes(u)));
-  // Genuine: sent by the owner to themselves, the Sent copy matches.
-  const own1 = mkMail({ from: `Me <${E_OWNER}>`, id: 'own-1@example.com', subject: 'Status', text: '/help' });
-  addSent(own1);
-  addMail(E_OWNER, own1);
-  check('email: self-sent mail with a matching Sent copy reaches the router, reply goes only to the account', await waitFor(() => eReached.length === 1 && smtpSent.length >= 1) && smtpSent.every((m) => m.rcpt.join() === E_OWNER) && /^To: me@example\.com\r?$/im.test(smtpSent[0].data));
-  const reply = smtpSent[0]?.data ?? '';
-  check('email: reply is threaded and marked Auto-Submitted', /In-Reply-To: <own-1@example.com>/i.test(reply) && /Auto-Submitted: auto-replied/i.test(reply) && /Subject: Re: Status/.test(reply));
-  // Our reply lands back in the inbox (and in Sent, as real providers do): no loop. A replay of own-1: dropped.
-  const echo = reply.replace(/\r\n\.\./g, '\r\n.');
-  addSent(echo);
-  addMail(E_OWNER, echo);
-  addMail(E_OWNER, own1);
-  const replayUid = lastUid();
-  const own2 = mkMail({ from: E_OWNER, id: 'own-2@example.com', text: '/help' });
-  addSent(own2);
-  addMail(E_OWNER, own2);
-  check('email: second self-sent mail processed; own reply and the replayed Message-ID are not', await waitFor(() => eReached.length === 2) && (await sleep(300), eReached.length === 2) && !fullFetched.includes(replayUid));
-  await waitFor(() => smtpSent.length >= 2);
-  const sentAfter = smtpSent.length;
-  check('email: every reply went only to the account', smtpSent.every((m) => m.rcpt.join() === E_OWNER));
-  const seenDisk = JSON.parse(fs.readFileSync(eSeenPath, 'utf8'));
-  check('email: processed ids + watermark persisted', seenDisk.lastSeenUid === lastUid() && seenDisk.ids.includes('own-1@example.com') && seenDisk.ids.includes('own-2@example.com'));
-  await manager.stopAllChannels();
-  await manager.startConfiguredChannels();
-  const eRestarted: any = router.getOwnedAdapter(router.LOCAL_OWNER, 'email');
-  await sleep(500);
-  check('email: restart reconnects and reprocesses nothing', !!eRestarted?.isConnected() && smtpSent.length === sentAfter);
-  // Watermark lost but ids kept (e.g. a mailbox rebuilt with the same UIDVALIDITY): ids still stop a replay.
-  await manager.stopAllChannels();
-  fs.writeFileSync(eSeenPath, JSON.stringify({ ...seenDisk, lastSeenUid: 1 }));
-  await manager.startConfiguredChannels();
-  await sleep(600);
-  check('email: seen Message-IDs stop a replay when the UID watermark is behind', smtpSent.length === sentAfter);
-  await call('DELETE', '/api/channels/email');
-  check('email: disconnect forgets password + seen ids', !router.getOwnedAdapter(router.LOCAL_OWNER, 'email') && !fs.readFileSync(eCfgPath, 'utf8').includes('secretsEnc') && !fs.existsSync(eSeenPath));
-
   // ── WhatsApp: self-chat gate (no WhatsApp network; the socket is never opened) ──
   const wa = await import('../channels/whatsapp/whatsappService.js');
   const waDir = path.join(process.env.CRUX_DATA_DIR!, 'wa-unit');
@@ -738,9 +510,6 @@ const main = async () => {
   dGateway.close();
   fakeDiscord.close();
   fakeBotApi.close();
-  fakeImap.close();
-  fakeSmtp.close();
-  fs.rmSync(certDir, { recursive: true, force: true });
   fs.rmSync(process.env.CRUX_DATA_DIR!, { recursive: true, force: true });
   console.log(failed ? `\n${failed} check(s) failed` : '\nAll channel checks passed');
   // Importing the router pulls in session/opencode modules that keep timers.

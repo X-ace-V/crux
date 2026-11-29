@@ -8,20 +8,17 @@ import { useTheme } from "../../context/ThemeContext";
 import WhatsAppIcon from "../../assets/whatsapp.svg";
 import TelegramIcon from "../../assets/telegram.svg";
 import DiscordIcon from "../../assets/discord.svg";
-import EmailIcon from "../../assets/email-channel.svg";
 import InfoIcon from "../../assets/i.svg";
 import WhatsAppQRModal from "./WhatsAppQRModal";
 import BotPairModal from "./BotPairModal";
-import EmailConnectModal from "./EmailConnectModal";
 import ConnectorSetupGuideSheet from "./ConnectorSetupGuideSheet";
 import { channelsApi, broadcastChannelsChanged, onChannelsChanged, fetchChannelsStatus, type ChannelStatus, type ChannelsStatus } from "../../api/channelsClient";
 import whatsappGuideUrl from "../../content/whatsapp-setup-guide.md?url";
 import telegramGuideUrl from "../../content/telegram-setup-guide.md?url";
 import discordGuideUrl from "../../content/discord-setup-guide.md?url";
-import emailGuideUrl from "../../content/email-setup-guide.md?url";
 import { getCached, setCached } from "../../lib/settingsCache";
 
-type RemoteGuideId = 'whatsapp' | 'telegram' | 'discord' | 'email';
+type RemoteGuideId = 'whatsapp' | 'telegram' | 'discord';
 
 const REMOTE_GUIDES: Record<
   RemoteGuideId,
@@ -45,12 +42,6 @@ const REMOTE_GUIDES: Record<
     subtitle: 'Run your own Discord bot.',
     ariaLabel: 'Discord Setup Guide',
   },
-  email: {
-    title: 'Connect Guide',
-    markdownUrl: emailGuideUrl,
-    subtitle: 'Give your agent its own mailbox.',
-    ariaLabel: 'Email Setup Guide',
-  },
 };
 
 const PAIR_BUTTON_CLASS = "w-16 py-1.5 rounded-lg text-xs font-medium font-family-satoshi cursor-pointer transition-colors border border-light-sidebar-stroke dark:border-dark-sidebar-stroke text-light-text-primary dark:text-white hover:bg-[#e0e0e0] dark:hover:bg-[#2a2a2a]";
@@ -59,9 +50,8 @@ const channelDetail = (s?: ChannelStatus): { text: string; error: boolean } | nu
   if (!s?.configured) return null;
   if (s.state === 'error') return { text: s.error || 'Error', error: true };
   if (s.state === 'connecting') return { text: 'Connecting...', error: false };
-  const who = s.botUsername ? `@${s.botUsername}` : s.address || '';
+  const who = s.botUsername ? `@${s.botUsername}` : '';
   if (s.phone) return { text: `+${s.phone} · listens to your "Message yourself" chat`, error: false };
-  if (s.address) return { text: `${s.address} · email yourself to reach Crux`, error: false };
   if (s.paired === false) return { text: `${who} · not paired yet`, error: false };
   // Display names are sender-chosen; the handle and id are what identify the account.
   const ids = [s.pairedHandle, s.pairedId && `id ${s.pairedId}`].filter(Boolean).join(', ');
@@ -113,9 +103,6 @@ const RemoteSettings = () => {
   const [showDiscordLink, setShowDiscordLink] = useState(false);
   const [discordLinked, setDiscordLinked] = useState(() => !!getCached<ChannelsStatus>("settings:channels")?.discord?.configured);
   const [discordUnlinking, setDiscordUnlinking] = useState(false);
-  const [showEmailConnect, setShowEmailConnect] = useState(false);
-  const [emailLinked, setEmailLinked] = useState(() => !!getCached<ChannelsStatus>("settings:channels")?.email?.configured);
-  const [emailDisconnecting, setEmailDisconnecting] = useState(false);
 
   const [activeGuide, setActiveGuide] = useState<RemoteGuideId | null>(null);
   const [showWhatsappNotice, setShowWhatsappNotice] = useState(false);
@@ -130,7 +117,6 @@ const RemoteSettings = () => {
       setWhatsappConnected(!!data.whatsapp?.configured);
       setTelegramLinked(!!data.telegram?.configured);
       setDiscordLinked(!!data.discord?.configured);
-      setEmailLinked(!!data.email?.configured);
     } catch { /* non-critical */ }
   }, []);
 
@@ -185,7 +171,7 @@ const RemoteSettings = () => {
           Remote
         </h2>
         <p className="text-sm text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi">
-          Connect Crux to messaging channels so you can chat with it from WhatsApp, Telegram, Discord, or Email.
+          Connect Crux to messaging channels so you can chat with it from WhatsApp, Telegram, or Discord.
         </p>
       </div>
 
@@ -375,54 +361,6 @@ const RemoteSettings = () => {
             </button>
           </div>
         </div>
-
-        <div className="flex items-center justify-between py-3">
-          <div className="flex items-center gap-4">
-            <div
-              className="w-10 h-10 rounded-lg flex items-center justify-center"
-              style={{
-                backgroundColor: isDark ? '#1e1e1e' : '#ffffff',
-                boxShadow: !isDark ? '0 1px 4px rgba(0,0,0,0.10)' : undefined,
-              }}
-            >
-              <img src={EmailIcon} alt="Email" className="w-6 h-6" />
-            </div>
-            <ChannelLabel name="Email" status={channels.email} />
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => setActiveGuide('email')}
-              className="px-3 py-1.5 rounded-lg text-xs font-medium font-family-satoshi border border-light-sidebar-stroke dark:border-dark-sidebar-stroke text-light-text-secondary dark:text-dark-text-secondary hover:bg-gray-50 dark:hover:bg-[#2a2a2a] cursor-pointer transition-colors"
-              title="Open Setup Guide"
-            >
-              Setup Guide
-            </button>
-            <button
-              onClick={async () => {
-                if (emailLinked) {
-                  setEmailDisconnecting(true);
-                  try {
-                    await channelsApi.delete("/channels/email");
-                    setEmailLinked(false);
-                    broadcastChannelsChanged();
-                    showToast("Disconnected", "error");
-                  } catch {}
-                  setEmailDisconnecting(false);
-                } else {
-                  setShowEmailConnect(true);
-                }
-              }}
-              disabled={emailDisconnecting}
-              className={`w-24 py-1.5 rounded-lg text-xs font-medium font-family-satoshi cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed border ${
-                emailLinked
-                  ? "border-red-500 text-red-500 hover:bg-red-100 dark:hover:bg-red-500/10"
-                  : "border-light-sidebar-stroke dark:border-dark-sidebar-stroke text-light-text-primary dark:text-white hover:bg-[#e0e0e0] dark:hover:bg-[#2a2a2a]"
-              }`}
-            >
-              {emailDisconnecting ? <span className="shimmer-red">Disconnecting</span> : emailLinked ? "Disconnect" : "Connect"}
-            </button>
-          </div>
-        </div>
       </div>
 
       <WhatsAppQRModal
@@ -455,16 +393,6 @@ const RemoteSettings = () => {
         onPaired={() => {
           broadcastChannelsChanged();
           showToast("Paired");
-        }}
-      />
-
-      <EmailConnectModal
-        isOpen={showEmailConnect}
-        onClose={() => setShowEmailConnect(false)}
-        onConnected={() => {
-          setEmailLinked(true);
-          broadcastChannelsChanged();
-          showToast("Connected");
         }}
       />
 

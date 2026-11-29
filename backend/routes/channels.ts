@@ -5,7 +5,6 @@ import type { FastifyInstance, FastifyReply } from 'fastify';
 import {
   ChannelSetupError,
   connectDiscord,
-  connectEmail,
   connectWhatsApp,
   getWhatsAppQR,
   connectTelegram,
@@ -17,7 +16,7 @@ import type { ChannelType } from '../types/channel.js';
 import { rl } from '../middleware/rateLimit.js';
 import { clearPairingCode } from '../channels/channelPairing.js';
 
-const CHANNELS: ChannelType[] = ['telegram', 'discord', 'whatsapp', 'email'];
+const CHANNELS: ChannelType[] = ['telegram', 'discord', 'whatsapp'];
 
 const setupError = (reply: FastifyReply, err: unknown) => {
   if (err instanceof ChannelSetupError) return reply.code(400).send({ error: err.message });
@@ -40,15 +39,6 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
     try {
       await connectDiscord((req.body as { botToken?: unknown } | undefined)?.botToken);
       return getChannelsStatus().discord;
-    } catch (err) {
-      return setupError(reply, err);
-    }
-  });
-
-  fastify.post('/api/channels/email/connect', { config: { rateLimit: rl('write') } }, async (req, reply) => {
-    try {
-      await connectEmail(req.body);
-      return getChannelsStatus().email;
     } catch (err) {
       return setupError(reply, err);
     }

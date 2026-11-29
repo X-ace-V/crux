@@ -98,11 +98,6 @@ const sendOrEditStatus = (sessionId: string, text: string): void => {
   const channel = getChannel(sessionId);
   if (!channel) return;
 
-  // Email is not a live chat — it can't edit or track a status message, so a
-  // "Thinking…/Running…" ping would go out as its own separate email. Suppress
-  // all status for email; only the final response is delivered (onSessionIdle).
-  if (channel.adapter.channelType === 'email') return;
-
   streamState.lastStatusText = text;
   streamState.lastStatusAt = now;
 

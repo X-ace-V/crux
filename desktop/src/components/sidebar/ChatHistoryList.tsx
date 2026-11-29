@@ -5,14 +5,10 @@ import { useTabs } from '../../context/TabContext';
 import { deleteSessionApi } from '../../api/workspaceApi';
 import FadeClip from '../common/FadeClip';
 import api from '../../api/axiosClient';
-import { fetchChannelsStatus } from '../../api/channelsClient';
 import deleteIcon from '../../assets/delete.svg';
 import telegramIcon from '../../assets/telegram.svg';
 import whatsappIcon from '../../assets/whatsapp.svg';
 import discordIcon from '../../assets/discord.svg';
-import emailIcon from '../../assets/email-channel.svg';
-import gmailIcon from '../../assets/gmail.svg';
-import outlookIcon from '../../assets/outlook.svg';
 import useIsMobile from '../../hooks/useIsMobile';
 
 interface ChatSession {
@@ -22,7 +18,7 @@ interface ChatSession {
   created_at?: string;
   createdAt?: string;
   updatedAt?: string;
-  originChannel?: 'telegram' | 'whatsapp' | 'discord' | 'email' | null;
+  originChannel?: 'telegram' | 'whatsapp' | 'discord' | null;
 }
 
 const PAGE_SIZE = 20;
@@ -33,10 +29,7 @@ const CHANNEL_ICONS: Record<string, { src: string; label: string }> = {
   telegram: { src: telegramIcon, label: 'Telegram' },
   whatsapp: { src: whatsappIcon, label: 'WhatsApp' },
   discord: { src: discordIcon, label: 'Discord' },
-  email: { src: emailIcon, label: 'Email' },
 };
-
-type EmailProvider = 'gmail' | 'outlook' | 'other';
 
 // Persist the first page so the list paints instantly on the next app launch,
 // then revalidates in the background (instead of always showing the shimmer).
@@ -57,22 +50,9 @@ const writeCachedSessions = (list: ChatSession[]) => {
   }
 };
 
-const resolveChannel = (
-  originChannel: ChatSession['originChannel'],
-  emailProvider: EmailProvider | null,
-) => {
-  if (originChannel === 'email') {
-    if (emailProvider === 'gmail') return { src: gmailIcon, label: 'Gmail' };
-    if (emailProvider === 'outlook') return { src: outlookIcon, label: 'Outlook' };
-    return CHANNEL_ICONS.email;
-  }
-  return originChannel ? CHANNEL_ICONS[originChannel] : undefined;
-};
-
 interface SessionRowProps {
   session: ChatSession;
   isActive: boolean;
-  emailProvider: EmailProvider | null;
   onSelect: (session: ChatSession) => void;
   onDelete: (e: React.MouseEvent, session: ChatSession) => void;
 }
@@ -80,8 +60,8 @@ interface SessionRowProps {
 // Memoized so a list re-render (new chat, title patch, focus merge)
 // only re-renders the rows whose props actually changed. The sidebar-row
 // class adds content-visibility so the browser skips off-screen rows.
-const SessionRow = memo(({ session, isActive, emailProvider, onSelect, onDelete }: SessionRowProps) => {
-  const channel = resolveChannel(session.originChannel, emailProvider);
+const SessionRow = memo(({ session, isActive, onSelect, onDelete }: SessionRowProps) => {
+  const channel = session.originChannel ? CHANNEL_ICONS[session.originChannel] : undefined;
   return (
     <div
       onClick={() => onSelect(session)}
@@ -125,25 +105,6 @@ const ChatHistoryList = ({ isExpanded }: { isExpanded: boolean }) => {
   const isMobile = useIsMobile();
   const hasFetchedRef = useRef(false);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
-
-  // Email origin badge is provider-specific: each user has one agent mailbox,
-  // so detect Gmail/Outlook from its address once (only when an email-origin
-  // chat exists) and show that icon; any other provider keeps the generic one.
-  const [emailProvider, setEmailProvider] = useState<'gmail' | 'outlook' | 'other' | null>(null);
-  useEffect(() => {
-    if (emailProvider || !sessions.some((s) => s.originChannel === 'email')) return;
-    let cancelled = false;
-    fetchChannelsStatus()
-      .then((status) => {
-        if (cancelled) return;
-        const domain = (status.email?.address?.split('@')[1] || '').toLowerCase();
-        if (domain === 'gmail.com' || domain === 'googlemail.com') setEmailProvider('gmail');
-        else if (['outlook.com', 'hotmail.com', 'live.com', 'msn.com'].includes(domain)) setEmailProvider('outlook');
-        else setEmailProvider('other');
-      })
-      .catch(() => {});
-    return () => { cancelled = true; };
-  }, [sessions, emailProvider]);
 
   // Fetch sessions only once on first expand (not on every toggle or route change)
   useEffect(() => {
@@ -196,7 +157,7 @@ const ChatHistoryList = ({ isExpanded }: { isExpanded: boolean }) => {
   }, []);
 
   // Re-merge the first page when the app regains focus/visibility. Sessions
-  // started from remote channels (Telegram/WhatsApp/Discord/Email) don't emit
+  // started from remote channels (Telegram/WhatsApp/Discord) don't emit
   // new-chat-created here — without this they'd never appear until the app
   // restarts. Merge by id
   // so scrolled-in pages and active rows aren't clobbered.
@@ -378,7 +339,6 @@ const ChatHistoryList = ({ isExpanded }: { isExpanded: boolean }) => {
                   key={session.id}
                   session={session}
                   isActive={activeSessionId === session.id}
-                  emailProvider={emailProvider}
                   onSelect={handleSessionClick}
                   onDelete={handleDeleteClick}
                 />

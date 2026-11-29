@@ -105,7 +105,7 @@ export interface ChatSession {
   opencodeProjectId: string | null;
   // Remote channel this session was started from; NULL for app-created sessions.
   // Immutable origin — not the channel of the latest message.
-  originChannel: 'whatsapp' | 'telegram' | 'discord' | 'email' | null;
+  originChannel: 'whatsapp' | 'telegram' | 'discord' | null;
   // Last provider/model this chat used, so resuming it restores that choice
   // instead of the account default. NULL until the session resolves one.
   provider?: string | null;

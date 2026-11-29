@@ -1,6 +1,6 @@
 // channels/channelConfig.ts
 // Per-channel settings in <user dir>/channels/<channel>-config.json. Secrets (bot
-// tokens, mailbox passwords) are one AES-256-GCM blob (lib/encryption); the rest
+// tokens) are one AES-256-GCM blob (lib/encryption); the rest
 // is plain JSON the desktop status view can show.
 
 import fs from 'fs';

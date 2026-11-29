@@ -1,5 +1,5 @@
 // api/channelsClient.ts
-// Channels (Telegram / Discord / WhatsApp / Email) run inside the local backend;
+// Channels (Telegram / Discord / WhatsApp) run inside the local backend;
 // `channelsApi` is the normal local axios client.
 
 import api from './axiosClient';
@@ -15,10 +15,9 @@ export interface ChannelStatus {
   pairedName?: string;
   pairedHandle?: string;
   pairedId?: string;
-  address?: string;
   phone?: string;
 }
-export type ChannelsStatus = Partial<Record<'telegram' | 'discord' | 'whatsapp' | 'email', ChannelStatus>>;
+export type ChannelsStatus = Partial<Record<'telegram' | 'discord' | 'whatsapp', ChannelStatus>>;
 
 export const fetchChannelsStatus = async (): Promise<ChannelsStatus> => (await api.get('/channels/status')).data;
 
