@@ -18,32 +18,6 @@
 
 const esbuild = require('esbuild');
 const path = require('path');
-const fs = require('fs');
-
-// Load the build-machine .env so HOSTED_JWT_SECRET (and any other build-time
-// substitutions) are available to esbuild's `define`. Without this, building
-// from a fresh shell that hasn't sourced .env would silently bake `undefined`
-// into the bundle.
-require('dotenv').config({ path: path.join(__dirname, '.env') });
-
-// Read HOSTED_JWT_PUBLIC_KEY (base64 PEM, RS256) from the build environment.
-// Hosted (Render) signs JWTs with the matching PRIVATE key; the local backend
-// running inside Electron verifies with this PUBLIC key, so only the public key
-// is baked into the shipped bundle. It can verify but never forge — safe to
-// expose. Fail the build loud if it's missing rather than ship a broken
-// installer. (The old HS256 HOSTED_JWT_SECRET is no longer baked in — extracting
-// it could forge tokens for any user.)
-const HOSTED_JWT_PUBLIC_KEY = process.env.HOSTED_JWT_PUBLIC_KEY;
-if (!HOSTED_JWT_PUBLIC_KEY || HOSTED_JWT_PUBLIC_KEY.length < 100) {
-  console.error(
-    '[esbuild.local] HOSTED_JWT_PUBLIC_KEY is missing or too short.\n' +
-    'Set it in backend/.env (base64-encoded RS256 public-key PEM) — must match the keypair whose\n' +
-    'private key is set on your hosted backend (Render). See backend/jwt-keys.SECRET.local.txt.',
-  );
-  process.exit(1);
-}
-// Suppress unused-var lint for fs in case it's only used in future hooks.
-void fs;
 
 // Packages that must NEVER appear in the local bundle's import graph.
 // Any transitive import triggers a build error with the offending chain.
@@ -210,13 +184,9 @@ esbuild.build({
     // external and ship esbuild + @esbuild/<platform> via extraResources.
     'esbuild',
   ],
-  // Bake the RS256 PUBLIC key into the bundle so the shipped local backend can
-  // verify hosted-signed JWTs without requiring an env var on the user's PC.
-  // Only the public key ships — it cannot forge tokens. (CRUX_RUNTIME is set at
-  // runtime by the Electron spawner — no define needed, and defining it would
-  // conflict with server-local.ts's belt-and-suspenders assignment of the var.)
+  // (CRUX_RUNTIME is set at runtime by the Electron spawner — no define needed,
+  // and defining it would conflict with server-local.ts's assignment of the var.)
   define: {
-    'process.env.HOSTED_JWT_PUBLIC_KEY': JSON.stringify(HOSTED_JWT_PUBLIC_KEY),
     // CJS has no import.meta — substitute every `import.meta.url` with a
     // banner-injected constant that points at the bundle file itself. This
     // preserves the ESM-bundle semantics (fileURLToPath(import.meta.url)

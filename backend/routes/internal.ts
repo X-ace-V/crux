@@ -4,8 +4,7 @@
 // localhost so we skip heavy auth and just verify the request is local.
 
 import type { FastifyRequest, FastifyReply } from 'fastify';
-import { setBootstrapToken, getBootstrapToken } from '../auth/localTokenValidator.js';
-import { verifyLocalToken } from '../auth/jwtKeys.js';
+import { getBootstrapToken } from '../auth/localTokenValidator.js';
 import { HOSTED_URL } from '../config/hostedUrl.js';
 import { INTERNAL_API_SECRET } from '../config/env.js';
 import { createLogger } from '../utils/logger.js';
@@ -37,38 +36,9 @@ const isLoopback = (req: FastifyRequest): boolean => {
   return true;
 };
 
-// POST /api/internal/set-token
-// Body: { token: string }
-// Called by the Electron main process (via the renderer after login completes)
-// to push the hosted-issued JWT into the running backend so subsequent
-// requests can use cachedBootstrapToken without a Bearer header on each call.
-// The token is signature-verified here — malformed or forged tokens are
-// rejected so a rogue localhost app can't hijack the session.
-export const setTokenRoute = async (
-  req: FastifyRequest<{ Body: { token?: string } }>,
-  reply: FastifyReply,
-) => {
-  if (!isLoopback(req)) {
-    return reply.code(403).send({ error: 'Loopback only' });
-  }
-  const token = req.body?.token;
-  if (typeof token === 'string' && token.length > 0) {
-    const claims = verifyLocalToken(token);
-    if (!claims) {
-      return reply.code(401).send({ error: 'Invalid token signature' });
-    }
-    setBootstrapToken(token);
-    log.info(`Bootstrap token set for user ${claims.slug}`);
-    return { ok: true };
-  }
-  // Empty body / empty string → clear the cached token (sign-out flow)
-  setBootstrapToken(null);
-  return { ok: true, cleared: true };
-};
-
 // GET /api/internal/bridge-debug
-// Loopback-only proxy to hosted's /api/channels/bridge/_debug. Reuses the
-// already-installed bootstrap JWT so the caller doesn't have to obtain it
+// Loopback-only proxy to hosted's /api/channels/bridge/_debug (cloud-device
+// path, removed in T4). Reuses the installed bootstrap JWT so the caller doesn't have to obtain it
 // out-of-band. One curl from the user's terminal answers the "is my Crux
 // app's SSE listener actually registered on hosted?" question.
 export const bridgeDebugRoute = async (
@@ -80,7 +50,7 @@ export const bridgeDebugRoute = async (
   }
   const token = getBootstrapToken();
   if (!token) {
-    return reply.code(409).send({ error: 'No bootstrap token cached - log in via the desktop app first' });
+    return reply.code(409).send({ error: 'No hosted relay token cached' });
   }
   const url = `${HOSTED_URL.replace(/\/$/, '')}/api/channels/bridge/_debug`;
   try {

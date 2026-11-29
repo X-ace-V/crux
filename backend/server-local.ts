@@ -10,7 +10,7 @@
 //   - No Prisma / better-auth / channel adapters
 //   - No `initAnalytics` / maintenance loops (forwarder.ts posts to hosted)
 //   - No admin routes
-//   - Auth hook is localTokenValidator (JWT signature verify lands in C12)
+//   - Auth hook is localTokenValidator (per-install token from Electron)
 //   - Port from CRUX_BACKEND_PORT (Electron assigns 47561–47570 per install)
 //
 // This file is the LOCAL entry point only. Running `npm run dev` still uses
@@ -26,8 +26,7 @@ import './utils/silenceNoisyLogs.js'; // strip libsignal's per-message session-d
 // it IS a local backend, just headless on a Linux VPS. What differs is the
 // DEVICE KIND (CRUX_DEVICE_KIND=cloud, set by the Docker image): no Chrome
 // extension bridge, ENCRYPTION_KEY self-generated instead of Electron-
-// injected, and the bootstrap token comes from cloud pairing instead of the
-// renderer's set-token call. Everything else — SQLite, opencode sessions,
+// injected, and its hosted relay token comes from cloud pairing. Everything else — SQLite, opencode sessions,
 // channels bridge consumer, projects — is byte-for-byte the same code.
 process.env.CRUX_RUNTIME = 'local';
 
@@ -67,7 +66,7 @@ import { getBootstrapToken } from './auth/localTokenValidator.js';
 import { HOSTED_URL } from './config/hostedUrl.js';
 import { ensureEncryptionKey } from './lib/encryption.js';
 import { event, errorTracker, recordHttp, flushAnalyticsNow } from './services/analytics/index.js';
-import { validateLocalToken } from './auth/localTokenValidator.js';
+import { validateLocalToken, attachLocalIdentity } from './auth/localTokenValidator.js';
 import { createLogger, setLoggerErrorHandler } from './utils/logger.js';
 import { GLOBAL_RATE_LIMIT, rateLimitKeyGenerator } from './middleware/rateLimit.js';
 import { startSSEHeartbeat, stopSSEHeartbeat } from './services/sse.js';
@@ -89,13 +88,20 @@ const isHealthRoute = (requestUrl: string): boolean => requestUrl === '/api/heal
 const isInternalRoute = (requestUrl: string): boolean => requestUrl.startsWith('/api/internal/');
 const isChromeMcpProxyRoute = (requestUrl: string): boolean => requestUrl.startsWith('/api/chrome-mcp');
 const isRemoteMcpProxyRoute = (requestUrl: string): boolean => requestUrl.startsWith('/api/mcp-proxy');
+// OAuth providers redirect the user's browser here, so no install token rides
+// along; the handlers verify their own signed state / one-time nonce instead.
+const OAUTH_CALLBACK_PATHS = ['/api/mcp/google/oauth/callback', '/api/mcp/opencode-oauth/local-callback'];
+const isOAuthCallbackRoute = (requestUrl: string): boolean => {
+  const pathOnly = requestUrl.split('?')[0];
+  return OAUTH_CALLBACK_PATHS.includes(pathOnly);
+};
 
 const shouldRequireLocalAuth = (requestUrl: string): boolean => {
   if (!isApiRoute(requestUrl)) return false;
   if (isHealthRoute(requestUrl)) return false;
   if (isInternalRoute(requestUrl)) return false;       // localhost-only, opencode plugin subprocess
   if (isChromeMcpProxyRoute(requestUrl)) return false; // extension proxy, auth handled downstream
-  if (isRemoteMcpProxyRoute(requestUrl)) return false; // opencode→remote MCP proxy, carries upstream Bearer, not a local JWT
+  if (isRemoteMcpProxyRoute(requestUrl)) return false; // opencode→remote MCP proxy, carries upstream Bearer, not the install token
   return true;
 };
 
@@ -144,7 +150,7 @@ const logHttpResponse = (requestMethod: string, requestUrl: string, statusCode: 
   // MCP remote servers reject the optional GET SSE channel with 405; our proxy
   // forwards that verbatim. Expected, so keep it out of the access log.
   if (statusCode === 405 && requestMethod === 'GET' && requestUrl.startsWith('/api/mcp-proxy/')) return;
-  // Strip the query string before logging: the local JWT can ride as `?token=`
+  // Strip the query string before logging: the install token can ride as `?token=`
   // on GET requests, and logging the raw URL would write bearer tokens to logs.
   const loggedPath = requestUrl.split('?')[0];
   const logLine = `${requestMethod} ${loggedPath} ${statusCode} ${elapsedMs}ms`;
@@ -203,7 +209,8 @@ fastify.addHook('onRequest', (req, reply, done) => {
   }
 
   (async () => {
-    await validateLocalToken(req, reply);
+    if (isOAuthCallbackRoute(req.url)) attachLocalIdentity(req);
+    else await validateLocalToken(req, reply);
     if (reply.sent) return null;
     const authUser = (req as any).authUser as { slug?: string; paid?: boolean } | undefined;
     const slug = authUser?.slug;
@@ -282,8 +289,8 @@ startPortReconciler();
 // Subscribes to bootstrap-token changes and opens an SSE long-poll to
 // hosted /api/mcp/oauth/drain whenever a token is installed. Each
 // delivered token is encrypted with ENCRYPTION_KEY and written to the
-// per-user SQLite mcp_connections table. No-op until a JWT is set via
-// /api/internal/set-token (or CRUX_INITIAL_JWT at spawn).
+// per-user SQLite mcp_connections table. Only the cloud-device path sets that
+// token now; on desktop this stays idle (removed in T4).
 startLocalOauthDrain();
 
 // ── Channels bridge consumer + remote adapters ──
@@ -301,9 +308,7 @@ const remoteAdapterOpts = {
   hostedBaseUrl: HOSTED_URL,
   getBearerToken: () => getBootstrapToken(),
 };
-// Local installation is single-user; we don't know the logged-in user's id
-// at boot time (token may arrive later via /api/internal/set-token). Register
-// the proxies under the LOCAL_OWNER sentinel so the bridge consumer can find
+// Local installation is single-user. Register the proxies under the LOCAL_OWNER sentinel so the bridge consumer can find
 // them regardless of which cruxUserId the bridge envelope carries.
 registerAdapter(new RemoteChannelAdapter({ channelType: 'discord',  ...remoteAdapterOpts }));
 registerAdapter(new RemoteChannelAdapter({ channelType: 'telegram', ...remoteAdapterOpts }));
@@ -435,8 +440,7 @@ try {
 
   // Cloud container: redeem the pairing code / restore the stored device
   // identity, then install the JWT as the bootstrap token — that single call
-  // is what lights up the bridge consumer, OAuth drain and analytics
-  // forwarder, exactly like Electron's set-token does on desktop.
+  // is what lights up the bridge consumer, OAuth drain and analytics forwarder.
   if (isCloudDevice()) {
     void activateCloudDevice().then((ok) => {
       if (ok) log.startup('Cloud device active - channels will route here when the desktop is offline');

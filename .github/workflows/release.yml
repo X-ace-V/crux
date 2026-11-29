@@ -9,10 +9,6 @@
 # Required repo secrets (Settings → Secrets and variables → Actions):
 #   GH_TOKEN           — Personal Access Token with `repo` scope. Used to
 #                        upload release artifacts. Generate at github.com/settings/tokens.
-#   HOSTED_JWT_PUBLIC_KEY — base64 RS256 PUBLIC key (matches the private key on
-#                        Render). Baked into the local backend bundle by esbuild's
-#                        `define`. PUBLIC only — it can verify but never forge, so
-#                        it is safe in CI. NEVER put the private key here.
 #   MAC_CSC_LINK        — base64 of your "Developer ID Application" .p12 export
 #                        (Keychain Access → export identity → set a password →
 #                        `base64 -i cert.p12 | pbcopy`). macOS signing only.
@@ -157,7 +153,6 @@ jobs:
           exit 1
         env:
           GH_TOKEN: ${{ secrets.GH_TOKEN }}
-          HOSTED_JWT_PUBLIC_KEY: ${{ secrets.HOSTED_JWT_PUBLIC_KEY }}
           # macOS code-signing cert (.p12). Empty on Windows so the Windows job
           # never tries to sign with the macOS cert (it stays unsigned for now).
           CSC_LINK: ${{ matrix.os == 'macos-latest' && secrets.MAC_CSC_LINK || '' }}

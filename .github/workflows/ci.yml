@@ -35,13 +35,9 @@ jobs:
 
       # Local (Electron-bundled) backend build. Also exercises the
       # forbidden-imports guard, so Neon/hosted-only code can never leak
-      # into the shipped installer. The build hard-fails without a JWT
-      # public key, so bake a throwaway one - CI discards the artifact.
+      # into the shipped installer.
       - name: Build local bundle
         run: |
-          openssl genrsa -out /tmp/ci-jwt.pem 2048
-          openssl rsa -in /tmp/ci-jwt.pem -pubout -out /tmp/ci-jwt-pub.pem
-          export HOSTED_JWT_PUBLIC_KEY=$(base64 -w0 < /tmp/ci-jwt-pub.pem)
           node esbuild.local.cjs
           node esbuild.plugin.cjs
           node esbuild.google-workspace.cjs

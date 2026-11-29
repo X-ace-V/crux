@@ -120,7 +120,7 @@ import { listFilesRoute, readFileRoute, writeFileRoute, fileNativePathRoute, dow
 import { listAgentsRoute, liveAgentsRoute } from './agents.js';
 import { rl } from '../middleware/rateLimit.js';
 import { registerBrowserExtensionRoutes } from './browser-extension/index.js';
-import { setTokenRoute, bridgeDebugRoute, listConnectorsRoute, activateConnectorRoute, deactivateConnectorRoute } from './internal.js';
+import { bridgeDebugRoute, listConnectorsRoute, activateConnectorRoute, deactivateConnectorRoute } from './internal.js';
 import {
   listTagsRoute,
   forgetSessionRoute,
@@ -319,7 +319,6 @@ export const registerLocalRoutes = (fastify: FastifyInstance): void => {
   fastify.get('/api/activity/daily', { config: { rateLimit: rl('read') } }, getDailyActivityRoute);
 
   // ── Internal (consumed by Electron main, not frontend) ──
-  fastify.post('/api/internal/set-token', { config: { rateLimit: rl('write') } }, setTokenRoute);
   fastify.get('/api/internal/bridge-debug', { config: { rateLimit: rl('read') } }, bridgeDebugRoute);
   // Connector self-service (opencode plugin subprocess → loopback only)
   fastify.get('/api/internal/connectors', { config: { rateLimit: rl('read') } }, listConnectorsRoute);
