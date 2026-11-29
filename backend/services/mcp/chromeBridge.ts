@@ -1,6 +1,6 @@
 // services/mcp/chromeBridge.ts
 
-import { execFile, exec } from 'child_process';
+import { execFile } from 'child_process';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -33,20 +33,34 @@ const NATIVE_HOST_NAME = 'com.chromemcp.nativehost';
 
 // ── Helpers ──
 
-const getNativeHostManifestPath = (): string => {
-  const homeDirectory = os.homedir();
+const NATIVE_HOST_FILE = `${NATIVE_HOST_NAME}.json`;
+
+/** Where Chromium-family browsers look for our host manifest. Google Chrome always; the
+ *  others only when their profile dir exists (installed). On Windows each browser gets its
+ *  own manifest copy plus an HKCU pointer (Brave and Chrome Beta read Chrome's key). */
+export const nativeHostTargets = (): Array<{ manifestPath: string; regKey?: string }> => {
+  const home = os.homedir();
   if (IS_WINDOWS) {
-    // mcp-chrome-bridge writes per-user manifests under %APPDATA% (it also adds
-    // an HKCU registry pointer there) — the JSON file's existence is enough to
-    // skip re-registration. Mirrors browser-config.js in the bridge package.
-    const appData = process.env.APPDATA || path.join(homeDirectory, 'AppData', 'Roaming');
-    return path.join(appData, 'Google', 'Chrome', 'NativeMessagingHosts', 'com.chromemcp.nativehost.json');
+    const appData = process.env.APPDATA || path.join(home, 'AppData', 'Roaming');
+    const localAppData = process.env.LOCALAPPDATA || path.join(home, 'AppData', 'Local');
+    return [['Google\\Chrome', ''], ['Microsoft\\Edge', 'Microsoft\\Edge\\User Data'], ['Chromium', 'Chromium\\User Data']]
+      .filter(([, profileDir]) => !profileDir || fs.existsSync(path.join(localAppData, profileDir)))
+      .map(([key]) => ({
+        manifestPath: path.join(appData, ...key.split('\\'), 'NativeMessagingHosts', NATIVE_HOST_FILE),
+        regKey: `HKCU\\Software\\${key}\\NativeMessagingHosts\\${NATIVE_HOST_NAME}`,
+      }));
   }
   if (process.platform === 'darwin') {
-    return path.join(homeDirectory, 'Library', 'Application Support', 'Google', 'Chrome', 'NativeMessagingHosts', 'com.chromemcp.nativehost.json');
+    const support = path.join(home, 'Library', 'Application Support');
+    return ['Google/Chrome', 'Google/Chrome Beta', 'Chromium', 'BraveSoftware/Brave-Browser', 'Microsoft Edge']
+      .filter((dir, i) => i === 0 || fs.existsSync(path.join(support, dir)))
+      .map((dir) => ({ manifestPath: path.join(support, dir, 'NativeMessagingHosts', NATIVE_HOST_FILE) }));
   }
-  return path.join(homeDirectory, '.config', 'google-chrome', 'NativeMessagingHosts', 'com.chromemcp.nativehost.json');
+  return [{ manifestPath: path.join(home, '.config', 'google-chrome', 'NativeMessagingHosts', NATIVE_HOST_FILE) }];
 };
+
+// Google Chrome's manifest: the one the dev CLI writes and ensureStoreOriginWhitelisted patches.
+const getNativeHostManifestPath = (): string => nativeHostTargets()[0].manifestPath;
 
 // Packaged builds (backend runs under Electron) register the host bundled next
 // to server.cjs (esbuild.chrome-host.cjs); dev uses mcp-chrome-bridge's own CLI.
@@ -55,14 +69,12 @@ const PACKAGED_HOST_PATH = process.versions.electron
   : null;
 
 const isAlreadyRegistered = (): boolean => {
-  const manifestPath = getNativeHostManifestPath();
-  if (!PACKAGED_HOST_PATH) return fs.existsSync(manifestPath);
-  // A manifest from dev, an npm install or an older/moved Crux points elsewhere: rewrite it.
-  try {
-    return JSON.parse(fs.readFileSync(manifestPath, 'utf8')).path === PACKAGED_HOST_PATH;
-  } catch {
-    return false;
-  }
+  if (!PACKAGED_HOST_PATH) return fs.existsSync(getNativeHostManifestPath());
+  // A manifest from dev, an npm install or an older/moved Crux points elsewhere (or a browser
+  // was installed since): rewrite.
+  return nativeHostTargets().every(({ manifestPath }) => {
+    try { return JSON.parse(fs.readFileSync(manifestPath, 'utf8')).path === PACKAGED_HOST_PATH; } catch { return false; }
+  });
 };
 
 const isHealthyBridgeStatus = (statusCode: number): boolean => {
@@ -119,11 +131,11 @@ export const checkBridgeHealth = async (): Promise<{
   return { bridgeRunning: true, extensionConnected: true };
 };
 
-/** Write the Chrome manifest for the packaged host (plus the HKCU pointer on
- *  Windows), mirroring what mcp-chrome-bridge's `register` does for Chrome. */
-const registerPackagedHost = (hostPath: string): Promise<void> => {
-  const manifestPath = getNativeHostManifestPath();
-  return new Promise((resolve) => {
+/** Write the host manifest for every installed Chromium-family browser (plus the HKCU
+ *  pointers on Windows), mirroring what mcp-chrome-bridge's `register` does for Chrome. */
+export const registerPackagedHost = async (hostPath: string): Promise<void> => {
+  let failed = false;
+  for (const { manifestPath, regKey } of nativeHostTargets()) {
     try {
       fs.mkdirSync(path.dirname(manifestPath), { recursive: true });
       fs.writeFileSync(manifestPath, JSON.stringify({
@@ -133,24 +145,17 @@ const registerPackagedHost = (hostPath: string): Promise<void> => {
         type: 'stdio',
         allowed_origins: [DEV_EXTENSION_ORIGIN, STORE_EXTENSION_ORIGIN],
       }, null, 2));
-    } catch (err) {
-      log.error('Registration failed:', (err as Error)?.message);
-      resolve();
-      return;
-    }
-    const done = (error: Error | null) => {
-      if (error) {
-        log.error('Registration failed:', error.message);
-      } else {
-        hasRegisteredNativeHost = true;
-        log.info(`Native messaging host registered (${manifestPath} -> ${hostPath})`);
+      if (regKey) {
+        await new Promise<void>((resolve, reject) => execFile('reg', ['add', regKey, '/ve', '/t', 'REG_SZ', '/d', manifestPath, '/f'],
+          { timeout: NATIVE_HOST_REGISTER_TIMEOUT_MS }, (error) => (error ? reject(error) : resolve())));
       }
-      resolve();
-    };
-    if (!IS_WINDOWS) return done(null);
-    execFile('reg', ['add', `HKCU\\Software\\Google\\Chrome\\NativeMessagingHosts\\${NATIVE_HOST_NAME}`, '/ve', '/t', 'REG_SZ', '/d', manifestPath, '/f'],
-      { timeout: NATIVE_HOST_REGISTER_TIMEOUT_MS }, (error) => done(error));
-  });
+      log.info(`Native messaging host registered (${manifestPath} -> ${hostPath})`);
+    } catch (err) {
+      failed = true;
+      log.error(`Registration failed for ${manifestPath}:`, (err as Error)?.message);
+    }
+  }
+  if (!failed) hasRegisteredNativeHost = true;
 };
 
 export const registerNativeHost = (): Promise<void> => {
@@ -183,21 +188,39 @@ export const registerNativeHost = (): Promise<void> => {
   });
 };
 
-export const killBridgeProcess = (): Promise<void> => {
-  return new Promise((resolve) => {
-    const killCommand = IS_WINDOWS
-      ? `for /f "tokens=5" %a in ('netstat -ano ^| findstr :${CHROME_BRIDGE_PORT} ^| findstr LISTENING') do taskkill /PID %a /F`
-      : `lsof -ti:${CHROME_BRIDGE_PORT} -sTCP:LISTEN | xargs kill -9`;
+const run = (file: string, args: string[]): Promise<string> =>
+  new Promise((resolve) => execFile(file, args, { timeout: BRIDGE_KILL_TIMEOUT_MS, windowsHide: true }, (_e, stdout) => resolve(String(stdout ?? ''))));
 
-    exec(killCommand, { timeout: BRIDGE_KILL_TIMEOUT_MS, shell: IS_WINDOWS ? 'cmd.exe' : '/bin/sh' }, (error) => {
-      if (error) {
-        log.debug(`No process to kill on port ${CHROME_BRIDGE_PORT} (or already dead)`);
-      } else {
-        log.info(`Killed bridge process on port ${CHROME_BRIDGE_PORT}`);
-      }
-      resolve();
-    });
-  });
+const listenerPids = async (port: number): Promise<number[]> => {
+  if (!IS_WINDOWS) return (await run('lsof', ['-nP', `-iTCP:${port}`, '-sTCP:LISTEN', '-t'])).split(/\s+/).map(Number).filter((n) => n > 0);
+  const pids = (await run('netstat', ['-ano', '-p', 'TCP'])).split(/\r?\n/)
+    .map((line) => line.trim().split(/\s+/))
+    .filter((cols) => cols[1]?.endsWith(`:${port}`) && cols[3] === 'LISTENING')
+    .map((cols) => Number(cols[4]));
+  return [...new Set(pids)].filter((n) => n > 0);
+};
+
+const commandLine = (pid: number): Promise<string> => IS_WINDOWS
+  ? run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `(Get-CimInstance Win32_Process -Filter 'ProcessId=${pid}').CommandLine`])
+  : run('ps', ['-o', 'command=', '-p', String(pid)]);
+
+// The dev host runs mcp-chrome-bridge's dist; the packaged one runs chrome-native-host.cjs.
+export const isBridgeCommand = (cmd: string): boolean => /mcp-chrome-bridge|chrome-native-host/.test(cmd);
+
+/** Kill the bridge listening on the port, but never an unrelated program that holds it. */
+export const killBridgeProcess = async (port: number = CHROME_BRIDGE_PORT): Promise<void> => {
+  for (const pid of await listenerPids(port)) {
+    if (!isBridgeCommand(await commandLine(pid))) {
+      log.warn(`Port ${port} is held by another program (pid ${pid}), not the browser bridge - leaving it alone`);
+      continue;
+    }
+    try {
+      process.kill(pid, 'SIGKILL');
+      log.info(`Killed bridge process on port ${port}`);
+    } catch {
+      log.debug(`Bridge process ${pid} already gone`);
+    }
+  }
 };
 
 export const waitForBridge = async (
