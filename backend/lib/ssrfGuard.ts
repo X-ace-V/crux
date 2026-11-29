@@ -32,12 +32,13 @@ for (const [base, bits] of [
   ['172.16.0.0', 12], ['192.0.0.0', 24], ['192.0.2.0', 24], ['192.88.99.0', 24], ['192.168.0.0', 16],
   ['198.18.0.0', 15], ['198.51.100.0', 24], ['203.0.113.0', 24], ['224.0.0.0', 4], ['240.0.0.0', 4],
 ] as const) BLOCKED.addSubnet(base, bits, 'ipv4');
-// IPv6: unique-local, link-local, site-local, multicast, discard, documentation, Teredo,
-// local-use NAT64 (RFC 8215; operator-chosen layout, so not decodable — block it whole),
+// IPv6: unique-local, link-local, site-local, multicast, discard, documentation (2001:db8::/32, 3fff::/20),
+// Teredo, benchmarking, ORCHID/ORCHIDv2, SRv6 SIDs (5f00::/16), local-use NAT64 (RFC 8215; operator-chosen layout, so not decodable — block it whole),
 // and IPv4-translated ::ffff:0:0:0/96. Ranges that embed an IPv4 are decoded in isPrivateIpv6.
 for (const [base, bits] of [
   ['fc00::', 7], ['fe80::', 10], ['fec0::', 10], ['ff00::', 8], ['100::', 64], ['2001:db8::', 32],
-  ['2001::', 32], ['64:ff9b:1::', 48], ['::ffff:0:0:0', 96],
+  ['2001::', 32], ['64:ff9b:1::', 48], ['::ffff:0:0:0', 96], ['3fff::', 20], ['2001:2::', 48],
+  ['2001:10::', 28], ['2001:20::', 28], ['5f00::', 16],
 ] as const) BLOCKED.addSubnet(base, bits, 'ipv6');
 
 /** 16 bytes of a valid IPv6 literal (net.isIP === 6), zone id dropped. */
