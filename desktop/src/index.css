@@ -68,8 +68,8 @@
 
 /* 1. Define Custom Fonts */
 @font-face {
-  font-family: 'Segoe Script';
-  src: url('./assets/fonts/segoesc.ttf') format('truetype');
+  font-family: 'Excalifont';
+  src: url('./assets/Excalifont-Regular.woff2') format('woff2');
   font-weight: normal;
   font-style: normal;
 }
@@ -147,7 +147,7 @@
 /* 2. Configure Theme Variables */
 @theme {
   /* Fonts */
-  --font-segoe: "Segoe Script", cursive;
+  --font-hand: "Excalifont", cursive;
   --font-sans-collection: "Sans Serif Collection", sans-serif;
   --font-family-geist-mono: "GeistMono", monospace;
   --font-family-satoshi: var(--font-app, "Satoshi"), sans-serif;

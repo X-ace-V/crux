@@ -982,12 +982,12 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
       {!isChatMode && (
         isMobile ? (
           <div className="flex-1 flex items-center justify-center">
-            <h1 className="font-segoe text-3xl text-light-text-primary dark:text-white transition-colors duration-200 text-center z-0">
+            <h1 className="font-hand text-3xl text-light-text-primary dark:text-white transition-colors duration-200 text-center z-0">
               Welcome, {firstName}
             </h1>
           </div>
         ) : (
-          <h1 className="font-segoe mb-8 text-4xl md:text-5xl text-light-text-primary dark:text-white transition-colors duration-200 text-center z-0">
+          <h1 className="font-hand mb-8 text-4xl md:text-5xl text-light-text-primary dark:text-white transition-colors duration-200 text-center z-0">
             Welcome, {firstName}
           </h1>
         )
