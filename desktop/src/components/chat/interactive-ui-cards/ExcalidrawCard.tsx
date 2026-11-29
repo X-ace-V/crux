@@ -6,6 +6,14 @@ import ShrinkWhite from '../../../assets/shrink-white.svg';
 import { ExpandedOverlay } from './shared';
 import type { McpAppCardProps } from './shared';
 
+// Excalidraw loads its fonts from EXCALIDRAW_ASSET_PATH, else from esm.sh. Serve them locally:
+// dev from node_modules, builds from dist/excalidraw-assets (copied by vite.config.ts).
+// Absolute URL because the packaged renderer is file:// (origin "null").
+(window as unknown as { EXCALIDRAW_ASSET_PATH: string }).EXCALIDRAW_ASSET_PATH = new URL(
+  import.meta.env.DEV ? '/node_modules/@excalidraw/excalidraw/dist/prod/' : './excalidraw-assets/',
+  window.location.href,
+).href;
+
 // Lazy-load Excalidraw so the base chat bundle does not pay for the editor upfront.
 const ExcalidrawComponent = lazy(() =>
   import('@excalidraw/excalidraw').then((mod) => ({ default: mod.Excalidraw }))
