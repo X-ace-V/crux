@@ -1,0 +1,1478 @@
+@import "tailwindcss";
+@plugin "@tailwindcss/typography";
+/* Force selector strategy manually */
+@variant dark (&:where(.dark, .dark *));
+
+/* ── Chrome-style fade clip ────────────────────────────────────────────────
+   Replacement for `truncate` (text-overflow: ellipsis) on single-line names
+   and titles. Instead of cutting the text with "…", the trailing edge fades
+   into transparent — exactly how Chromium clips tab titles. The fade is a
+   fixed 18px mask on the right edge; because we only apply this to elements
+   that fill their track (flex-1 / block / grid 1fr), short text sits at the
+   left and the fade falls over empty space, so titles that fit are untouched.
+   Only when the text actually reaches the right edge does it dissolve. */
+@utility text-fade-clip {
+  overflow: hidden;
+  white-space: nowrap;
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 18px), transparent 100%);
+  mask-image: linear-gradient(to right, #000 calc(100% - 18px), transparent 100%);
+}
+
+/* Toast animations */
+@keyframes fadeInDown {
+  from {
+    opacity: 0;
+    transform: translateX(-50%) translateY(-12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+}
+
+/* ── Theme transition (View Transitions API) ──────────────────────────────
+   Light → Dark drops the new theme down from the top edge.
+   Dark → Light wipes the new theme up from the bottom edge.
+   The direction comes from a data attribute set on <html> in ThemeContext
+   right before document.startViewTransition() fires; it's removed when the
+   transition finishes. Browsers without VT support (none in our Electron
+   Chromium, but kept for sanity) fall back to an instant theme swap. */
+@keyframes theme-wipe-down {
+  from { clip-path: inset(0 0 100% 0); }
+  to   { clip-path: inset(0 0 0 0); }
+}
+
+@keyframes theme-wipe-up {
+  from { clip-path: inset(100% 0 0 0); }
+  to   { clip-path: inset(0 0 0 0); }
+}
+
+[data-theme-transition="down"]::view-transition-old(root) {
+  z-index: 1;
+  animation: none;
+}
+[data-theme-transition="down"]::view-transition-new(root) {
+  z-index: 2;
+  animation: theme-wipe-down 650ms cubic-bezier(0.65, 0, 0.35, 1) forwards;
+}
+
+[data-theme-transition="up"]::view-transition-old(root) {
+  z-index: 1;
+  animation: none;
+}
+[data-theme-transition="up"]::view-transition-new(root) {
+  z-index: 2;
+  animation: theme-wipe-up 650ms cubic-bezier(0.65, 0, 0.35, 1) forwards;
+}
+
+
+/* 1. Define Custom Fonts */
+@font-face {
+  font-family: 'Segoe Script';
+  src: url('./assets/fonts/segoesc.ttf') format('truetype');
+  font-weight: normal;
+  font-style: normal;
+}
+
+@font-face {
+  font-family: 'GeistMono';
+  src: url('./assets/fonts/GeistMono-Bold.ttf') format('truetype');
+  font-weight: 700;
+  font-style: normal;
+}
+
+@font-face {
+  font-family: 'GeistMono';
+  src: url('./assets/fonts/GeistMono-Medium.ttf') format('truetype');
+  font-weight: 500;
+  font-style: normal;
+}
+
+@font-face {
+  font-family: 'GeistMono';
+  src: url('./assets/fonts/GeistMono-Regular.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+}
+
+@font-face {
+  font-family: 'Satoshi';
+  src: url('./assets/fonts/Satoshi-Bold.ttf') format('truetype');
+  font-weight: 700;
+  font-style: normal;
+}
+
+@font-face {
+  font-family: 'Satoshi';
+  src: url('./assets/fonts/Satoshi-Medium.ttf') format('truetype');
+  font-weight: 500;
+  font-style: normal;
+}
+
+@font-face {
+  font-family: 'Satoshi';
+  src: url('./assets/fonts/Satoshi-Regular.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+}
+
+@font-face {
+  font-family: 'Montserrat';
+  src: url('./assets/fonts/Montserrat-Regular.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+}
+
+@font-face {
+  font-family: 'Montserrat';
+  src: url('./assets/fonts/Montserrat-Medium.ttf') format('truetype');
+  font-weight: 500;
+  font-style: normal;
+}
+
+@font-face {
+  font-family: 'Montserrat';
+  src: url('./assets/fonts/Montserrat-Bold.ttf') format('truetype');
+  font-weight: 700;
+  font-style: normal;
+}
+
+@font-face {
+  font-family: 'GeistPixel';
+  src: url('./assets/fonts/GeistPixel-Square.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+}
+
+/* 2. Configure Theme Variables */
+@theme {
+  /* Fonts */
+  --font-segoe: "Segoe Script", cursive;
+  --font-sans-collection: "Sans Serif Collection", sans-serif;
+  --font-family-geist-mono: "GeistMono", monospace;
+  --font-family-satoshi: var(--font-app, "Satoshi"), sans-serif;
+
+  /* --- Dark Mode Colors --- */
+  --color-dark-bg: #141414;
+  --color-dark-sidebar: #141414;
+  --color-dark-input: #212121;
+  --color-dark-sidebar-stroke: #3E3939;
+  --color-dark-circle-bg: #3B3B3B;
+  --color-dark-text-secondary: #B1A8A8;
+
+  /* --- Light Mode Colors --- */
+  --color-light-bg: #FAF9F5;
+  --color-light-sidebar: #FAF9F5;
+  --color-light-input: #FFFFFF;
+  --color-light-stroke: #B9E0A6;
+  --color-light-sidebar-stroke: #C0B6B6;
+  --color-light-text-primary: #3D3D3A;
+  --color-light-text-secondary: #949494;
+
+  /* --- Accent Colors (themeable — light) --- */
+  --color-accent: #b9e0a6;
+  --color-accent-surface: #CAE8BD;
+  --color-accent-hover: #ddf6d2;
+  --color-accent-tint: #E6FADE;
+
+  /* --- Accent Colors (themeable — dark) --- */
+  --color-accent-dark: #3B3B3B;
+  --color-accent-dark-surface: #3B3B3B;
+  --color-accent-dark-hover: #262626;
+  --color-accent-dark-tint: #1E1E1E;
+
+  /* --- Scrollbar (fixed per mode) --- */
+  --color-scrollbar-light: #c4c4c4;
+  --color-scrollbar-dark: #3B3B3B;
+}
+
+/* 3. Global Reset */
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100vh;
+  overflow: hidden;
+  background: transparent;
+  @apply text-light-text-primary dark:text-white transition-colors duration-200;
+}
+
+/* App window container */
+#root {
+  height: 100%;
+  width: 100%;
+  overflow: hidden;
+}
+
+/* Utility to hide scrollbar for Chrome, Safari and Opera */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Utility to hide scrollbar for IE, Edge and Firefox */
+.no-scrollbar {
+  -ms-overflow-style: none;  /* IE and Edge */
+  scrollbar-width: none;  /* Firefox */
+}
+
+/* Text shimmer — smooth, seamless sweep across clipped text */
+@keyframes text-shimmer {
+  0% { background-position: 200% 50%; }
+  100% { background-position: 0% 50%; }
+}
+
+.animate-text-shimmer {
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+  animation: text-shimmer 1.8s linear infinite;
+  will-change: background-position;
+}
+
+/* Light mode: gray base with darker highlight sweep */
+.animate-text-shimmer {
+  background-image: repeating-linear-gradient(
+    90deg,
+    #8f8f8f 0%,
+    #8f8f8f 42%,
+    #1e1e1e 50%,
+    #8f8f8f 58%,
+    #8f8f8f 100%
+  );
+}
+
+/* Dark mode: gray base with white highlight sweep */
+.dark .animate-text-shimmer {
+  background-image: repeating-linear-gradient(
+    90deg,
+    #5a5a5a 0%,
+    #5a5a5a 42%,
+    #ffffff 50%,
+    #5a5a5a 58%,
+    #5a5a5a 100%
+  );
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-text-shimmer {
+    animation: none;
+  }
+}
+
+/* Accent-tinted shimmer — the text stays a muted grey and an ACCENT-coloured
+   band sweeps across it (the highlight is the palette colour, not the whole
+   text). Used by the in-progress "Compacting context" label. */
+.animate-text-shimmer-accent {
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+  animation: text-shimmer 1.8s linear infinite;
+  will-change: background-position;
+  background-image: repeating-linear-gradient(
+    90deg,
+    #8f8f8f 0%,
+    #8f8f8f 42%,
+    var(--color-accent) 50%,
+    #8f8f8f 58%,
+    #8f8f8f 100%
+  );
+}
+
+/* Dark surface: darker grey base, same accent highlight band. */
+.dark .animate-text-shimmer-accent {
+  background-image: repeating-linear-gradient(
+    90deg,
+    #5a5a5a 0%,
+    #5a5a5a 42%,
+    var(--color-accent) 50%,
+    #5a5a5a 58%,
+    #5a5a5a 100%
+  );
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-text-shimmer-accent {
+    animation: none;
+  }
+}
+
+/* ── Tinted progress shimmer ───────────────────────────────────────────────
+   A loading cue that REPLACES spinners next to text. Unlike .animate-text-
+   shimmer (always grey), each variant keeps the element's own resting colour
+   and sweeps a soft band of the SAME hue across it — so a red "Deleting" stays
+   red, an orange "Saving" stays orange, and the black/white CTA buttons use a
+   per-theme base so the text never greys out or vanishes into the button.
+   Pick the variant that matches the target's text colour. */
+/* Sidebar chat rows: let the browser skip rendering/layout for rows scrolled
+   off-screen, so a long history stays light without manual virtualization.
+   contain-intrinsic-size reserves each row's height so the scrollbar stays stable. */
+.sidebar-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 36px;
+}
+
+.shimmer-red, .shimmer-orange, .shimmer-amber,
+.shimmer-on-dark, .shimmer-invert, .shimmer-text, .shimmer-muted {
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+  animation: text-shimmer 1.9s linear infinite;
+  will-change: background-position;
+}
+/* red — danger buttons (Delete / Disconnect) */
+.shimmer-red    { background-image: repeating-linear-gradient(90deg,#ef4444 0%,#ef4444 42%,#ffc4c4 50%,#ef4444 58%,#ef4444 100%); }
+/* terracotta — Crux save */
+.shimmer-orange { background-image: repeating-linear-gradient(90deg,#C96442 0%,#C96442 42%,#f2b59c 50%,#C96442 58%,#C96442 100%); }
+/* amber — reconnect banner */
+.shimmer-amber  { background-image: repeating-linear-gradient(90deg,#b45309 0%,#b45309 42%,#e0973f 50%,#b45309 58%,#b45309 100%); }
+.dark .shimmer-amber { background-image: repeating-linear-gradient(90deg,#fcd34d 0%,#fcd34d 42%,#fff6d6 50%,#fcd34d 58%,#fcd34d 100%); }
+/* white text on a dark/black button (auth submit, overlay translucent) */
+.shimmer-on-dark { background-image: repeating-linear-gradient(90deg,#ffffff 0%,#ffffff 42%,#9a9a9a 50%,#ffffff 58%,#ffffff 100%); }
+/* inverting button bg (modal / billing primary): light=white text, dark=black text */
+.shimmer-invert { background-image: repeating-linear-gradient(90deg,#ffffff 0%,#ffffff 42%,#9a9a9a 50%,#ffffff 58%,#ffffff 100%); }
+.dark .shimmer-invert { background-image: repeating-linear-gradient(90deg,#141414 0%,#141414 42%,#8f8f8f 50%,#141414 58%,#141414 100%); }
+/* theme-following text colour (neutral outline buttons, recheck pill) */
+.shimmer-text   { background-image: repeating-linear-gradient(90deg,#1a1a1a 0%,#1a1a1a 42%,#8f8f8f 50%,#1a1a1a 58%,#1a1a1a 100%); }
+.dark .shimmer-text { background-image: repeating-linear-gradient(90deg,#ffffff 0%,#ffffff 42%,#8f8f8f 50%,#ffffff 58%,#ffffff 100%); }
+/* muted grey (status text, folder pill, ghost buttons) */
+.shimmer-muted  { background-image: repeating-linear-gradient(90deg,#6b7280 0%,#6b7280 42%,#aeb4bd 50%,#6b7280 58%,#6b7280 100%); }
+.dark .shimmer-muted { background-image: repeating-linear-gradient(90deg,#9ca3af 0%,#9ca3af 42%,#ffffff 50%,#9ca3af 58%,#9ca3af 100%); }
+
+@media (prefers-reduced-motion: reduce) {
+  .shimmer-red, .shimmer-orange, .shimmer-amber,
+  .shimmer-on-dark, .shimmer-invert, .shimmer-text, .shimmer-muted { animation: none; }
+}
+
+/* Custom Thin Scrollbar */
+.custom-scrollbar::-webkit-scrollbar {
+  width: 6px;
+}
+
+.custom-scrollbar::-webkit-scrollbar-track {
+  background: transparent; 
+  margin-block: 15vh;
+}
+
+.custom-scrollbar::-webkit-scrollbar-thumb {
+  background-color: var(--color-scrollbar-light);
+  border-radius: 20px;
+}
+
+.dark .custom-scrollbar::-webkit-scrollbar-thumb {
+  background-color: var(--color-scrollbar-dark);
+}
+
+.custom-scrollbar::-webkit-scrollbar-thumb:hover {
+  background-color: var(--color-scrollbar-light);
+}
+
+.dark .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+  background-color: var(--color-scrollbar-dark);
+}
+
+.code-scrollbar::-webkit-scrollbar {
+  height: 6px; /* Height for horizontal scrollbars */
+}
+
+.code-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.code-scrollbar::-webkit-scrollbar-thumb {
+  background-color: var(--color-scrollbar-light);
+  border-radius: 20px;
+}
+
+.dark .code-scrollbar::-webkit-scrollbar-thumb {
+  background-color: var(--color-scrollbar-dark);
+}
+
+.code-scrollbar::-webkit-scrollbar-thumb:hover {
+  background-color: var(--color-scrollbar-light);
+}
+
+.dark .code-scrollbar::-webkit-scrollbar-thumb:hover {
+  background-color: var(--color-scrollbar-dark);
+}
+
+/* Settings Scrollbar - Thinner and subtle */
+.settings-scrollbar::-webkit-scrollbar {
+  width: 4px;
+}
+
+.settings-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+  border-radius: 10px;
+}
+
+.settings-scrollbar::-webkit-scrollbar-thumb {
+  background-color: var(--color-scrollbar-light);
+  border-radius: 10px;
+}
+
+.dark .settings-scrollbar::-webkit-scrollbar-thumb {
+  background-color: var(--color-scrollbar-dark);
+}
+
+.settings-scrollbar::-webkit-scrollbar-thumb:hover {
+  background-color: var(--color-scrollbar-light);
+}
+
+.dark .settings-scrollbar::-webkit-scrollbar-thumb:hover {
+  background-color: var(--color-scrollbar-dark);
+}
+
+.gen-ui-scroll-container::-webkit-scrollbar {
+  width: 4px;
+}
+.gen-ui-scroll-container::-webkit-scrollbar-track {
+  background: transparent;
+}
+.gen-ui-scroll-container::-webkit-scrollbar-thumb {
+  background: rgba(128,128,128,0.3);
+  border-radius: 4px;
+}
+.gen-ui-scroll-container::-webkit-scrollbar-thumb:hover {
+  background: rgba(128,128,128,0.5);
+}
+
+/* Skeleton shimmer animation */
+.shimmer {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.3) 50%,
+    transparent 100%
+  );
+  transform: translateX(-100%);
+  animation: skeleton-shimmer 1.5s infinite;
+}
+
+@keyframes skeleton-shimmer {
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+/* Global custom scrollbar — applies to all scrollable elements */
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background-color: var(--color-scrollbar-light);
+  border-radius: 20px;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background-color: var(--color-scrollbar-light);
+}
+
+.dark *::-webkit-scrollbar-thumb {
+  background-color: var(--color-scrollbar-dark);
+}
+
+.dark *::-webkit-scrollbar-thumb:hover {
+  background-color: var(--color-scrollbar-dark);
+}
+
+/* Firefox global scrollbar */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-scrollbar-light) transparent;
+}
+
+.dark * {
+  scrollbar-color: var(--color-scrollbar-dark) transparent;
+}
+
+/* Text selection highlight */
+::selection {
+  background-color: black;
+  color: white;
+}
+
+.dark ::selection {
+  background-color: white;
+  color: black;
+}
+
+/* Overlay mode: always white selection, black text (glass bg is dark) */
+html.overlay ::selection {
+  background-color: white;
+  color: black;
+}
+
+html.dark .auth-page ::selection,
+.auth-page ::selection {
+  background-color: black;
+  color: white;
+}
+
+.auth-page,
+.auth-page .font-family-satoshi {
+  font-family: "Satoshi", sans-serif;
+}
+
+/* ===== Title-bar tab strip ===== */
+:root {
+  --crx-strip-bg: #f6f1e7;
+  --crx-strip-border: rgba(0, 0, 0, 0.14);
+  --crx-active-bg: #e5e0d2;
+  --crx-active-border: rgba(0, 0, 0, 0.14);
+  --crx-inactive-hover-bg: #f0ebe0;
+  --crx-text: rgba(61, 61, 58, 0.9);
+  --crx-text-muted: rgba(61, 61, 58, 0.58);
+  --crx-separator: rgba(0, 0, 0, 0.26);
+  --crx-close-hover: rgba(0, 0, 0, 0.10);
+  --crx-newtab-hover: rgba(0, 0, 0, 0.05);
+  --crx-working: #22c55e;
+  --crx-tab-radius: 8px;
+  --crx-track-radius: 10px;
+  --crx-track-height: 30px;
+  --crx-tab-height: 24px;
+}
+.dark {
+  --crx-strip-bg: #151515;
+  --crx-strip-border: rgba(255, 255, 255, 0.10);
+  --crx-active-bg: #3b3b3b;
+  --crx-active-border: rgba(255, 255, 255, 0.12);
+  --crx-inactive-hover-bg: #212121;
+  --crx-text: rgba(255, 255, 255, 0.9);
+  --crx-text-muted: rgba(255, 255, 255, 0.54);
+  --crx-separator: rgba(255, 255, 255, 0.22);
+  --crx-close-hover: rgba(255, 255, 255, 0.15);
+  --crx-newtab-hover: rgba(255, 255, 255, 0.10);
+}
+
+.crx-strip {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  gap: 4px;
+  overflow: hidden;
+  padding: 4px 6px;
+}
+
+.crx-tabs {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  flex: 1 1 auto;
+  height: var(--crx-track-height);
+  overflow-x: auto;
+  overflow-y: hidden;
+  border: 1px solid var(--crx-strip-border);
+  border-radius: var(--crx-track-radius);
+  background: var(--crx-strip-bg);
+  gap: 6px;
+  padding: 2px 3px;
+}
+
+.crx-tab {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 20px;
+  align-items: center;
+  flex: 0 1 220px;
+  min-width: 92px;
+  max-width: 220px;
+  height: var(--crx-tab-height);
+  margin: 0;
+  padding: 0 5px 0 12px;
+  border: 1px solid transparent;
+  border-radius: var(--crx-tab-radius);
+  outline: 0;
+  overflow: hidden;
+  background: transparent;
+  color: inherit;
+  cursor: default;
+  font: inherit;
+  font-family: var(--font-app, "Satoshi"), sans-serif;
+  -webkit-app-region: no-drag;
+  transition:
+    flex-basis 180ms ease,
+    max-width 180ms ease,
+    min-width 180ms ease,
+    transform 160ms cubic-bezier(.2, .8, .2, 1),
+    background 140ms ease,
+    border-color 140ms ease,
+    opacity 120ms ease;
+}
+
+.crx-tab:not(.is-active) {
+  padding-left: 14px;
+}
+
+.crx-tab:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  right: -4px;
+  top: 4px;
+  width: 2px;
+  height: 16px;
+  background: var(--crx-separator);
+  border-radius: 999px;
+  opacity: .85;
+  transition: opacity 120ms ease;
+}
+
+.crx-tab:hover {
+  background: var(--crx-inactive-hover-bg);
+}
+
+.crx-tab.is-active {
+  z-index: 5;
+  background: var(--crx-active-bg);
+  border-color: var(--crx-active-border);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 1px 3px rgba(0, 0, 0, 0.08);
+}
+
+/* In-app terminal: xterm.css hardcodes `.xterm-viewport { background:#000 }`,
+   which xterm only overrides inline when it feels like it. We own the background
+   on the panel instead, so force every xterm layer transparent (!important beats
+   xterm's inline style) and let the panel colour show through — solid normally,
+   OS-acrylic in Glass mode. */
+.crux-term .xterm,
+.crux-term .xterm-viewport,
+.crux-term .xterm-screen {
+  background-color: transparent !important;
+}
+
+.crx-tab.is-active:hover {
+  background: var(--crx-active-bg);
+}
+
+.crx-tab.is-active::after,
+.crx-tab:hover::after,
+.crx-tab:has(+ .crx-tab:hover)::after,
+.crx-tab:has(+ .crx-tab.is-active)::after {
+  opacity: 0;
+}
+
+.crx-tab-title {
+  min-width: 0;
+  overflow: hidden;
+  padding: 0 6px 0 0;
+  text-align: left;
+  white-space: nowrap;
+  /* Fade the trailing edge instead of an ellipsis (Chrome-style). The close
+     button lives in its own grid column, so the 18px fade sits over the title
+     track only. */
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 18px), transparent 100%);
+  mask-image: linear-gradient(to right, #000 calc(100% - 18px), transparent 100%);
+  letter-spacing: 0;
+  font-size: 13px;
+  color: var(--crx-text-muted);
+  user-select: none;
+}
+
+.crx-tab.is-active .crx-tab-title {
+  color: var(--crx-text);
+}
+
+.crx-tab-action {
+  position: relative;
+  display: grid;
+  place-items: center;
+  justify-self: end;
+  width: 20px;
+  height: 20px;
+}
+
+.crx-working-ping {
+  position: absolute;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--crx-working);
+  box-shadow:
+    0 0 0 1px rgba(8, 47, 73, 0.14),
+    0 0 10px rgba(34, 197, 94, 0.65);
+  opacity: 1;
+  transition: opacity 120ms ease, transform 120ms ease;
+}
+
+.crx-working-ping::after {
+  content: "";
+  position: absolute;
+  inset: -5px;
+  border-radius: inherit;
+  border: 1px solid rgba(34, 197, 94, 0.55);
+  animation: crx-working-pulse 1.45s cubic-bezier(.22, .61, .36, 1) infinite;
+}
+
+.crx-tab-close {
+  display: grid;
+  place-items: center;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  opacity: 0;
+  pointer-events: none;
+  padding: 0;
+  transition: background 120ms ease, opacity 120ms ease, transform 120ms ease;
+}
+
+.crx-tab:hover .crx-tab-close {
+  opacity: .95;
+  pointer-events: auto;
+}
+
+.crx-tab.is-working:hover .crx-working-ping {
+  opacity: 0;
+  transform: scale(.72);
+}
+
+.crx-tab-close:hover {
+  background: var(--crx-close-hover);
+}
+
+.crx-tab-close:active {
+  transform: scale(.92);
+}
+
+.crx-newtab {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  margin: 0 0 0 2px;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+  border-radius: 50%;
+  padding: 0;
+  position: relative;
+  -webkit-app-region: no-drag;
+  transition: background 120ms ease, transform 120ms ease;
+}
+
+.crx-newtab:hover {
+  background: var(--crx-newtab-hover);
+}
+
+.crx-newtab:active {
+  transform: scale(.92);
+}
+
+@keyframes crx-working-pulse {
+  0% {
+    opacity: .9;
+    transform: scale(.45);
+  }
+  70% {
+    opacity: 0;
+    transform: scale(1.45);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.45);
+  }
+}
+
+/* Toast fade-in animation */
+@keyframes fade-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -8px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
+.animate-fade-in {
+  animation: fade-in 0.2s ease-out;
+}
+
+/* --- Overlay Mode Animations --- */
+
+/* === Overlay frost-glass surfaces ===
+   Single recipe applied to every overlay surface (input pill, settings
+   bar, menus, modals, bubbles). Driven by CSS variables so the user can
+   live-tune the blur from the appearance popover. Vars are rewritten
+   onto :root by useOverlayBlur — surfaces just read them.
+
+   On Windows Electron's transparent BrowserWindow, CSS backdrop-filter
+   cannot blur the actual desktop (Chromium only sees inside its own
+   composition layer, which is empty behind each surface). We fake the
+   frost by layering: a base tint, a top-to-bottom refraction gradient,
+   a diagonal specular highlight, an inner top-edge glow, and a bottom
+   inner shadow. The --overlay-blur slider drives both the harmless
+   backdrop-filter (kept for platforms that DO honor it) and a paired
+   gradient-intensity variable that strengthens the fake-frost layers
+   proportionally — so the slider still *feels* like a blur knob even
+   when no real blur is applied. */
+:root {
+  --overlay-blur: 28px;
+  --overlay-tint: 16, 16, 18;
+  --overlay-tint-alpha: 0.62;
+  --overlay-saturate: 180%;
+  /* Frost intensity 0..1, mirrors --overlay-blur range so the slider
+     drives the fake-frost layers. Set by useOverlayBlur. */
+  --overlay-frost-strength: 0.55;
+}
+
+.overlay-frost {
+  position: relative;
+  isolation: isolate;
+  background-color: rgba(var(--overlay-tint), var(--overlay-tint-alpha));
+  /* Layered backgrounds — top-to-bottom light refraction + diagonal
+     specular streak. Opacity on each layer scales with frost-strength
+     so the slider meaningfully changes the look even without real blur. */
+  background-image:
+    linear-gradient(
+      135deg,
+      rgba(255, 255, 255, calc(0.10 * var(--overlay-frost-strength))) 0%,
+      rgba(255, 255, 255, 0) 45%,
+      rgba(255, 255, 255, 0) 100%
+    ),
+    linear-gradient(
+      to bottom,
+      rgba(255, 255, 255, calc(0.09 * var(--overlay-frost-strength))) 0%,
+      rgba(255, 255, 255, calc(0.02 * var(--overlay-frost-strength))) 35%,
+      rgba(255, 255, 255, 0) 65%,
+      rgba(0, 0, 0, calc(0.10 * var(--overlay-frost-strength))) 100%
+    );
+  backdrop-filter: blur(var(--overlay-blur)) saturate(var(--overlay-saturate));
+  -webkit-backdrop-filter: blur(var(--overlay-blur)) saturate(var(--overlay-saturate));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, calc(0.16 * var(--overlay-frost-strength) + 0.04)),
+    inset 0 -1px 0 rgba(0, 0, 0, calc(0.18 * var(--overlay-frost-strength))),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.03);
+}
+
+/* ===== Glass mode (desktop, self-contained scheme) =====
+   Glass is its OWN theme — not an overlay on top of the user's selected
+   light/dark mode and accent palette. When html.glass is active,
+   ThemeContext also forces .dark on <html> and bails out of the palette
+   effects so the user's accent doesn't get re-applied. Surfaces, text,
+   and accent are all hard-locked here.
+
+   The actual desktop-bleed-through comes from OS-level acrylic
+   (Win11 setBackgroundMaterial / macOS setVibrancy) toggled via
+   electronAPI.setGlassMode. CSS just makes everything translucent so
+   the native material can be seen.
+
+   Accent: Soft violet (#9D7BFF). Picked to feel native to a dark
+   frosted surface — visionOS / Big Sur+ vibrancy hue. We override BOTH
+   the light and dark accent token sets with !important so any palette
+   inline styles applied before Glass was toggled on can't win. */
+
+html.glass {
+  /* Transparent so the OS frosted material shows through — the dark frost is
+     pinned natively (main.js setGlassMode forces nativeTheme dark + rebuilds
+     the vibrancy view), so Glass renders the SAME dark frost whether macOS is
+     in Light or Dark mode. Do NOT tint this dark here: that would darken the
+     (already-perfect) dark-system look and break the "identical in both" goal. */
+  background: transparent;
+
+  /* Surfaces — sidebar matches the page so the whole shell reads as one
+     uniform translucent layer over the OS acrylic. The chat input pill
+     and inner card surfaces stay slightly tinted to read as "cards" on
+     top of the shell. Override BOTH light and dark token sets since
+     some components only consult the light path. */
+  --color-light-bg: transparent !important;
+  --color-light-sidebar: transparent !important;
+  --color-light-input: rgba(24, 28, 38, 0.45) !important;
+  --color-light-stroke: rgba(255, 255, 255, 0.08) !important;
+  --color-light-sidebar-stroke: rgba(255, 255, 255, 0.08) !important;
+  --color-light-text-primary: rgba(255, 255, 255, 0.92) !important;
+  --color-light-text-secondary: rgba(255, 255, 255, 0.55) !important;
+
+  --color-dark-bg: transparent !important;
+  --color-dark-sidebar: transparent !important;
+  --color-dark-input: rgba(24, 28, 38, 0.45) !important;
+  --color-dark-sidebar-stroke: rgba(255, 255, 255, 0.08) !important;
+  --color-dark-text-secondary: rgba(255, 255, 255, 0.55) !important;
+  /* Used by submit-button-empty + skeleton block fills. Neutral white-
+     translucent so empty/loading states read as inert, while the live
+     #0A84FF accent pops on send-active state. (Blue here makes
+     skeletons + idle buttons look like accent UI, which is wrong.) */
+  --color-dark-circle-bg: rgba(255, 255, 255, 0.10) !important;
+
+  /* Accent — Cherry Red (#D2042D), locked. Both var sets get the same
+     colors so any consumer (light-mode or dark-mode codepath) sees the
+     same accent. */
+  --color-accent: #D2042D !important;
+  --color-accent-surface: rgba(210, 4, 45, 0.22) !important;
+  --color-accent-hover: rgba(210, 4, 45, 0.20) !important;
+  --color-accent-tint: rgba(210, 4, 45, 0.10) !important;
+
+  --color-accent-dark: #D2042D !important;
+  --color-accent-dark-surface: rgba(210, 4, 45, 0.22) !important;
+  --color-accent-dark-hover: rgba(210, 4, 45, 0.20) !important;
+  --color-accent-dark-tint: rgba(210, 4, 45, 0.10) !important;
+
+  /* Scrollbar tuned for dark frost */
+  --color-scrollbar-light: rgba(255, 255, 255, 0.20) !important;
+  --color-scrollbar-dark: rgba(255, 255, 255, 0.20) !important;
+
+  /* Tab strip */
+  --crx-strip-bg: rgba(255, 255, 255, 0.045) !important;
+  --crx-strip-border: rgba(255, 255, 255, 0.11) !important;
+  --crx-active-bg: rgba(255, 255, 255, 0.12) !important;
+  --crx-active-border: rgba(255, 255, 255, 0.14) !important;
+  --crx-inactive-hover-bg: rgba(255, 255, 255, 0.06) !important;
+  --crx-text: rgba(255, 255, 255, 0.92) !important;
+  --crx-text-muted: rgba(255, 255, 255, 0.55) !important;
+  --crx-separator: rgba(255, 255, 255, 0.10) !important;
+  --crx-close-hover: rgba(255, 255, 255, 0.15) !important;
+  --crx-newtab-hover: rgba(255, 255, 255, 0.10) !important;
+}
+
+/* Opt-in frosted surface. Adds in-renderer blur on top of the OS acrylic
+   for surfaces that should sit *above* the rest of the window (Sidebar,
+   TitleBar, chat input, modals, cards). No-op outside html.glass. */
+html.glass .glass-surface {
+  backdrop-filter: blur(20px) saturate(160%);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+}
+
+/* Title bar in glass mode — keep its `border-b` transparent (a real
+   border would draw across the bottom of the active tab as a visible
+   line), but cast a 1px box-shadow *outside* the bottom of the bar so
+   it still reads as a distinct strip from the content area below.
+   Color matches the sidebar's right border treatment
+   (border-dark-sidebar-stroke at 20% opacity) so the two separators
+   look the same. */
+html.glass .titlebar-shell {
+  border-bottom-color: transparent !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+/* Welcome input's extension tray — the strip below the curvy input pill that
+   holds the runtime + folder controls. In solid mode it's a flat #e4e4e4 /
+   #191919 layer; that hex never reaches the token normalizers, so under glass
+   it would punch an opaque block beneath the frosted pill. Map it to the same
+   translucent frost recipe as .glass-surface (a touch more transparent so it
+   reads as a recessed tray) so the strip feels like glass too. */
+html.glass .welcome-extension {
+  background-color: rgba(24, 28, 38, 0.30) !important;
+  backdrop-filter: blur(20px) saturate(160%);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+}
+
+/* Auto-frost — any element using a token surface gets a soft backdrop
+   blur under glass. Cheaper than the .glass-surface stack (no inset
+   highlight), but enough to make settings cards, modals, dropdowns, and
+   tool-cards read as glass without having to touch every component. */
+html.glass .bg-light-input,
+html.glass .dark\:bg-dark-input,
+html.glass .bg-dark-input,
+html.glass .bg-light-sidebar,
+html.glass .dark\:bg-dark-sidebar,
+html.glass .bg-dark-sidebar {
+  backdrop-filter: blur(14px) saturate(150%);
+  -webkit-backdrop-filter: blur(14px) saturate(150%);
+}
+
+/* Hardcoded color fallbacks — components that ship literal hex colors
+   instead of surface tokens (CruxEnvironment, SkillCard hovers, modal
+   inputs, etc.) clash with the glass shell. Normalize to translucent
+   so they blend rather than punch opaque holes through it. */
+html.glass .bg-\[\#2a2a2a\],
+html.glass .bg-\[\#1a1a1a\],
+html.glass .bg-\[\#333333\],
+html.glass .hover\:bg-\[\#2a2a2a\]:hover {
+  background-color: rgba(255, 255, 255, 0.05) !important;
+}
+/* CruxEnvironment (right-side computer panel) uses these dark hexes
+   inline via React isDark conditional, so the design tokens never
+   reach them. Map to a tiered translucent scale so the column
+   separator between Explorer and main viewer stays legible:
+     #141414 → header strip, lightest tint (sits over title bar)
+     #181818 → Explorer column, medium tint (acts as a sidebar)
+     #212121 → main viewer area, strongest tint (the active surface)
+   Plus auto-frost on each so they read as glass. */
+html.glass .bg-\[\#141414\] {
+  background-color: rgba(18, 22, 30, 0.28) !important;
+  backdrop-filter: blur(14px) saturate(150%);
+  -webkit-backdrop-filter: blur(14px) saturate(150%);
+}
+html.glass .bg-\[\#181818\] {
+  background-color: rgba(24, 28, 38, 0.40) !important;
+  backdrop-filter: blur(14px) saturate(150%);
+  -webkit-backdrop-filter: blur(14px) saturate(150%);
+}
+html.glass .bg-\[\#212121\] {
+  background-color: rgba(36, 42, 54, 0.55) !important;
+  backdrop-filter: blur(14px) saturate(150%);
+  -webkit-backdrop-filter: blur(14px) saturate(150%);
+}
+/* Pause/stop button on the chat input bar — uses bg-white for emphasis
+   in dark mode, which would disappear into the navy frost. Targeted by
+   the explicit .pause-stop-button marker class so we don't accidentally
+   tint other bg-white buttons (work-function dropdown, avatar buddy
+   cards, etc.). */
+html.glass .pause-stop-button {
+  background-color: var(--color-accent) !important;
+}
+
+html.glass .chat-submit-button.bg-accent,
+html.glass .chat-submit-button.bg-accent-dark {
+  background-color: rgba(154, 23, 48, 0.82) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 8px 22px rgba(210, 4, 45, 0.18);
+}
+
+/* Skeleton shimmer under glass — soft white sweep on the translucent
+   skeleton block. Avoids the "blue accent flickering" look. */
+html.glass .shimmer {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.18) 50%,
+    transparent 100%
+  ) !important;
+}
+
+/* Chat input pill — neutralize nested fills under glass. The outer pill
+   already paints one uniform translucent layer via .glass-surface;
+   stacking another rgba child on top creates a visible horizontal seam
+   where the toolbar starts. Targets the literal Tailwind v4 class names
+   (dark:* variants matched via their escaped form). */
+html.glass .glass-surface .bg-light-input,
+html.glass .glass-surface .dark\:bg-dark-input,
+html.glass .glass-surface .bg-dark-input {
+  background-color: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+html.glass .glass-surface .to-light-input,
+html.glass .glass-surface .dark\:to-dark-input,
+html.glass .glass-surface .to-dark-input {
+  background-image: none !important;
+}
+
+/* Appearance slider — styled native range so we don't pull in a
+   component lib. Track + thumb both tuned to sit well on the frost. */
+.overlay-blur-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  background: linear-gradient(
+    to right,
+    rgba(255, 255, 255, 0.85) 0%,
+    rgba(255, 255, 255, 0.85) var(--slider-fill, 0%),
+    rgba(255, 255, 255, 0.15) var(--slider-fill, 0%),
+    rgba(255, 255, 255, 0.15) 100%
+  );
+  border-radius: 999px;
+  outline: none;
+  cursor: pointer;
+}
+.overlay-blur-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  background: #ffffff;
+  border: none;
+  border-radius: 50%;
+  cursor: pointer;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+  transition: transform 0.15s ease;
+}
+.overlay-blur-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.15);
+}
+.overlay-blur-slider::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  background: #ffffff;
+  border: none;
+  border-radius: 50%;
+  cursor: pointer;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+}
+
+/* --- Revolving arc track (waiting + active states) --- */
+
+@property --arc-angle {
+  syntax: "<angle>";
+  initial-value: 0deg;
+  inherits: false;
+}
+
+@keyframes overlay-arc-revolve {
+  from { --arc-angle: 0deg; }
+  to { --arc-angle: 360deg; }
+}
+
+/* Google 4-color hue rotation */
+@property --g-hue {
+  syntax: "<angle>";
+  initial-value: 0deg;
+  inherits: false;
+}
+
+@keyframes overlay-google-hue {
+  from { --g-hue: 0deg; }
+  to { --g-hue: 360deg; }
+}
+
+.overlay-arc-track {
+  animation: overlay-arc-revolve 2s linear infinite;
+  -webkit-mask:
+    linear-gradient(#fff, #fff) content-box,
+    linear-gradient(#fff, #fff);
+  mask:
+    linear-gradient(#fff, #fff) content-box,
+    linear-gradient(#fff, #fff);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  padding: 1.5px;
+  pointer-events: none;
+}
+
+.overlay-arc-track.google {
+  animation:
+    overlay-arc-revolve 2s linear infinite,
+    overlay-google-hue 4s linear infinite;
+}
+
+/* --- Dynamic Island (docked overlay pill) --- */
+
+/* Open eases with a slight overshoot so the pill lands with a spring feel;
+   close is a plain decel with no bounce. */
+:root {
+  --island-ease-open: cubic-bezier(0.32, 1.36, 0.48, 1);
+  --island-ease-close: cubic-bezier(0.4, 0, 0.2, 1);
+  --island-open-ms: 420ms;
+  --island-close-ms: 300ms;
+}
+
+/* Outer container mirrors the wrapper's width morph so the interactive hover
+   region stays tight to the visible capsule (no dead click zone). */
+.overlay-island-outer {
+  transition:
+    width var(--island-open-ms) var(--island-ease-open),
+    transform var(--island-open-ms) var(--island-ease-open);
+}
+.overlay-island-outer-compact {
+  transition:
+    width var(--island-close-ms) var(--island-ease-close),
+    transform var(--island-close-ms) var(--island-ease-close);
+}
+
+.overlay-island {
+  border-radius: 26px;
+}
+/* Fully-open resting state keeps only the fast height transition, so typing
+   growth stays snappy instead of inheriting the springy morph ease. */
+.overlay-island-settled {
+  transition: height 100ms ease-out;
+}
+.overlay-island-opening {
+  transition:
+    height var(--island-open-ms) var(--island-ease-open),
+    border-radius var(--island-open-ms) var(--island-ease-open),
+    background-color var(--island-open-ms) var(--island-ease-open),
+    border-color var(--island-open-ms) var(--island-ease-open);
+}
+/* Compact island: pure black notch capsule. Frost layers are stripped so it
+   reads as solid hardware black rather than glass. */
+.overlay-frost.overlay-island-compact {
+  /* Flush against the notch: square-ish top corners so the capsule reads as
+     an extension of the hardware notch, rounded only where it descends. */
+  border-radius: 6px 6px 18px 18px;
+  background-color: #000;
+  background-image: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: none;
+  transition:
+    height var(--island-close-ms) var(--island-ease-close),
+    border-radius var(--island-close-ms) var(--island-ease-close),
+    background-color var(--island-close-ms) var(--island-ease-close),
+    border-color var(--island-close-ms) var(--island-ease-close);
+}
+
+/* Compact row and full body crossfade inside the same morphing wrapper. */
+.overlay-island-compact-row {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 14px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 140ms ease;
+}
+.overlay-island-compact .overlay-island-compact-row {
+  opacity: 1;
+  transition-delay: 120ms;
+}
+
+.overlay-island-body {
+  transition: opacity 180ms ease 120ms;
+}
+.overlay-island-compact .overlay-island-body {
+  opacity: 0;
+  /* Visibility flips only after the fade so hidden controls can't be focused. */
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 120ms ease, visibility 0s 120ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .overlay-island-outer,
+  .overlay-island-outer-compact,
+  .overlay-island,
+  .overlay-island-settled,
+  .overlay-island-opening,
+  .overlay-frost.overlay-island-compact,
+  .overlay-island-compact-row,
+  .overlay-island-body {
+    transition: none !important;
+  }
+}
+
+@keyframes overlay-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.overlay-animate-in {
+  animation: overlay-fade-in 0.2s ease-out;
+}
+
+/* Opacity-only entrance for elements positioned via a `transform` offset (the
+   draggable overlay boxes). A transform-based entrance would override their
+   inline offset transform for the animation's duration, so the box renders at
+   its un-offset spot and then snaps to its real position when the animation
+   ends. Fading opacity alone avoids that jump. */
+@keyframes overlay-fade-in-opacity {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.overlay-fade-in-opacity {
+  animation: overlay-fade-in-opacity 0.2s ease-out;
+}
+
+/* Live Assist cursor lock — neutralizes every cursor shape inside the overlay
+   tree so a user screen-sharing can't be "seen" interacting with the
+   otherwise-invisible overlay via cursor changes (grab / pointer / I-beam).
+   Flipped on/off via the cursor icon in the Live Assist settings bar. */
+.overlay-cursor-locked,
+.overlay-cursor-locked * {
+  cursor: default !important;
+}
+
+/* Freeze the accent-color palette back to its default values for any
+   descendant. Used inside MarkdownRenderer so code-block chrome (and any
+   future accent-touching utility inside rendered markdown) stays stable
+   regardless of which palette the user picked in Appearance settings.
+   CSS variables cascade via var() lookup, so scoping the overrides here
+   beats the inline :root overrides ThemeContext applies. */
+.md-default-accent {
+  --color-accent: #b9e0a6;
+  --color-accent-surface: #CAE8BD;
+  --color-accent-hover: #ddf6d2;
+  --color-accent-tint: #E6FADE;
+  --color-accent-dark: #3B3B3B;
+  --color-accent-dark-surface: #3B3B3B;
+  --color-accent-dark-hover: #262626;
+  --color-accent-dark-tint: #1E1E1E;
+}
+
+/* Base overlay markdown: force white text since the overlay backdrop is
+   always dark regardless of the user's theme choice. The sizing overrides
+   live in .overlay-markdown-compact so callers that want desktop-like
+   spacing (e.g. Live Assist) can drop the compact class and keep just the
+   color forcing. */
+.overlay-markdown .prose {
+  color: rgba(255, 255, 255, 0.9) !important;
+}
+.overlay-markdown .prose h1,
+.overlay-markdown .prose h2,
+.overlay-markdown .prose h3 {
+  color: rgba(255, 255, 255, 0.9) !important;
+}
+.overlay-markdown .prose p,
+.overlay-markdown .prose li,
+.overlay-markdown .prose ul,
+.overlay-markdown .prose ol,
+.overlay-markdown .prose td,
+.overlay-markdown .prose th,
+.overlay-markdown .prose strong,
+.overlay-markdown .prose span,
+.overlay-markdown .prose code {
+  color: inherit !important;
+}
+/* Force list markers white in overlay */
+.overlay-markdown .prose ::marker {
+  color: rgba(255, 255, 255, 0.9) !important;
+}
+/* Force Crux loader white in overlay (always dark backdrop) */
+.overlay-markdown svg circle {
+  fill: #ffffff !important;
+}
+
+/* Compact add-on — used for the floating response box where vertical space
+   is precious. Live Assist chat skips this so markdown renders full-size
+   and matches the desktop chat look. */
+.overlay-markdown-compact .prose {
+  font-size: 0.875rem;
+  line-height: 1.6;
+}
+.overlay-markdown-compact .prose p {
+  margin-top: 0.35em;
+  margin-bottom: 0.35em;
+}
+.overlay-markdown-compact .prose ul,
+.overlay-markdown-compact .prose ol {
+  margin-top: 0.25em;
+  margin-bottom: 0.25em;
+  padding-left: 1.25em;
+}
+.overlay-markdown-compact .prose li {
+  margin-top: 0.1em;
+  margin-bottom: 0.1em;
+}
+.overlay-markdown-compact .prose h1,
+.overlay-markdown-compact .prose h2,
+.overlay-markdown-compact .prose h3 {
+  margin-top: 0.5em;
+  margin-bottom: 0.25em;
+}
+.overlay-markdown-compact .prose pre {
+  margin-top: 0.5em;
+  margin-bottom: 0.5em;
+}
+/* Compact MCP cards, image grids, and interactive cards */
+.overlay-markdown-compact img {
+  max-height: 100px !important;
+  object-fit: cover;
+}
+/* Excalidraw, Canva card containers — reduce collapsed height */
+.overlay-markdown-compact [style*="height: 350px"],
+.overlay-markdown-compact [style*="height: 320px"] {
+  height: 160px !important;
+}
+/* Web search image grid — keep readable width, reduce height */
+.overlay-markdown-compact [style*="grid"] {
+  max-height: 130px !important;
+  overflow: hidden;
+}
+/* Image gen card */
+.overlay-markdown-compact .max-w-md {
+  max-width: 220px !important;
+}
+/* Card wrappers — scale down overall */
+.overlay-markdown-compact .rounded-xl {
+  transform: scale(0.85);
+  transform-origin: top left;
+}
+/* Force copy button icon white in overlay */
+.overlay-copy-btn img {
+  filter: brightness(0) invert(1) !important;
+}
+
+/* Mobile bottom sheet slide-up */
+@keyframes slide-up {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
+.animate-slide-up {
+  animation: slide-up 0.25s ease-out;
+}
+
+@keyframes gifFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+/* Image generation loading — subtle flash/glow pulse */
+@keyframes image-gen-flash-dark {
+  0%, 100% {
+    background-color: #1a1a1a;
+    box-shadow: inset 0 0 0 0 rgba(255, 255, 255, 0);
+    border-color: rgba(255, 255, 255, 0.06);
+  }
+  50% {
+    background-color: #2c2c2c;
+    box-shadow: inset 0 0 40px rgba(255, 255, 255, 0.04);
+    border-color: rgba(255, 255, 255, 0.15);
+  }
+}
+
+@keyframes image-gen-flash-light {
+  0%, 100% {
+    background-color: #ffffff;
+    box-shadow: inset 0 0 0 0 rgba(0, 0, 0, 0);
+    border-color: rgba(0, 0, 0, 0.06);
+  }
+  50% {
+    background-color: #edecea;
+    box-shadow: inset 0 0 40px rgba(0, 0, 0, 0.03);
+    border-color: rgba(0, 0, 0, 0.12);
+  }
+}
+
+.image-gen-shimmer {
+  animation: image-gen-flash-dark 3s ease-in-out infinite;
+}
+
+:root:not(.dark) .image-gen-shimmer {
+  animation: image-gen-flash-light 3s ease-in-out infinite;
+}
+
+/* Fade transition when image arrives */
+@keyframes image-gen-reveal {
+  from { opacity: 0; transform: scale(0.98); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+.image-gen-reveal {
+  animation: image-gen-reveal 0.4s ease-out;
+}
+
+html.glass .auth-page .auth-visual-panel,
+.auth-page .auth-visual-panel {
+  background-color: #141414 !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}

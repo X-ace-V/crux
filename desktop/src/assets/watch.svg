@@ -1,0 +1,41 @@
+<svg viewBox="255 36 170 170" width="100%" xmlns="http://www.w3.org/2000/svg" role="img">
+  <style>
+    .eyes {
+      animation: look 5s ease-in-out infinite;
+      transform-origin: 340px 121px;
+    }
+    @keyframes look {
+      0%, 12%   { transform: translate(16px,  0px) scaleY(1); }
+      22%, 34%  { transform: translate(-10px, -22px) scaleY(0.5); }
+      44%, 56%  { transform: translate(-16px, 0px) scaleY(1); }
+      66%, 78%  { transform: translate(10px,  22px) scaleY(0.5); }
+      88%, 100% { transform: translate(16px,  0px) scaleY(1); }
+    }
+
+    .eye-left  { animation: scale-left  5s ease-in-out infinite; transform-origin: 318.5px 121px; }
+    .eye-right { animation: scale-right 5s ease-in-out infinite; transform-origin: 361.5px 121px; }
+
+    @keyframes scale-left {
+      0%, 12%   { transform: scale(0.88); }
+      22%, 34%  { transform: scale(1); }
+      44%, 56%  { transform: scale(1); }
+      66%, 78%  { transform: scale(1); }
+      88%, 100% { transform: scale(0.88); }
+    }
+    @keyframes scale-right {
+      0%, 12%   { transform: scale(1); }
+      22%, 34%  { transform: scale(1); }
+      44%, 56%  { transform: scale(0.88); }
+      66%, 78%  { transform: scale(1); }
+      88%, 100% { transform: scale(1); }
+    }
+  </style>
+
+  <circle cx="340" cy="121" r="75"
+          fill="none" stroke="#FFFFFF" stroke-width="10"/>
+
+  <g class="eyes">
+    <rect class="eye-left"  x="312" y="108" width="13" height="26" rx="4" fill="#FFFFFF"/>
+    <rect class="eye-right" x="355" y="108" width="13" height="26" rx="4" fill="#FFFFFF"/>
+  </g>
+</svg>
