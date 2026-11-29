@@ -1,32 +1,23 @@
 # opencode binaries
 
-This directory ships the platform-specific `opencode` CLI binary inside the
-Electron installer via `extraResources`. The Electron backend-spawner sets
-`CRUX_OPENCODE_PATH` to the right binary at runtime so the bundled backend
-spawns sessions against it instead of falling back to whatever's on `$PATH`.
+The [opencode](https://github.com/anomalyco/opencode) CLI that Crux runs its
+agent sessions on. The binaries are git-ignored; fetch them with:
 
-## Required files
-
-```
-resources/opencode/
-  win32-x64/opencode.exe
-  darwin-arm64/opencode      # Apple Silicon
-  darwin-x64/opencode        # Intel Macs
-  linux-x64/opencode
+```sh
+cd backend
+npm run download:opencode                    # missing platforms only
+OPENCODE_FORCE_DOWNLOAD=1 npm run download:opencode   # re-download all
 ```
 
-Without a binary in the matching slot, the spawner logs a warning and the
-backend falls back to its `PATH` lookup — meaning a packaged install on a
-machine without opencode globally installed will not be able to start chat
-sessions.
+The script (`backend/scripts/download-opencode.cjs`) downloads the pinned
+release (`OPENCODE_TAG`, default in the script) from GitHub for
+`darwin-arm64`, `darwin-x64` and `win32-x64` into this folder.
+`npm run prebuild:backend` in `desktop/` runs it before every packaged build.
 
-## How to acquire
+- Development: the backend uses the binary for your platform from here, else
+  `opencode` on your `PATH`. `CRUX_OPENCODE_PATH` overrides both.
+- Packaged app: electron-builder copies the matching folder to
+  `Resources/opencode/`, and the Electron spawner passes its path to the
+  backend as `CRUX_OPENCODE_PATH`.
 
-Download the latest release from
-<https://github.com/sst/opencode/releases> for each target platform and
-drop the binary into the corresponding folder. Make the Unix binaries
-executable (`chmod +x`) before bundling.
-
-This directory is intentionally git-ignored because the binaries are large
-and platform-specific. CI (when added in a later commit) will fetch them
-fresh per build.
+opencode is MIT licensed, see [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md).

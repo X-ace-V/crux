@@ -136,12 +136,14 @@ The gear icon opens Settings. Tabs:
 
 | Tab | Use it for |
 |-----|------------|
-| **General** | Profile name, work function, avatar, auto-launch toggle, sign out |
+| **General** | Profile name, work function, avatar, auto-launch toggle, app updates, disconnect browser extension |
 | **Appearance** | Light/dark theme, accent color, overlay blur |
 | **Usage** | Token + cost tracking by model, by provider, and for Live Assist |
 | **Activity** | Calendar heatmap, message streaks, favorite model |
-| **Keys** | LLM provider API keys (OpenRouter, etc.), Deepgram speech key |
-| **Connectors** | MCP integrations + messaging channels (covered in `mcps/README.md`) |
+| **Keys** | LLM provider API keys (OpenRouter, etc.), Deepgram speech key, local models |
+| **Subscriptions** | Link an existing ChatGPT, GitHub Copilot or Grok plan via OAuth |
+| **Connectors** | MCP integrations and custom plugins (covered in `mcps/README.md`) |
+| **Remote** | Telegram, Discord and WhatsApp channels |
 | **Skills** | Built-in and custom skills (covered in `custom-skills/README.md`) |
 
 ---
