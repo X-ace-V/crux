@@ -25,7 +25,7 @@ import { markUserActive, onUserActivated } from './services/storage/activeUsers.
 import { stopAllSessions, sweepStaleOpencodePorts, startPortReconciler, stopPortReconciler } from './services/session/sessionManager.js';
 import { startMemoryMaintenance, stopMemoryMaintenance } from './services/ai/memoryMaintenance.js';
 import { loadMCPAuthConfigs } from './services/mcp/mcpAuth.js';
-import { ensureEncryptionKey, verifyEncryptionKeyCheck } from './lib/encryption.js';
+import { ensureEncryptionKey, verifyEncryptionKeyCheck, KEY_MISMATCH_EXIT_CODE } from './lib/encryption.js';
 import { guardLocalRequest, isAllowedCorsOrigin, LOCAL_SERVER_OPTIONS, localErrorHandler } from './auth/localRequestGuard.js';
 import { createLogger } from './utils/logger.js';
 import { GLOBAL_RATE_LIMIT, rateLimitKeyGenerator } from './middleware/rateLimit.js';
@@ -144,7 +144,13 @@ warmUpLiveAssist();
 // desktop/electron/encryption-key.js); fail fast if it is missing.
 ensureEncryptionKey();
 ensureCruxRootDir();
-verifyEncryptionKeyCheck(CRUX_DATA_DIR);
+try {
+  verifyEncryptionKeyCheck(CRUX_DATA_DIR);
+} catch (err) {
+  if ((err as { code?: unknown }).code !== 'ENCRYPTION_KEY_MISMATCH') throw err;
+  console.error(`Error: ${(err as Error).message}`);
+  process.exit(KEY_MISMATCH_EXIT_CODE);
+}
 loadMCPAuthConfigs();
 // Reclaim ports held by zombie opencode children from a prior crashed run
 // before any new session tries to allocate.

@@ -109,6 +109,9 @@ export const decrypt = (encrypted: string): string => {
 // A wrong (but well-formed) key would make every saved secret unreadable, and the next save of a
 // store would replace what it can't read. So the data dir remembers HMAC(key, label) from the first
 // boot, and a later boot with a different key refuses to start.
+/** Exit status of a boot refused by verifyEncryptionKeyCheck (EX_CONFIG); the desktop spawner keys its dialog on it. */
+export const KEY_MISMATCH_EXIT_CODE = 78;
+
 export const verifyEncryptionKeyCheck = (dataDir: string): void => {
   const file = path.join(dataDir, '.system', 'key-check');
   const expected = crypto.createHmac('sha256', getKey()).update('crux-key-check').digest('hex');
@@ -124,10 +127,10 @@ export const verifyEncryptionKeyCheck = (dataDir: string): void => {
   }
   const match = stored.length === expected.length && crypto.timingSafeEqual(Buffer.from(stored), Buffer.from(expected));
   if (!match) {
-    throw new Error(
+    throw Object.assign(new Error(
       `ENCRYPTION_KEY does not match the key this data folder was set up with (${dataDir}). ` +
       `Saved connector, channel and MCP secrets cannot be read with it, so Crux will not start. ` +
       `Restore the original key. To start over anyway (secrets saved under the old key stay unreadable), delete ${file}.`
-    );
+    ), { code: 'ENCRYPTION_KEY_MISMATCH' });
   }
 };

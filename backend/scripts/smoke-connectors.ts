@@ -374,7 +374,7 @@ const main = async () => {
   check('first boot under K1 writes .system/key-check 0600', bootWith(k1).ok && mode(path.join(keyDir, '.system', 'key-check')) === 0o600);
   check('second boot under K1 starts', bootWith(k1).ok);
   const wrong = bootWith(k2);
-  check('boot under K2 refuses with a clear error', !wrong.ok && wrong.out.includes('ENCRYPTION_KEY does not match'));
+  check('boot under K2 refuses with a clear error', !wrong.ok && wrong.out.includes('ENCRYPTION_KEY does not match') && wrong.out.includes("code: 'ENCRYPTION_KEY_MISMATCH'"));
   fs.rmSync(keyDir, { recursive: true, force: true });
 
   await app.close();

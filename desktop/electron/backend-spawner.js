@@ -41,10 +41,10 @@ let chosenPort = null;
 let fatalExit = null;
 let startupDone = false;
 
-// Backend boot errors a restart can't fix: stderr marker -> error code main.js shows a dialog for.
-// The marker is the message thrown by backend/lib/encryption.ts verifyEncryptionKeyCheck.
+// Backend boot errors a restart can't fix: exit status -> error code main.js shows a dialog for.
+// 78 = KEY_MISMATCH_EXIT_CODE in backend/lib/encryption.ts (verifyEncryptionKeyCheck, server-local.ts).
 const FATAL_EXITS = [
-  { marker: 'ENCRYPTION_KEY does not match', code: 'ENCRYPTION_KEY_MISMATCH' },
+  { exitCode: 78, code: 'ENCRYPTION_KEY_MISMATCH', message: 'ENCRYPTION_KEY does not match this data folder' },
 ];
 
 const log = (...args) => {
@@ -244,10 +244,7 @@ const launchChild = (port, target) => {
     if (isPackaged()) return;
     try { process.stdout.write(chunk); } catch { /* parent stdout gone — ignore */ }
   });
-  // Keep the stderr tail so the supervisor can tell a known fatal boot error from a crash.
-  proc.stderrTail = '';
   proc.stderr.on('data', (chunk) => {
-    proc.stderrTail = (proc.stderrTail + chunk.toString('utf8')).slice(-8192);
     if (isPackaged()) return;
     try { process.stderr.write(chunk); } catch { /* parent stderr gone — ignore */ }
   });
@@ -268,10 +265,9 @@ const attachSupervisor = (proc, port, target, onCrashFatal) => {
       log(`backend exited (code=${code}, signal=${signal}). Shutdown requested, not restarting`);
       return;
     }
-    const fatal = FATAL_EXITS.find((f) => proc.stderrTail?.includes(f.marker));
+    const fatal = FATAL_EXITS.find((f) => f.exitCode === code);
     if (fatal) {
-      const line = proc.stderrTail.split('\n').find((l) => l.includes(fatal.marker)) || fatal.marker;
-      fatalExit = Object.assign(new Error(line.replace(/^\s*\w*Error:\s*/, '').trim()), { code: fatal.code });
+      fatalExit = Object.assign(new Error(fatal.message), { code: fatal.code });
       log(`backend exited with ${fatal.code}. Not restarting`);
       if (startupDone) onCrashFatal?.(fatalExit);
       return;
