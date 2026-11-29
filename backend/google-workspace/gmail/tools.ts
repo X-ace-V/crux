@@ -385,7 +385,7 @@ async function buildRawEmailWithAttachments(opts: {
 }): Promise<string> {
   const transport = nodemailer.createTransport({ streamTransport: true });
 
-  const mailOpts: nodemailer.SendMailOptions = {
+  const mailOpts: Parameters<typeof transport.sendMail>[0] = {
     to: opts.to,
     subject: opts.subject,
     ...(opts.cc && { cc: opts.cc }),
