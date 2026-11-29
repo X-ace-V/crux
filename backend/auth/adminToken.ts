@@ -6,6 +6,7 @@
 // admin verify and vice versa.
 
 import jwt, { type SignOptions } from 'jsonwebtoken';
+import { backendSecret } from '../config/env.js';
 
 const ADMIN_TOKEN_EXPIRY: SignOptions['expiresIn'] = '7d';
 
@@ -14,7 +15,7 @@ interface AdminTokenClaims {
 }
 
 const getSecret = (): string => {
-  const secret = process.env.BETTER_AUTH_SECRET;
+  const secret = backendSecret('BETTER_AUTH_SECRET');
   if (!secret || secret.length < 32) {
     throw new Error(
       'BETTER_AUTH_SECRET must be set to a 32+ character random string for admin auth.',

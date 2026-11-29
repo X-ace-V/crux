@@ -17,7 +17,7 @@ import { catalogEnvVar } from '../providers/opencodeCatalog.js';
 import { getConnectedSubscriptionIds } from '../storage/subscriptions.js';
 import { buildAgentConfig } from '../../config/agentRegistry.js';
 import { createLogger } from '../../utils/logger.js';
-import { PROJECT_ROOT, isDev, INTERNAL_API_SECRET, childProcessEnv } from '../../config/env.js';
+import { backendSecret, PROJECT_ROOT, isDev, INTERNAL_API_SECRET, childProcessEnv } from '../../config/env.js';
 import { runWithUserDb, markInFlightAssistantInterrupted } from '../storage/database.js';
 import { Agent as UndiciAgent } from 'undici';
 
@@ -219,6 +219,8 @@ export const startOpencodeServer = async (sessionState: SessionState, cwd: strin
       CRUX_BACKEND_PORT: String(process.env.CRUX_BACKEND_PORT || process.env.PORT || 3000),
       // Plugin tools send this on /api/internal/* calls (see custom-plugin/connector-tools.ts).
       INTERNAL_API_SECRET,
+      // opencode serve requires Basic auth with this; scrubbed from process.env at boot.
+      ...(backendSecret('OPENCODE_SERVER_PASSWORD') ? { OPENCODE_SERVER_PASSWORD: backendSecret('OPENCODE_SERVER_PASSWORD') } : {}),
       // Agent skills shell out to Python (docx/xlsx/pdf builders). Without
       // this, every invocation scatters __pycache__ directories next to our
       // skill scripts and dirties the worktree.
@@ -376,7 +378,7 @@ function createPooledFetch() {
 }
 
 export const createClient = (sessionState: SessionState, serverUrl: string): OpencodeClient => {
-  const password = process.env.OPENCODE_SERVER_PASSWORD;
+  const password = backendSecret('OPENCODE_SERVER_PASSWORD');
   const username = process.env.OPENCODE_SERVER_USERNAME || 'opencode';
 
   const clientConfig: any = {

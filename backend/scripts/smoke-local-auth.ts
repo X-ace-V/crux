@@ -12,6 +12,9 @@ process.env.CRUX_DATA_DIR = tmp('data');
 process.env.CRUX_LOCAL_TOKEN = 'a'.repeat(64);
 process.env.INTERNAL_API_SECRET = 'i'.repeat(64);
 process.env.BETTER_AUTH_SECRET = 's'.repeat(64);
+process.env.ENCRYPTION_KEY = 'e'.repeat(64);
+process.env.OPENCODE_SERVER_PASSWORD = 'opencode-pw';
+process.env.ANALYTICS_DATABASE_URL = 'postgres://secret';
 
 let failed = 0;
 const check = (name: string, cond: boolean) => {
@@ -75,6 +78,7 @@ const main = async () => {
 
   await guardChecks(token);
   await childEnvChecks();
+  await axHelperChecks();
 
   if (failed > 0) {
     console.error(`\n${failed} check(s) failed`);
@@ -187,15 +191,38 @@ const guardChecks = async (token: string) => {
   await app.close();
 };
 
-// Backend-only secrets never reach opencode / agent shells / plugin loaders.
+// Backend-only secrets are scrubbed from process.env at boot, so no child (opencode,
+// agent shells, plugin loaders, helper CLIs) can inherit them, even without an explicit env.
 const childEnvChecks = async () => {
-  const { BACKEND_ONLY_SECRETS, childProcessEnv } = await import('../config/env.js');
-  for (const key of BACKEND_ONLY_SECRETS) process.env[key] = 'secret-value';
-  const env = childProcessEnv();
-  const leaked = BACKEND_ONLY_SECRETS.filter((key) => key in env);
-  check(`child env drops backend-only secrets${leaked.length ? ` (leaked: ${leaked.join(', ')})` : ''}`, leaked.length === 0);
-  check('child env keeps the rest (PATH)', env.PATH === process.env.PATH && process.env.ENCRYPTION_KEY === 'secret-value');
-  for (const must of ['ENCRYPTION_KEY', 'BETTER_AUTH_SECRET']) check(`denylist has ${must}`, BACKEND_ONLY_SECRETS.includes(must));
+  const { BACKEND_ONLY_SECRETS, backendSecret, childProcessEnv } = await import('../config/env.js');
+  const left = BACKEND_ONLY_SECRETS.filter((key) => key in process.env);
+  check(`process.env has no backend-only secrets after boot${left.length ? ` (left: ${left.join(', ')})` : ''}`, left.length === 0);
+  check('backend still reads them via backendSecret', backendSecret('INTERNAL_API_SECRET') === 'i'.repeat(64)
+    && backendSecret('OPENCODE_SERVER_PASSWORD') === 'opencode-pw' && backendSecret('ANALYTICS_DATABASE_URL') === 'postgres://secret');
+  process.env.ENCRYPTION_KEY = 'set-again-later';
+  check('childProcessEnv still drops a re-set secret', !('ENCRYPTION_KEY' in childProcessEnv()) && childProcessEnv().PATH === process.env.PATH);
+  delete process.env.ENCRYPTION_KEY;
+};
+
+// The AX helper lives under the data dir and only runs if its HMAC verifies.
+const axHelperChecks = async () => {
+  const { HELPER_BINARY, signHelper, verifyHelper } = await import('../services/liveAssist/ax/axGrounding.js');
+  check('ax helper path is under CRUX_DATA_DIR/.system', HELPER_BINARY.startsWith(path.join(process.env.CRUX_DATA_DIR!, '.system') + path.sep));
+  const dir = tmp('ax');
+  const bin = path.join(dir, 'helper');
+  const src = path.join(dir, 'helper.swift');
+  fs.writeFileSync(src, 'print(1)');
+  fs.writeFileSync(bin, 'built-binary');
+  check('unsigned helper rejected', !verifyHelper(bin, src));
+  signHelper(bin, src);
+  check('signed helper verifies', verifyHelper(bin, src));
+  fs.writeFileSync(bin, 'planted-binary');
+  check('tampered helper rejected', !verifyHelper(bin, src));
+  fs.writeFileSync(bin, 'built-binary');
+  fs.writeFileSync(src, 'print(2)');
+  check('changed source invalidates helper', !verifyHelper(bin, src));
+  fs.writeFileSync(`${bin}.sig`, 'f'.repeat(64));
+  check('forged sig rejected', !verifyHelper(bin, src));
 };
 
 void main();

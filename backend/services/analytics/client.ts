@@ -7,7 +7,7 @@ import { neon, type NeonQueryFunction } from '@neondatabase/serverless';
 import fs from 'fs';
 import path from 'path';
 import { createLogger } from '../../utils/logger.js';
-import { PROJECT_ROOT } from '../../config/env.js';
+import { PROJECT_ROOT, ANALYTICS_DATABASE_URL } from '../../config/env.js';
 
 const log = createLogger('ANALYTICS');
 
@@ -24,7 +24,7 @@ let initialized = false;
 export const getAnalyticsClient = (): NeonQueryFunction<false, false> | null => {
   if (sqlClient) return sqlClient;
 
-  const url = process.env.ANALYTICS_DATABASE_URL;
+  const url = ANALYTICS_DATABASE_URL;
   if (!url) return null;
 
   sqlClient = neon(url);

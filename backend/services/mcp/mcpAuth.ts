@@ -13,7 +13,7 @@ import { getActiveUsername } from '../storage/database.js';
 import { safeReadJSON, safeWriteJSON } from '../storage/storage.js';
 import { getAnySessionWithClient } from '../session/sessionManager.js';
 import { createLogger } from '../../utils/logger.js';
-import { PROJECT_ROOT } from '../../config/env.js';
+import { backendSecret, PROJECT_ROOT } from '../../config/env.js';
 import { resolveOpenComputerUseBinary } from './openComputerUseBinary.js';
 import type { GoogleCapabilityMap } from './googlePreflight.js';
 
@@ -220,7 +220,7 @@ const CUSTOM_OAUTH_STATE_EXPIRY: SignOptions['expiresIn'] = '10m';
 const CUSTOM_OAUTH_STATE_KIND = 'mcp_custom_oauth' as const;
 
 const getCustomOAuthStateSecret = (): string => {
-  const secret = process.env.BETTER_AUTH_SECRET;
+  const secret = backendSecret('BETTER_AUTH_SECRET');
   if (!secret || secret.length < 32) {
     throw new Error(
       'BETTER_AUTH_SECRET must be set to a 32+ character random string for MCP OAuth state.',

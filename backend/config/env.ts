@@ -129,25 +129,41 @@ export const DISCORD_ERROR_WEBHOOK = process.env.DISCORD_ERROR_WEBHOOK || '';
 // so its plugin tools and MCP client can call back. Never log it.
 export const INTERNAL_API_SECRET = process.env.INTERNAL_API_SECRET || crypto.randomBytes(32).toString('hex');
 
-// Secrets only the backend itself reads. Never handed to child processes (opencode,
-// its agent shells and MCP servers, plugin loaders, helper CLIs): anything the agent
-// runs could print them. Children that need INTERNAL_API_SECRET get it explicitly.
-export const BACKEND_ONLY_SECRETS: readonly string[] = [
+// Secrets only the backend itself reads. Read once here and DELETED from process.env,
+// so no child process (opencode, its agent shells and MCP servers, plugin loaders,
+// helper CLIs) can inherit them, even one spawned without an explicit env: anything
+// the agent runs could print them. Backend code reads them via backendSecret().
+// opencode gets INTERNAL_API_SECRET and OPENCODE_SERVER_PASSWORD explicitly.
+export const BACKEND_ONLY_SECRETS = [
   'ENCRYPTION_KEY',
   'BETTER_AUTH_SECRET',
   'CRUX_LOCAL_TOKEN',
   'INTERNAL_API_SECRET',
+  'OPENCODE_SERVER_PASSWORD',
   'HOSTED_JWT_PRIVATE_KEY',
   'DATABASE_URL',
+  'ANALYTICS_DATABASE_URL',
   'AUTH_GOOGLE_CLIENT_SECRET',
   'DISCORD_CLIENT_SECRET',
   'DISCORD_BOT_TOKEN',
   'TELEGRAM_BOT_TOKEN',
   'DODO_API_KEY',
   'DODO_WEBHOOK_SECRET',
-];
+] as const;
+export type BackendSecret = typeof BACKEND_ONLY_SECRETS[number];
 
-/** process.env minus BACKEND_ONLY_SECRETS: the base env for every child process. */
+const backendSecrets = new Map<BackendSecret, string>();
+for (const key of BACKEND_ONLY_SECRETS) {
+  const value = process.env[key];
+  if (value) backendSecrets.set(key, value);
+  delete process.env[key];
+}
+
+export const backendSecret = (key: BackendSecret): string | undefined => backendSecrets.get(key);
+/** For values generated at runtime (cloud ENCRYPTION_KEY); never write them to process.env. */
+export const setBackendSecret = (key: BackendSecret, value: string): void => { backendSecrets.set(key, value); };
+
+/** process.env minus BACKEND_ONLY_SECRETS (second layer, in case one was set again later). */
 export const childProcessEnv = (): NodeJS.ProcessEnv => {
   const env = { ...process.env };
   for (const key of BACKEND_ONLY_SECRETS) delete env[key];

@@ -55,6 +55,7 @@ import { createLogger, errMsg } from '../utils/logger.js';
 import { rl } from '../middleware/rateLimit.js';
 import { authSuccessRedirect, authErrorRedirect } from '../utils/authPages.js';
 import { getPublicBackendUrl } from '../utils/publicBackendUrl.js';
+import { backendSecret } from '../config/env.js';
 
 const log = createLogger('CHANNEL');
 
@@ -239,7 +240,7 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
       }
 
       const { botToken: bodyToken } = (req.body as any) || {};
-      const sharedToken = (process.env.TELEGRAM_BOT_TOKEN || '').trim() || null;
+      const sharedToken = (backendSecret('TELEGRAM_BOT_TOKEN') || '').trim() || null;
       let botToken: string | null = bodyToken || null;
       if (!botToken) {
         const stored = await getUserChannelCredentials(user.id, 'telegram');
@@ -475,7 +476,7 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
     if (!user?.id) return reply.code(401).send({ error: 'Authentication required' });
 
     const { botToken: bodyToken } = (req.body as any) || {};
-    const sharedToken = (process.env.DISCORD_BOT_TOKEN || '').trim() || null;
+    const sharedToken = (backendSecret('DISCORD_BOT_TOKEN') || '').trim() || null;
     let token: string | null = bodyToken || null;
     if (!token) {
       const stored = await getUserChannelCredentials(user.id, 'discord');
@@ -604,7 +605,7 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
     }
 
     const clientId = process.env.DISCORD_CLIENT_ID!;
-    const clientSecret = process.env.DISCORD_CLIENT_SECRET!;
+    const clientSecret = backendSecret('DISCORD_CLIENT_SECRET')!;
     const redirectUri = `${getPublicBackendUrl()}/api/channels/discord/oauth/callback`;
 
     try {

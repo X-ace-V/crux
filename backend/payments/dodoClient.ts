@@ -20,6 +20,7 @@
 
 import crypto from 'node:crypto';
 import { createLogger } from '../utils/logger.js';
+import { backendSecret } from '../config/env.js';
 
 const log = createLogger('DODO');
 
@@ -39,7 +40,7 @@ export const getDodoBaseUrl = (): string => {
 };
 
 const getApiKey = (): string => {
-  const key = process.env.DODO_API_KEY;
+  const key = backendSecret('DODO_API_KEY');
   if (!key) {
     throw new Error('DODO_API_KEY is not set - add it to .env or enable PAYMENTS_DEV_STUB=true for local testing');
   }
@@ -47,7 +48,7 @@ const getApiKey = (): string => {
 };
 
 const getWebhookSecret = (): string => {
-  const secret = process.env.DODO_WEBHOOK_SECRET;
+  const secret = backendSecret('DODO_WEBHOOK_SECRET');
   if (!secret) {
     throw new Error('DODO_WEBHOOK_SECRET is not set - copy it from the Dodo dashboard after creating the webhook endpoint');
   }

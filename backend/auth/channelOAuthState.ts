@@ -10,6 +10,7 @@
 // a leaked user/admin JWT can never pass channel-state verification.
 
 import jwt, { type SignOptions } from 'jsonwebtoken';
+import { backendSecret } from '../config/env.js';
 
 const CHANNEL_OAUTH_STATE_EXPIRY: SignOptions['expiresIn'] = '10m';
 const CHANNEL_OAUTH_STATE_KIND = 'channel_oauth' as const;
@@ -20,7 +21,7 @@ interface ChannelOAuthStateClaims {
 }
 
 const getSecret = (): string => {
-  const secret = process.env.BETTER_AUTH_SECRET;
+  const secret = backendSecret('BETTER_AUTH_SECRET');
   if (!secret || secret.length < 32) {
     throw new Error(
       'BETTER_AUTH_SECRET must be set to a 32+ character random string for channel OAuth state.',

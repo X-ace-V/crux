@@ -40,6 +40,7 @@ import {
 } from './pairingCrypto.js';
 import { createLogger, errMsg } from '../../utils/logger.js';
 import { opsLog } from '../../utils/opsLog.js';
+import { backendSecret, setBackendSecret } from '../../config/env.js';
 
 const log = createLogger('CLOUD-BOOT');
 
@@ -62,7 +63,7 @@ const hostedUrl = (p: string): string => `${HOSTED_URL.replace(/\/$/, '')}${p}`;
  * set (operator chose to manage it themselves).
  */
 export const prepareCloudEnvironment = (): void => {
-  if (process.env.ENCRYPTION_KEY) return;
+  if (backendSecret('ENCRYPTION_KEY')) return;
   fs.mkdirSync(CRUX_DATA_DIR, { recursive: true });
   const keyPath = path.join(CRUX_DATA_DIR, ENCRYPTION_KEY_FILE);
   let key: string | null = null;
@@ -74,7 +75,7 @@ export const prepareCloudEnvironment = (): void => {
     fs.writeFileSync(keyPath, key, { mode: 0o600 });
     log.info('Generated persistent ENCRYPTION_KEY for this container');
   }
-  process.env.ENCRYPTION_KEY = key;
+  setBackendSecret('ENCRYPTION_KEY', key);
 };
 
 // ── Pairing claim ──

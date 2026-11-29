@@ -28,7 +28,7 @@ import {
 } from './extensionDb.js';
 import { killBridgeProcess, waitForBridge, isBridgeAlive } from '../mcp/chromeBridge.js';
 import { createLogger, errMsg } from '../../utils/logger.js';
-import { INTERNAL_API_SECRET, childProcessEnv } from '../../config/env.js';
+import { INTERNAL_API_SECRET, backendSecret, childProcessEnv } from '../../config/env.js';
 import { event } from '../analytics/index.js';
 import { getDefaultModelForProvider } from '../../config/modelConfig.js';
 
@@ -153,6 +153,7 @@ const startExtensionOpencodeServer = (
         CRUX_BACKEND_PORT: String(process.env.CRUX_BACKEND_PORT || process.env.PORT || 3000),
         // Agent skills shell out to Python — suppress __pycache__ generation.
         PYTHONDONTWRITEBYTECODE: '1',
+        ...(backendSecret('OPENCODE_SERVER_PASSWORD') ? { OPENCODE_SERVER_PASSWORD: backendSecret('OPENCODE_SERVER_PASSWORD') } : {}),
       },
     });
 

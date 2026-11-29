@@ -14,6 +14,7 @@ import { Writable } from 'stream';
 import bcrypt from 'bcryptjs';
 import { initAnalytics } from '../services/analytics/client.js';
 import { upsertAdminPasswordHash } from '../services/analytics/adminStore.js';
+import { backendSecret } from '../config/env.js';
 
 const BCRYPT_COST = 12;
 const MIN_PASSWORD_LENGTH = 8;
@@ -47,7 +48,7 @@ const promptHidden = (question: string): Promise<string> => {
 };
 
 const main = async (): Promise<void> => {
-  if (!process.env.ANALYTICS_DATABASE_URL) {
+  if (!backendSecret('ANALYTICS_DATABASE_URL')) {
     console.error('ANALYTICS_DATABASE_URL is not set. Export it and re-run.');
     process.exit(1);
   }

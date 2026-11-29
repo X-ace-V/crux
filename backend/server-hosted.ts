@@ -7,7 +7,7 @@
 //
 // IMPORTANT: ./config/env.js must be the FIRST import — it loads the right .env file
 // based on NODE_ENV and resolves LOG_LEVEL before anything else reads process.env.
-import { NODE_ENV, LOG_LEVEL, APP_VERSION } from './config/env.js';
+import { NODE_ENV, LOG_LEVEL, APP_VERSION, backendSecret } from './config/env.js';
 import './utils/silenceNoisyLogs.js'; // strip libsignal's per-message session-dump noise
 import { isLocalRuntime, isHostedRuntime } from './config/runtime.js';
 
@@ -233,7 +233,7 @@ const logHttpResponse = (requestMethod: string, requestUrl: string, statusCode: 
 // adapter's owner.
 
 const sharedEnvToken = (envVar: 'TELEGRAM_BOT_TOKEN' | 'DISCORD_BOT_TOKEN'): string | null =>
-  (process.env[envVar] || '').trim() || null;
+  (backendSecret(envVar) || '').trim() || null;
 
 const startSharedChannelAdapters = async (): Promise<void> => {
   const telegramToken = sharedEnvToken('TELEGRAM_BOT_TOKEN');

@@ -4,6 +4,7 @@ import { prismaAdapter } from "better-auth/adapters/prisma";
 import { prisma } from "../lib/prisma.js";
 import { getCorsOrigins } from "../utils/corsOrigins.js";
 import { ALLOWED_EXTENSION_IDS } from "../config.js";
+import { backendSecret } from '../config/env.js';
 
 const MIN_PASSWORD_LENGTH = 8;
 const MAX_PASSWORD_LENGTH = 128;
@@ -36,6 +37,7 @@ const TRUSTED_ORIGINS = [
 ];
 
 const authOptions: BetterAuthOptions = {
+  secret: backendSecret('BETTER_AUTH_SECRET'),
   baseURL: process.env.BETTER_AUTH_URL || DEFAULT_AUTH_BASE_URL,
   basePath: AUTH_BASE_PATH,
   database: prismaAdapter(prisma, { provider: "postgresql" }),
@@ -60,7 +62,7 @@ const authOptions: BetterAuthOptions = {
   socialProviders: {
     google: {
       clientId: process.env.AUTH_GOOGLE_CLIENT_ID!,
-      clientSecret: process.env.AUTH_GOOGLE_CLIENT_SECRET!,
+      clientSecret: backendSecret('AUTH_GOOGLE_CLIENT_SECRET')!,
       accessType: "offline",
       prompt: "select_account consent",
     },

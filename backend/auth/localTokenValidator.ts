@@ -11,6 +11,7 @@ import path from 'path';
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import { CRUX_DATA_DIR } from '../config.js';
 import { createLogger } from '../utils/logger.js';
+import { backendSecret } from '../config/env.js';
 
 const log = createLogger('LOCAL-AUTH');
 
@@ -19,9 +20,8 @@ const DEFAULT_LOCAL_SLUG = 'local';
 const LOCAL_SLUG_FILE = '.local-slug';
 const USER_DB_FILE = 'crux.db';
 
-// Read once and scrub from the env so spawned children (opencode, agent shells) never see it.
-const INSTALL_TOKEN = process.env.CRUX_LOCAL_TOKEN || '';
-delete process.env.CRUX_LOCAL_TOKEN;
+// Scrubbed from process.env by config/env.ts so spawned children never see it.
+const INSTALL_TOKEN = backendSecret('CRUX_LOCAL_TOKEN') || '';
 if (!INSTALL_TOKEN) log.warn('CRUX_LOCAL_TOKEN is not set - every authenticated route will return 401');
 
 // ── Hosted relay JWT (cloud-device path only) ──

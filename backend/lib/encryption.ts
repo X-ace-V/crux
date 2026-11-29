@@ -4,6 +4,7 @@
 
 import crypto from 'crypto';
 import { createLogger } from '../utils/logger.js';
+import { backendSecret } from '../config/env.js';
 
 const log = createLogger('ENCRYPTION');
 
@@ -24,7 +25,7 @@ let encryptionKey: Buffer | null = null;
  * set in both dev and prod, with a clear error message pointing to the generation command.
  */
 export const ensureEncryptionKey = (): void => {
-  const keyHex = process.env.ENCRYPTION_KEY;
+  const keyHex = backendSecret('ENCRYPTION_KEY');
 
   if (!keyHex) {
     throw new Error(

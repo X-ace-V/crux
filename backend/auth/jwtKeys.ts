@@ -21,6 +21,7 @@
 // avoids newline-handling issues across build .env files and Render env vars.
 
 import jwt, { type SignOptions } from 'jsonwebtoken';
+import { backendSecret } from '../config/env.js';
 
 const DEFAULT_EXPIRY: SignOptions['expiresIn'] = '90d';
 
@@ -40,7 +41,7 @@ export interface LocalTokenClaims {
 const decodePem = (b64: string): string => Buffer.from(b64, 'base64').toString('utf8');
 
 const getPrivateKey = (): string => {
-  const b64 = process.env.HOSTED_JWT_PRIVATE_KEY;
+  const b64 = backendSecret('HOSTED_JWT_PRIVATE_KEY');
   if (!b64 || b64.length < 100) {
     throw new Error(
       'HOSTED_JWT_PRIVATE_KEY (base64 PEM, RS256) must be set on the hosted backend. ' +

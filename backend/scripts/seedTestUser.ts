@@ -15,6 +15,7 @@
 import '../config/env.js';
 import { prisma } from '../lib/prisma.js';
 import { hashPassword } from 'better-auth/crypto';
+import { backendSecret } from '../config/env.js';
 
 // Overridable so the same script can seed hosted prod without editing code:
 //   DATABASE_URL=<prod> TEST_EMAIL=demo@crux.test tsx backend/scripts/seedTestUser.ts
@@ -26,12 +27,12 @@ const TEST_NAME     = process.env.TEST_NAME     || 'Crux Demo';
 const TEST_SLUG     = process.env.TEST_SLUG     || 'demo';
 
 const main = async (): Promise<void> => {
-  if (!process.env.DATABASE_URL) {
+  if (!backendSecret('DATABASE_URL')) {
     console.error('DATABASE_URL is not set. Export it and re-run.');
     process.exit(1);
   }
 
-  const dbHostFragment = process.env.DATABASE_URL.replace(/.*@([^/]+)\/.*/, '$1');
+  const dbHostFragment = backendSecret('DATABASE_URL')!.replace(/.*@([^/]+)\/.*/, '$1');
   console.log(`→ Target Postgres: ${dbHostFragment}`);
   console.log(`→ Email:    ${TEST_EMAIL}`);
   console.log(`→ Password: ${TEST_PASSWORD}`);
