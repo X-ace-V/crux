@@ -8,7 +8,7 @@
 //   - NODE_OPTIONS env + --inspect CLI args are disabled (debugger/injection
 //     hardening).
 //   - RunAsNode stays ENABLED — backend-spawner.js relies on
-//     ELECTRON_RUN_AS_NODE=1 to run the bytecoded backend bundle.
+//     ELECTRON_RUN_AS_NODE=1 to run the backend bundle.
 const path = require('path');
 const { flipFuses, FuseVersion, FuseV1Options } = require('@electron/fuses');
 

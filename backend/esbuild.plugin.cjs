@@ -6,7 +6,7 @@
 // dev it loads the .ts source directly and Bun resolves relative imports
 // against the backend tree. In packaged installs we only ship `custom-plugin/`
 // — the imported `../utils/logger.js`, `../config.js`, `../services/skills/`
-// don't exist on disk because they're inlined into `dist-local/server.mjs`
+// don't exist on disk because they're inlined into `dist-local/server.cjs`
 // (Node bundle). Plugin import fails → none of the custom tools register
 // (generate_image, memory, analyze_media, etc).
 //
@@ -15,39 +15,6 @@
 
 const esbuild = require('esbuild');
 const path = require('path');
-const fs = require('fs');
-
-const OUTFILE = path.join(__dirname, 'custom-plugin/custom-tools.bundle.mjs');
-
-// Post-build obfuscation pass. The plugin runs in opencode's Bun runtime
-// (JavaScriptCore) where V8 bytecode is impossible, so this file ships as
-// text — obfuscation with string-array encryption is the max protection
-// available. Strings (tool descriptions, prompts) get base64-encoded into a
-// shuffled array and decoded at runtime, so nothing readable survives a
-// plain-text scan. Heavy transforms (control-flow flattening, dead code)
-// stay OFF — they multiply size and slow Bun's plugin load.
-const obfuscate = () => {
-  const JavaScriptObfuscator = require('javascript-obfuscator');
-  const source = fs.readFileSync(OUTFILE, 'utf8');
-  const result = JavaScriptObfuscator.obfuscate(source, {
-    target: 'node',
-    compact: true,
-    identifierNamesGenerator: 'hexadecimal',
-    stringArray: true,
-    stringArrayEncoding: ['base64'],
-    stringArrayThreshold: 1,
-    stringArrayRotate: true,
-    stringArrayShuffle: true,
-    transformObjectKeys: true, // hides tool names / schema keys ({description: …})
-    splitStrings: false,
-    controlFlowFlattening: false,
-    deadCodeInjection: false,
-    selfDefending: false,   // breaks under Bun's formatter-agnostic loader
-    renameGlobals: false,   // keep exported plugin entry intact
-    sourceMap: false,
-  });
-  fs.writeFileSync(OUTFILE, result.getObfuscatedCode());
-};
 
 esbuild.build({
   entryPoints: [path.join(__dirname, 'custom-plugin/custom-tools.ts')],
@@ -70,10 +37,6 @@ esbuild.build({
   target: 'es2020',
   sourcemap: false,
   metafile: true,
-  // NEVER add esbuild minify here — obfuscating minified output produces a
-  // `new X()` that Bun/JavaScriptCore rejects ("function is not a constructor"),
-  // crashing the whole plugin so every custom tool reads as "invalid". The
-  // obfuscator's compact:true already minifies, so minify buys nothing.
 }).then((result) => {
   if (result.errors.length > 0) process.exit(1);
   // config/env.ts loads backend/.env and scrubs backend secrets from process.env;
@@ -83,8 +46,7 @@ esbuild.build({
     console.error('plugin bundle must not import config/env.ts (use config/projectRoot.ts)');
     process.exit(1);
   }
-  obfuscate();
-  console.log(`✓ custom-plugin bundled + obfuscated → custom-plugin/custom-tools.bundle.mjs`);
+  console.log('✓ custom-plugin bundled → custom-plugin/custom-tools.bundle.mjs');
 }).catch((err) => {
   console.error('plugin bundle failed:', err);
   process.exit(1);

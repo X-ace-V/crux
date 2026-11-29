@@ -6,7 +6,7 @@
 // Two outputs:
 //   1. Host platform — installed in-place in the backend's node_modules so
 //      `mac.extraResources` (and dev runs) pick up the correct binary.
-//   2. win32-x64 — staged into `frontend/native-staging/win32-x64/better-sqlite3/`
+//   2. win32-x64 — staged into `desktop/native-staging/win32-x64/better-sqlite3/`
 //      and wired into `win.extraResources`. This lets us cut a Windows
 //      installer from a macOS build host without shipping a darwin .node.
 //

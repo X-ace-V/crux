@@ -792,10 +792,9 @@ const registerMCPWithSession = async (
           name: 'gmail',
           config: {
             type: 'local',
-            // Run the google-workspace dist/start.cjs loader via the current
+            // Run the google-workspace dist/start.cjs bundle via the current
             // Node-capable binary (Electron with ELECTRON_RUN_AS_NODE in
-            // packaged installs — executes the bytenode index.jsc; system node
-            // in dev — executes the plain index.cjs).
+            // packaged installs, system node in dev).
             command: [process.execPath, path.resolve(PROJECT_ROOT, 'google-workspace', 'dist', 'start.cjs')],
             enabled: true,
             environment: {

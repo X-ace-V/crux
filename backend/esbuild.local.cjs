@@ -99,15 +99,14 @@ esbuild.build({
   bundle: true,
   platform: 'node',
   target: 'node20',
-  // CJS output: required by bytenode (V8 bytecode compiler only supports
-  // CommonJS). server-local.ts wraps its imperative body in main() so there is
+  // CJS output: server-local.ts wraps its imperative body in main() so there is
   // no top-level await; `import.meta.url` is substituted via `define` below.
   // Output extension .cjs so Node always treats it as CJS regardless of any
   // sibling package.json in the installed resources dir.
   format: 'cjs',
   outfile: path.join(__dirname, 'dist-local', 'server.cjs'),
   sourcemap: false,
-  minify: true, // code protection: strip names/structure from the shipped bundle
+  minify: true, // smaller shipped bundle
   external: [
     // Native modules — ship as-is via electron-builder extraResources/asarUnpack
     'better-sqlite3',
@@ -127,9 +126,6 @@ esbuild.build({
     // resolved to the bundle path there too).
     'import.meta.url': '__crux_import_meta_url',
   },
-  // Physically delete every console.* and debugger statement from the bundled
-  // local backend; no log strings ship to the user's PC.
-  drop: ['console', 'debugger'],
   logLevel: 'info',
   plugins: [forbiddenImportsPlugin],
   banner: {

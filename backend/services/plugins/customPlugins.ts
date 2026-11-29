@@ -135,14 +135,8 @@ const bundlePlugin = async (
 // otherwise). Returns a plain-language reason when it will not load, so the user
 // is told up front instead of the failure only landing silently in opencode's log.
 //
-// The check runs in a fresh child process, NOT via a direct `await import()` here.
-// The desktop backend ships as bytenode-compiled bytecode (server.jsc), and a
-// dynamic import() evaluated from bytecode throws
-// ERR_VM_DYNAMIC_IMPORT_CALLBACK_MISSING ("A dynamic import callback was not
-// specified") because the compiled script carries no import callback. That made
-// this validator false-fail EVERY code/path plugin with "could not be loaded",
-// even though opencode (a separate Bun process) loads the same bundle fine. A
-// child running plain, un-compiled JS imports the bundle normally.
+// The check runs in a fresh child process, NOT via a direct `await import()` here,
+// so a broken or side-effecting plugin never runs inside the backend process.
 const validateBundle = async (bundlePath: string): Promise<{ ok: boolean; message?: string }> => {
   const url = pathToFileURL(bundlePath).href + `?v=${Date.now()}`;
   const MARKER = '__PLUGINCHECK__';
