@@ -32,6 +32,18 @@ export const ensureCruxRootDir = (): void => {
     log.info(`Created Crux root: ${CRUX_DATA_DIR}`);
   }
   restrictDataDirPermissions(CRUX_DATA_DIR);
+  removeLegacyFiles(CRUX_DATA_DIR);
+};
+
+// Leftovers of removed features: the old analytics forwarder's offline queue (never sent
+// any more) and the HMAC .sig files of the old dev AX helper.
+const removeLegacyFiles = (root: string): void => {
+  const files = [path.join(root, 'analytics-queue.jsonl')];
+  const bin = path.join(root, '.system', 'bin');
+  try { for (const f of fs.readdirSync(bin)) if (f.endsWith('.sig')) files.push(path.join(bin, f)); } catch { /* no bin dir */ }
+  for (const f of files) {
+    try { fs.rmSync(f, { force: true }); } catch (err) { log.warn(`could not remove ${path.basename(f)}:`, err); }
+  }
 };
 
 // Older builds left the data dir at the umask default (0755/0644): readable by other local

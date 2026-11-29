@@ -46,6 +46,11 @@ fs.symlinkSync(outsideFile, path.join(legacyDir, 'link'));
 const nmFile = path.join(legacyDir, 'node_modules', 'pkg', 'x.js');
 fs.mkdirSync(path.dirname(nmFile), { recursive: true, mode: 0o755 });
 fs.writeFileSync(nmFile, 'x', { mode: 0o644 });
+// Leftovers of removed features, deleted at boot.
+const legacyQueue = path.join(dataDir, 'analytics-queue.jsonl');
+const legacySig = path.join(dataDir, '.system', 'bin', 'crux-ax-snapshot.sig');
+fs.writeFileSync(legacyQueue, '{}\n');
+fs.writeFileSync(legacySig, 'x');
 for (const p of [deepFile, legacyBin, outsideFile, nmFile]) fs.chmodSync(p, fs.statSync(p).mode & 0o777);
 const mode = (p: string) => fs.statSync(p).mode & 0o777;
 
@@ -79,6 +84,7 @@ const main = async () => {
   const launchUmask = process.umask(0o022); process.umask(launchUmask);
   restrictUmask(); // boot, as server-local.ts
   ensureCruxRootDir();
+  check('boot deletes analytics-queue.jsonl and .sig leftovers', !fs.existsSync(legacyQueue) && !fs.existsSync(legacySig) && fs.existsSync(legacyBin));
   loadMCPAuthConfigs();
   const { id: userId, slug } = getLocalIdentity();
   await initDatabase(slug);
