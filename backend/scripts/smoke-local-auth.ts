@@ -206,9 +206,26 @@ const childEnvChecks = async () => {
 };
 
 // Dev AX helper lives under the data dir and is rebuilt when its source is newer.
+// Packaged: the bundled helper is used as-is and nothing is ever compiled.
 const axHelperChecks = async () => {
-  const { HELPER_BINARY, isHelperFresh } = await import('../services/liveAssist/ax/axGrounding.js');
-  check('ax helper path is under CRUX_DATA_DIR/.system', HELPER_BINARY.startsWith(path.join(process.env.CRUX_DATA_DIR!, '.system') + path.sep));
+  const { HELPER_BINARY, isHelperFresh, prepareHelper } = await import('../services/liveAssist/ax/axGrounding.js');
+  if (!process.env.CRUX_AX_HELPER_PATH) {
+    check('ax helper path is under CRUX_DATA_DIR/.system', HELPER_BINARY.startsWith(path.join(process.env.CRUX_DATA_DIR!, '.system') + path.sep));
+  }
+  let compiled = 0;
+  const compile = async () => { compiled++; };
+  const pdir = tmp('ax-packaged');
+  const bundled = path.join(pdir, 'crux-ax-snapshot');
+  const noSource = path.join(pdir, 'missing.swift');
+  const devBin = path.join(pdir, 'dev-bin');
+  check('packaged: missing bundled helper -> unavailable', !(await prepareHelper({ bundled, source: noSource, binary: devBin, compile })));
+  fs.writeFileSync(bundled, 'bin');
+  check('packaged: bundled helper present -> ready', await prepareHelper({ bundled, source: noSource, binary: devBin, compile }));
+  check('no source (packaged without CRUX_AX_HELPER_PATH) -> unavailable', !(await prepareHelper({ bundled: '', source: noSource, binary: devBin, compile })));
+  check('packaged paths never compile', compiled === 0);
+  const devSrc = path.join(pdir, 'dev.swift');
+  fs.writeFileSync(devSrc, 'print(1)');
+  check('dev: source present + no binary -> compiles', (await prepareHelper({ bundled: '', source: devSrc, binary: devBin, compile })) && compiled === 1);
   const dir = tmp('ax');
   const bin = path.join(dir, 'helper');
   const src = path.join(dir, 'helper.swift');

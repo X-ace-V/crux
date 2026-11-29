@@ -69,20 +69,33 @@ export const isHelperFresh = (binaryPath: string, sourcePath = HELPER_SOURCE): b
   }
 };
 
-const prepareHelper = async (): Promise<boolean> => {
-  if (process.platform !== 'darwin') return false;
-  if (BUNDLED_HELPER) {
-    if (fs.existsSync(BUNDLED_HELPER)) return true;
-    log.warn(`ax helper missing from app bundle: ${BUNDLED_HELPER}`);
+const compileHelper = async (source: string, binary: string): Promise<void> => {
+  fs.mkdirSync(path.dirname(binary), { recursive: true, mode: 0o700 });
+  await execFileAsync('xcrun', ['swiftc', '-O', source, '-o', binary], { timeout: COMPILE_TIMEOUT_MS });
+  log.info('ax helper compiled');
+};
+
+/** True when a runnable helper exists. Compiles only when the .swift source is on
+ *  disk (dev); a packaged build ships no source, so it never calls xcrun (which can
+ *  pop the "install developer tools" dialog). */
+export const prepareHelper = async ({
+  bundled = BUNDLED_HELPER,
+  source = HELPER_SOURCE,
+  binary = HELPER_BINARY,
+  compile = compileHelper,
+} = {}): Promise<boolean> => {
+  if (bundled) {
+    if (fs.existsSync(bundled)) return true;
+    log.warn(`ax helper missing from app bundle: ${bundled}`);
+    return false;
+  }
+  if (!fs.existsSync(source)) {
+    log.warn('ax helper not bundled and no source to compile - AX grounding disabled');
     return false;
   }
   try {
-    if (isHelperFresh(HELPER_BINARY)) return true;
-    fs.mkdirSync(path.dirname(HELPER_BINARY), { recursive: true, mode: 0o700 });
-    await execFileAsync('xcrun', ['swiftc', '-O', HELPER_SOURCE, '-o', HELPER_BINARY], {
-      timeout: COMPILE_TIMEOUT_MS,
-    });
-    log.info('ax helper compiled');
+    if (isHelperFresh(binary, source)) return true;
+    await compile(source, binary);
     return true;
   } catch (err) {
     log.warn(`ax helper unavailable (swiftc missing or compile failed): ${(err as Error)?.message?.slice(0, 200)}`);
@@ -91,7 +104,8 @@ const prepareHelper = async (): Promise<boolean> => {
 };
 
 // One shared attempt, so prewarm and the first turn never compile twice.
-const ensureHelper = (): Promise<boolean> => (helperReady ??= prepareHelper());
+const ensureHelper = (): Promise<boolean> =>
+  (helperReady ??= process.platform === 'darwin' ? prepareHelper() : Promise.resolve(false));
 
 /** Fire-and-forget compile of the Swift helper. Called at Live Assist warm-up
  *  so the first annotated turn never blocks up to 60s on `xcrun swiftc` —
