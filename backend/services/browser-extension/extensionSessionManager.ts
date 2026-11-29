@@ -443,10 +443,8 @@ async function connectChromeBrowserMcp(sessionState: SessionState): Promise<void
 
   // Must point at THIS process's own Fastify port — the chromeBridgeProxy's
   // screenshotCache is in-memory per-process, so if OpenCode hits a different
-  // backend (e.g. hosted on :3000 when the extension session lives on :47561)
-  // the proxy caches base64 in one process and the event listener fails to
-  // find it in the other. config.PORT is hardcoded 3000 for the hosted entry,
-  // so prefer CRUX_BACKEND_PORT which both entries set at listen time.
+  // backend the proxy caches base64 in one process and the event listener
+  // fails to find it in the other. server-local.ts sets CRUX_BACKEND_PORT at listen time.
   const selfPort = parseInt(process.env.CRUX_BACKEND_PORT || String(PORT), 10);
   const chromeMcpConfig = {
     type: 'remote' as const,

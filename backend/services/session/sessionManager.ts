@@ -163,8 +163,7 @@ const authenticateSessionProviders = async (
 
   // Seed any "bring your own subscription" OAuth tokens (ChatGPT / Copilot / Grok)
   // the same way as API keys. opencode refreshes these from its auth.json, but a
-  // fresh server (or a cloud device that only has the synced encrypted store)
-  // starts with an empty auth.json, so we re-inject the stored token here.
+  // fresh server starts with an empty auth.json, so we re-inject the stored token here.
   const subscriptionTokens = getAllSubscriptionTokens(username);
   if (subscriptionTokens.length > 0 && sessionState.client) {
     await Promise.allSettled(

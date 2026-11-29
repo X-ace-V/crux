@@ -8,7 +8,7 @@ import axios from 'axios';
 import jwt, { type SignOptions } from 'jsonwebtoken';
 import { saveConnectorAuthData, hasConnectorAuthData, getConnectorAuthData } from './connectors.js';
 import { getUserPaths, getUserDataDir } from '../../config.js';
-import { resolveUserSlug } from '../../lib/userSlug.js';
+import { getLocalIdentity } from '../../auth/localTokenValidator.js';
 import { getActiveUsername } from '../storage/database.js';
 import { safeReadJSON, safeWriteJSON } from '../storage/storage.js';
 import { getAnySessionWithClient } from '../session/sessionManager.js';
@@ -87,12 +87,8 @@ const BUILTIN_CONNECTORS: MCPAuthConfig[] = [
     url: 'https://mcp.canva.com/mcp',
     authType: 'opencode_oauth',
     // Canva's MCP OAuth only allowlists loopback redirect URIs (localhost is
-    // auto-approved); our public hosted callback (api.crux.org.in) is rejected
-    // with "Invalid redirect URI. It must be from an allowed host." So Canva's
-    // DCR + PKCE + callback all run on the LOCAL backend's loopback address
-    // (see getOAuthCallbackUrl). That ties the token + session to the user's
-    // machine, so the cloud device can't use Canva — localOnly keeps it off
-    // cloud, same as chrome/computer-use.
+    // auto-approved); DCR + PKCE + callback run on the local backend's
+    // loopback address (see getOAuthCallbackUrl).
     localOnly: true,
   },
   {
@@ -118,8 +114,7 @@ const BUILTIN_CONNECTORS: MCPAuthConfig[] = [
     authType: 'none',
     type: 'remote',
     requiresExtension: true,
-    // Drives the user's logged-in Chrome via the desktop extension bridge —
-    // there is no extension to talk to from a headless cloud container.
+    // Drives the user's logged-in Chrome via the desktop extension bridge.
     localOnly: true,
     setupInstructions: 'Install and open the Chrome extension to control your logged-in Chrome browser.',
   },
@@ -176,8 +171,7 @@ const BUILTIN_CONNECTORS: MCPAuthConfig[] = [
     name: 'Playwright',
     authType: 'none',
     type: 'local',
-    // Spawns a headless Playwright browser on the user's machine over stdio —
-    // a cloud container can't drive it, so keep it desktop-only.
+    // Spawns a headless Playwright browser on the user's machine over stdio.
     localOnly: true,
     command: PLAYWRIGHT_MCP_COMMAND,
     setupInstructions:
@@ -212,18 +206,17 @@ const withPlatformOAuthSecrets = (connectorConfig: MCPAuthConfig): MCPAuthConfig
 };
 
 // Tamper-proof `state` for custom_oauth round-trips. Signing with
-// BETTER_AUTH_SECRET is what stops OAuth account fixation: an attacker cannot
+// OAUTH_STATE_SECRET is what stops OAuth account fixation: an attacker cannot
 // mint a state carrying a victim's userId, so they cannot bind their own
-// provider account to someone else's Crux account. Mirrors
-// auth/channelOAuthState.ts (same lib/secret, distinct `kind` claim).
+// provider account to someone else's Crux account.
 const CUSTOM_OAUTH_STATE_EXPIRY: SignOptions['expiresIn'] = '10m';
 const CUSTOM_OAUTH_STATE_KIND = 'mcp_custom_oauth' as const;
 
 const getCustomOAuthStateSecret = (): string => {
-  const secret = backendSecret('BETTER_AUTH_SECRET');
+  const secret = backendSecret('OAUTH_STATE_SECRET');
   if (!secret || secret.length < 32) {
     throw new Error(
-      'BETTER_AUTH_SECRET must be set to a 32+ character random string for MCP OAuth state.',
+      'OAUTH_STATE_SECRET must be set to a 32+ character random string for MCP OAuth state.',
     );
   }
   return secret;
@@ -288,14 +281,9 @@ const saveStoredCustomMCPs = (username: string, customMcpConfigs: Record<string,
 // ── Reachability classification (single source of truth for localOnly) ──
 //
 // A custom MCP is "machine-bound" (localOnly) when it can only ever run on the
-// user's own machine, so it must never sync to or run on the cloud device:
-//   - stdio transport — spawns an arbitrary binary the cloud container lacks; OR
-//   - an HTTP/SSE URL whose host is loopback / link-local / private-LAN / *.local
-//     — the cloud would resolve that to ITS OWN network, not the user's box.
-// Note this is SEPARATE from the transport `type`: a localhost URL is still a
-// 'remote' (HTTP) transport, but it is NOT cloud-reachable, so localOnly must be
-// true while type stays 'remote'. Conflating the two (the old `type === 'local'`
-// check) let a localhost-URL custom MCP sync to cloud and silently break.
+// user's own machine: stdio transport, or an HTTP/SSE URL whose host is
+// loopback / link-local / private-LAN / *.local. This flag only fed the
+// dropped cloud agent's filtering; T6 decides whether to keep it.
 
 /** Extract a lowercased hostname from a possibly scheme-less URL string. */
 const extractUrlHost = (rawUrl: string): string | null => {
@@ -331,13 +319,7 @@ const isLoopbackOrPrivateHost = (host: string): boolean => {
   return false;
 };
 
-/**
- * Decide whether a custom MCP must stay on the desktop (never reach the cloud).
- * Used by every path that registers a custom MCP into the runtime map
- * (add / update / init / synced-from-desktop), so the localOnly flag is derived
- * identically on the desktop AND recomputed on the cloud device — the cloud
- * never trusts an inbound flag, it re-derives from the definition.
- */
+/** Whether a custom MCP is machine-bound (see above). */
 export const isMachineBoundCustomMCP = (cfg: {
   type?: 'local' | 'remote';
   command?: string[];
@@ -401,49 +383,6 @@ export const getMCPAuthConfig = (mcpId: string): MCPAuthConfig | null => {
   return runtimeMcpAuthConfigs[mcpId] || null;
 };
 
-// Connectors that physically belong on the desktop and must never sync to or
-// run on the cloud device — independent of the (lazily-loaded) runtime config,
-// so the gate is correct even before a custom MCP is registered in memory.
-const HARD_LOCAL_ONLY_IDS = new Set(['computer-use', 'chrome-browser']);
-
-/**
- * Whether a connector can run on the cloud device. False for machine-bound
- * connectors (computer-use, Chrome extension, local-stdio custom MCPs); true
- * for everything remote/credential-based (GitHub, Notion, Canva, Google, …).
- * Single source of truth used by the sync snapshot, the connect guards, and
- * the channel /mcp command.
- */
-export const isCloudCapableConnector = (mcpId: string): boolean => {
-  if (HARD_LOCAL_ONLY_IDS.has(mcpId)) return false;
-  const cfg = runtimeMcpAuthConfigs[mcpId];
-  if (!cfg) return false;
-  if (cfg.localOnly) return false;
-  if (cfg.requiresExtension) return false;
-  return true;
-};
-
-/**
- * Persist a custom MCP definition received from the desktop via config sync
- * (cloud device only). Writes the per-user store and registers it in the
- * runtime map so getMCPAuthConfig() resolves it when a chat connects.
- */
-export const upsertSyncedCustomMCP = (username: string, def: CustomMCPConfig): void => {
-  const stored = loadStoredCustomMCPs(username);
-  stored[def.id] = def;
-  saveStoredCustomMCPs(username, stored);
-  runtimeMcpAuthConfigs[def.id] = toRuntimeMcpAuthConfig(def);
-};
-
-/** Drop a custom MCP definition the desktop no longer has (cloud apply). */
-export const removeSyncedCustomMCP = (username: string, id: string): void => {
-  const stored = loadStoredCustomMCPs(username);
-  if (stored[id]) {
-    delete stored[id];
-    saveStoredCustomMCPs(username, stored);
-  }
-  delete runtimeMcpAuthConfigs[id];
-};
-
 export const getAllMCPConfigs = (): Record<string, MCPAuthConfig> => runtimeMcpAuthConfigs;
 
 export const requiresCustomOAuth = (mcpId: string): boolean => {
@@ -457,7 +396,7 @@ export const requiresAuth = (mcpId: string): boolean => {
 
 // For Google Workspace, the user supplies their own OAuth client (BYOK) so
 // they aren't gated by Crux's Google verification status. Other custom_oauth
-// connectors (GitHub) still use the platform env vars on the hosted backend.
+// connectors (GitHub) use the GITHUB_CLIENT_ID/SECRET env vars (T6 replaces with a PAT).
 const resolveOAuthCredentials = async (
   mcpId: string,
   userId?: string,
@@ -642,14 +581,7 @@ export const hasGoogleWorkspaceCredentials = async (userId: string): Promise<boo
 
 export const getGoogleWorkspaceCredentialPaths = async (userId: string): Promise<{ oauthKeysPath: string; credentialsPath: string }> => {
   const authData = await getConnectorAuthData(userId, GOOGLE_CONNECTOR_ID);
-  // Use the slug from the bound DB context — it's already resolved (the read
-  // above used it) and needs NO Neon round-trip. resolveUserSlug() does a
-  // Prisma/Neon query that THROWS on the packaged desktop backend (no cloud DB
-  // reachable), which previously aborted this function before it could write
-  // the credential files → the gmail MCP server started with no creds and the
-  // connection failed in production. Fall back to resolveUserSlug only if the
-  // context is somehow unbound.
-  const slug = getActiveUsername() ?? await resolveUserSlug(userId);
+  const slug = getActiveUsername() ?? getLocalIdentity().slug;
   const { oauthKeysPath, credentialsPath } = getGoogleWorkspaceTempPaths(slug);
 
   if (authData?.oauthKeys) {

@@ -26,7 +26,6 @@ import {
 } from '../utils/messageStateHelpers.js';
 import { getCurrentAssistantMessageId, resetMessageTracking, flushPendingCompactions } from './messageHandlers.js';
 import { onSessionIdle as channelOnSessionIdle } from '../channels/channelRouter.js';
-import { remoteChatOnSessionIdle } from '../services/cloud/remoteChatRelay.js';
 import { createLogger } from '../utils/logger.js';
 import { releaseBrowserControl } from '../services/mcp/browserControlLock.js';
 const log = createLogger('SESSION');
@@ -167,12 +166,6 @@ export const handleSessionIdle = async (sessionState: SessionState): Promise<voi
     await channelOnSessionIdle(sessionState).catch(err => {
       log.error('Channel delivery error:', err);
     });
-
-    // Cloud chat relay: if this session is a desktop→cloud remote chat, send the
-    // finished reply back to the desktop. No-op for normal/local sessions.
-    if (sessionState.username) {
-      void remoteChatOnSessionIdle(sessionState.sessionId, sessionState.username);
-    }
 
     clearAllPendingMessages(sessionState);
     // Stale mappings would cause writes to wrong DB messages on next turn

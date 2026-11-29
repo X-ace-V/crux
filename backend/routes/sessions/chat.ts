@@ -2,7 +2,6 @@
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import { globalState } from '../../state.js';
 import { sendSSE } from '../../services/sse.js';
-import { relayChatToCloud, registerPendingCloudChat, cancelPendingCloudChat } from '../../services/cloud/remoteChatRelay.js';
 import {
   getSession,
   createSession,
@@ -101,7 +100,6 @@ interface ChatBody {
   mcpIds?: string[];
   imageModel?: string;  // 'gemini' | 'openai' - user's preferred image gen model
   variant?: string;     // Reasoning effort level - passed to OpenCode session.prompt()
-  runtime?: 'local' | 'cloud'; // Where to run this chat; only honored when the session row is first created
   bashMode?: 'no_access' | 'full_access'; // Per-session bash gate (desktop/overlay). Re-asserted each turn so a re-spawned session keeps the user's choice; defaults to no_access.
   surface?: 'overlay' | 'desktop'; // Which UI sent the turn; overlay build turns are remapped to the quick-actions assistant agent
 }
@@ -311,7 +309,6 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
     mcpIds = [],
     imageModel,
     variant,
-    runtime = 'local',
     bashMode,
     surface,
   } = req.body;
@@ -342,7 +339,7 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
 
   const chatSlug = (req as any).authUser?.slug;
   // The authed user's cruxUserId — stamped onto early-return error/idle events
-  // and the pending cloud-chat record so the events.ts per-user filter can
+  // so the events.ts per-user filter can
   // attribute them to their owner even before a session exists in the live map.
   const chatOwnerId = (req as any).authUser?.id as string | undefined;
   // opencode Zen/Go (first-party gateway) are always allowed past the key gate
@@ -378,75 +375,6 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
     ensureUserDataDir(chatSlug);
     ensureMarkdownMemoryFiles(chatSlug);
     // DB context is already bound by the global onRequest hook (server.ts).
-  }
-
-  // ── Cloud runtime: relay to the paired cloud device instead of running
-  // OpenCode locally. The session's stored runtime wins; a brand-new chat
-  // trusts the request body. The cloud runs the turn and the reply streams
-  // back through the desktop's bridge consumer (handleRemoteChatReplyOnDesktop).
-  {
-    const existingForRuntime = await getSession(sessionId);
-    const effectiveRuntime = existingForRuntime?.runtime ?? runtime;
-    if (effectiveRuntime === 'cloud') {
-      // The cloud device has no local model server — local providers (Ollama
-      // etc.) only exist on this machine. Reject rather than relay a turn that
-      // would fail with provider-not-found on the cloud side.
-      if (localEndpoint) {
-        sendSSE('error', {
-          sessionId,
-          message: `${localEndpoint.name} runs only on this computer. Pick a cloud model (Gemini, OpenAI, …) to chat on Crux Cloud.`,
-          ...(chatOwnerId && { ownerCruxUserId: chatOwnerId }),
-        });
-        sendSSE('session_idle', { idle: true, sessionId, ...(chatOwnerId && { ownerCruxUserId: chatOwnerId }) });
-        return reply.send({ status: 'local_model_on_cloud' });
-      }
-      // The opencode family (opencode / opencode-go / the synthetic opencode-free)
-      // runs through the local opencode runtime — cloud devices don't provision
-      // the opencode Zen/Go/Free gateway. Reject rather than relay a turn that
-      // would fail with an opaque 400 on the cloud side. startsWith so any
-      // un-remapped synthetic id is covered too (old clients can still send these).
-      if (provider.startsWith('opencode')) {
-        sendSSE('error', {
-          sessionId,
-          message: `opencode models run on your device and aren't available in cloud chats. Pick a cloud provider model, or switch this chat to local.`,
-          ...(chatOwnerId && { ownerCruxUserId: chatOwnerId }),
-        });
-        sendSSE('session_idle', { idle: true, sessionId, ...(chatOwnerId && { ownerCruxUserId: chatOwnerId }) });
-        return reply.send({ status: 'opencode_on_cloud' });
-      }
-      if (!existingForRuntime) {
-        try {
-          await createSession(sessionId, 'sandbox', null, null, chatSlug || null, null, 'cloud');
-        } catch { /* race: another request inserted the row first */ }
-      }
-      const userMessageId = `user-${Date.now()}`;
-      const assistantMessageId = `assistant-${Date.now()}`;
-      await addMessages(sessionId, [
-        {
-          id: userMessageId,
-          role: 'user',
-          content: message,
-          ...(hasImages && { images: images!.map((img) => ({ id: img.id, name: img.name })) }),
-        },
-        { id: assistantMessageId, role: 'assistant', finalText: '', parts: [] },
-      ]);
-      const requestId = `rc-${Date.now()}-${userMessageId}`;
-      registerPendingCloudChat(requestId, { sessionId, assistantMessageId, username: chatSlug || '', ownerCruxUserId: chatOwnerId || '' });
-      const { delivered, reason } = await relayChatToCloud({ requestId, sessionId, message, model, provider, images });
-      if (!delivered) {
-        cancelPendingCloudChat(requestId);
-        sendSSE('error', {
-          sessionId,
-          message: reason === 'cloud-offline'
-            ? 'Your Crux Cloud is offline. Start your cloud device and try again.'
-            : 'Could not reach your Crux Cloud.',
-          ...(chatOwnerId && { ownerCruxUserId: chatOwnerId }),
-        });
-        sendSSE('session_idle', { idle: true, sessionId, ...(chatOwnerId && { ownerCruxUserId: chatOwnerId }) });
-        return reply.send({ status: 'cloud_unreachable', reason });
-      }
-      return reply.send({ status: 'relayed', runtime: 'cloud' });
-    }
   }
 
   // Local endpoints (Ollama/LM Studio) run on the user's own machine — if the
@@ -487,9 +415,7 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
 
     // A resumed session already has files in its stored sandbox. Reuse it so the
     // new turn writes ALONGSIDE the existing files instead of spawning a fresh
-    // throwaway sandbox (which strands the originals — the bug that made
-    // cloud-mode sessions "lose" their earlier files on the next message; local
-    // dodges it via the resume route, which already reuses the sandbox).
+    // throwaway sandbox (which would strand the originals).
     const priorSession = await getSession(sessionId);
     const priorSandbox = priorSession?.sandboxPath ?? null;
 
@@ -531,7 +457,7 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
         // returns 403 ("file owner missing") on adopted sessions until the
         // first message gets persisted.
         try {
-          await createSession(sessionId, 'sandbox', null, activeState.sandboxPath, chatSlug || null, null, runtime);
+          await createSession(sessionId, 'sandbox', null, activeState.sandboxPath, chatSlug || null);
         } catch (err) {
           // Race: another concurrent request may have inserted the row first.
           // Fail-soft — the row exists, that's all we cared about.
@@ -643,7 +569,7 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
       // Wrap createSession so a failing INSERT surfaces with a clear cause
       // instead of a downstream "Session not found" with no clue why.
       try {
-        session = await createSession(sessionId, mode, activeState.folderPath, activeState.sandboxPath, activeState.username, null, runtime);
+        session = await createSession(sessionId, mode, activeState.folderPath, activeState.sandboxPath, activeState.username);
       } catch (err) {
         log.error(`Failed to create DB session row for ${sessionId}:`, err);
         throw err;

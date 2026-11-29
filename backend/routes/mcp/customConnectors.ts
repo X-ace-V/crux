@@ -4,7 +4,6 @@
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import { markConnectorConnected, disconnectConnector } from '../../services/mcp/connectors.js';
 import { getMCPAuthConfig, MCP_AUTH_CONFIGS, isCustomMCP, addCustomMCP, getCustomMCPs, updateCustomMCP, removeCustomMCP } from '../../services/mcp/mcpAuth.js';
-import { notifyConnectorsChanged } from '../../services/cloud/deviceSync.js';
 import { log, getActiveClient } from './shared.js';
 import type { MCPParams } from '../../types/routes.js';
 
@@ -63,9 +62,6 @@ export const addCustomMCPRoute = async (
   try {
     const config = addCustomMCP(username, { name, url, command, args, env, clientId, clientSecret, localOnly });
     await markConnectorConnected(userId, id);
-    // Remote custom MCPs sync to the cloud device; local-stdio ones are filtered
-    // out by getConnectorsSnapshot (machine-bound), so this is safe for both.
-    notifyConnectorsChanged(username);
 
     return { success: true, mcp: sanitizeCustomMCP(config) };
   } catch (err) {
@@ -103,7 +99,6 @@ export const updateCustomMCPRoute = async (
   if (!updated) {
     return reply.code(500).send({ error: 'Failed to update custom MCP' });
   }
-  notifyConnectorsChanged(username);
 
   return { success: true, mcp: sanitizeCustomMCP(updated) };
 };
@@ -130,7 +125,6 @@ export const deleteCustomMCPRoute = async (
 
   removeCustomMCP(username, id);
   await disconnectConnector(userId, id);
-  notifyConnectorsChanged(username);
 
   log.info(`Deleted custom MCP: ${id}`);
   return { success: true };

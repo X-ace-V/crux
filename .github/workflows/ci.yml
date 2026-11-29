@@ -12,10 +12,6 @@ jobs:
     defaults:
       run:
         working-directory: backend
-    env:
-      # prisma.config.ts resolves this at `prisma generate` time (postinstall).
-      # Generate never connects to a database, so a placeholder satisfies it.
-      DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
     steps:
       - uses: actions/checkout@v4
 
@@ -25,17 +21,14 @@ jobs:
           cache: npm
           cache-dependency-path: backend/package-lock.json
 
-      # postinstall runs `prisma generate`, so tsc gets Prisma client types
       - name: Install dependencies
         run: npm ci
 
-      # Hosted build correctness: exactly what Render will compile
       - name: Typecheck
         run: npx tsc --noEmit
 
-      # Local (Electron-bundled) backend build. Also exercises the
-      # forbidden-imports guard, so Neon/hosted-only code can never leak
-      # into the shipped installer.
+      # Electron-bundled backend build. Also exercises the forbidden-imports
+      # guard, so analytics/hosted-era packages can never leak into the installer.
       - name: Build local bundle
         run: |
           node esbuild.local.cjs

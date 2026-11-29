@@ -259,7 +259,7 @@ const createTablesOn = (database: Database.Database) => {
     CREATE INDEX IF NOT EXISTS idx_user_facts_key ON user_facts(category, fact_key, status);
     CREATE INDEX IF NOT EXISTS idx_user_facts_source ON user_facts(source_session);
 
-    -- ── MCP connector state, per-user (replaces hosted Postgres UserMcpConnection) ──
+    -- ── MCP connector state, per-user ──
     -- One row per connector the user has authorized. auth_data_enc holds the
     -- AES-GCM-encrypted JSON payload (OAuth tokens, API keys) - encryption key
     -- comes from the per-install ENCRYPTION_KEY (see C17 / lib/encryption.ts).
@@ -275,13 +275,9 @@ const createTablesOn = (database: Database.Database) => {
       updated_at TEXT NOT NULL
     );
 
-    -- ── Channel pairings (local mirror of the hosted channelLink table) ──
+    -- ── Channel pairings ──
     -- One row per (channelType, channelUserId) describing how a Discord/TG/WA
-    -- user maps onto this Crux user's local sessions. Lives only on local
-    -- because per-user channel state is processed locally now (the bridge
-    -- delivers messages here for AI processing). Hosted's Postgres
-    -- channelLink stays the master record of WHO is linked; this table is
-    -- the per-user processing-side cache.
+    -- user maps onto this Crux user's local sessions.
     CREATE TABLE IF NOT EXISTS channel_pairings (
       channel_type TEXT NOT NULL,
       channel_user_id TEXT NOT NULL,
@@ -356,9 +352,8 @@ const createTablesOn = (database: Database.Database) => {
     // Column already exists — ignore
   }
 
-  // Migration: add runtime — where a session executes, 'local' (this device)
-  // or 'cloud' (the user's paired VPS). Stamped once at creation; immutable.
-  // Existing rows default to 'local'.
+  // Migration: add runtime. Legacy: 'cloud' rows came from the dropped cloud
+  // agent (the chat lived on a VPS); getSessionsPaginated hides them.
   try {
     database.exec(`ALTER TABLE sessions ADD COLUMN runtime TEXT NOT NULL DEFAULT 'local'`);
     log.info('Added runtime column to sessions table');
@@ -489,8 +484,8 @@ const migrateMemoryTablesDropCascade = (database: Database.Database): void => {
 
 const prepareStatementsOn = (database: Database.Database): PreparedStatements => ({
   insertSession: database.prepare(`
-    INSERT INTO sessions (id, user_id, title, mode, folder_path, sandbox_path, opencode_session_id, opencode_project_id, origin_channel, runtime, created_at, updated_at)
-    VALUES (@id, @userId, @title, @mode, @folderPath, @sandboxPath, @opencodeSessionId, @opencodeProjectId, @originChannel, @runtime, @createdAt, @updatedAt)
+    INSERT INTO sessions (id, user_id, title, mode, folder_path, sandbox_path, opencode_session_id, opencode_project_id, origin_channel, created_at, updated_at)
+    VALUES (@id, @userId, @title, @mode, @folderPath, @sandboxPath, @opencodeSessionId, @opencodeProjectId, @originChannel, @createdAt, @updatedAt)
   `),
   getSession: database.prepare(`SELECT * FROM sessions WHERE id = ?`),
   getAllSessions: database.prepare(`SELECT * FROM sessions ORDER BY created_at DESC`),
@@ -609,7 +604,6 @@ const rowToSession = (row: any, messages: Message[]): ChatSession => ({
   opencodeSessionId: row.opencode_session_id,
   opencodeProjectId: row.opencode_project_id,
   originChannel: row.origin_channel ?? null,
-  runtime: row.runtime ?? 'local',
   provider: row.provider ?? null,
   model: row.model ?? null,
   cost: row.cost ?? 0,
@@ -719,9 +713,6 @@ export const createSession = async (
   // Stamped once here; never overwritten when the chat is later resumed from a
   // different channel. NULL for sessions created in the app.
   originChannel: 'whatsapp' | 'telegram' | 'discord' | 'email' | null = null,
-  // Where this session executes: 'local' (this device) or 'cloud' (paired VPS).
-  // Stamped once here; immutable for the life of the session.
-  runtime: 'local' | 'cloud' = 'local'
 ): Promise<ChatSession> => {
   const { stmts } = active();
   const now = new Date().toISOString();
@@ -735,7 +726,6 @@ export const createSession = async (
     opencodeSessionId: null,
     opencodeProjectId: null,
     originChannel,
-    runtime,
     createdAt: now,
     updatedAt: now,
   });
@@ -745,7 +735,6 @@ export const createSession = async (
     id, userId, title: null, mode, folderPath, sandboxPath,
     opencodeSessionId: null, opencodeProjectId: null,
     originChannel,
-    runtime,
     createdAt: now, updatedAt: now, messages: [],
   };
 };
@@ -792,7 +781,8 @@ export const getSessionsPaginated = async (
   // Live-assist sessions live in the same `sessions` table but are managed
   // entirely by the live-assist module — they must NEVER appear in the
   // normal-agent chat history (sidebar, overlay normal-mode search).
-  const conditions: string[] = ["s.user_id = ?", "s.mode != 'live-assist'"];
+  // runtime='cloud' rows are stubs left by the dropped cloud agent (no local history).
+  const conditions: string[] = ["s.user_id = ?", "s.mode != 'live-assist'", "s.runtime = 'local'"];
   const params: any[] = [userId];
 
   if (cursor) {
@@ -1836,13 +1826,7 @@ export const deleteAllUserFacts = async (): Promise<number> => {
   return result.changes;
 };
 
-// Telegram & Discord link functions (backed by hosted Postgres / ChannelLink)
-// have been moved to services/storage/channelLinks.ts so this SQLite module
-// stays runtime-agnostic. Update imports accordingly:
-//   old: from '../services/storage/database.js'
-//   new: from '../services/storage/channelLinks.js'
-
-// ── MCP Connection State (per-user, replaces hosted UserMcpConnection) ──
+// ── MCP Connection State (per-user) ──
 
 export interface McpConnectionRow {
   connectorId: string;
@@ -1912,12 +1896,9 @@ export const deleteMcpConnection = (connectorId: string): boolean => {
   return result.changes > 0;
 };
 
-// ── Channel Pairings (local mirror of hosted channelLink table) ──
-// Used by channels/pairingStore.ts on the local runtime to track which
-// Discord/Telegram/WhatsApp users this Crux user has interacted with, plus
-// their currently-bound opencode session. Hosted's Postgres channelLink stays
-// the master record of who-is-linked-to-who; this table is the per-user
-// processing-side cache the bridge consumer reads/writes.
+// ── Channel Pairings ──
+// Used by channels/pairingStore.ts to track which Discord/Telegram/WhatsApp
+// users are linked to this Crux user, plus their currently-bound opencode session.
 
 export interface ChannelPairingRow {
   channelType: string;

@@ -5,11 +5,9 @@ import type { FastifyRequest, FastifyReply } from 'fastify';
 import crypto from 'crypto';
 import axios from 'axios';
 import { markConnectorConnected, saveConnectorAuthData } from '../../services/mcp/connectors.js';
-import { enqueueOAuthDelivery } from '../../services/mcp/oauthQueue.js';
 import { getMCPAuthConfig, generateCustomOAuthUrl, exchangeCodeForToken, saveGoogleCredentials, verifyCustomOAuthState } from '../../services/mcp/mcpAuth.js';
 import { runPreflightAfterConnect } from './googleByok.js';
 import { authResultPage } from '../../utils/authPages.js';
-import { getPublicBackendUrl } from '../../utils/publicBackendUrl.js';
 import { getLocalBackendUrl } from '../../utils/localBackendUrl.js';
 import {
   log,
@@ -86,38 +84,22 @@ export function generatePKCE(): { codeVerifier: string; codeChallenge: string } 
   return { codeVerifier, codeChallenge };
 }
 
-export function getOAuthCallbackUrl(mcpId?: string): string {
-  // localOnly opencode_oauth providers (Canva) only allowlist *loopback*
-  // redirect URIs — our public hosted callback (api.crux.org.in) is rejected
-  // with "Invalid redirect URI. It must be from an allowed host." So their
-  // callback terminates on the LOCAL backend's loopback address instead. The
-  // DCR + PKCE state for these is created in this same local process (the
-  // /connect route), so the loopback callback can resolve it.
-  //
-  // Distinct path (`local-callback`) so it doesn't collide with the hosted
-  // `/opencode-oauth/callback` when BOTH route groups register in the unified
-  // dev process (CRUX_RUNTIME unset) — same reason the Google BYOK callback
-  // uses its own path. See routes/local.ts.
-  if (mcpId && getMCPAuthConfig(mcpId)?.localOnly) {
-    return `${getLocalBackendUrl()}/api/mcp/opencode-oauth/local-callback`;
-  }
-  return `${getPublicBackendUrl()}/api/mcp/opencode-oauth/callback`;
+// Both callbacks terminate on this local backend's loopback address (paths
+// registered in routes/local.ts and exempted in auth/localRequestGuard.ts).
+export function getOAuthCallbackUrl(_mcpId?: string): string {
+  return `${getLocalBackendUrl()}/api/mcp/opencode-oauth/local-callback`;
 }
+
+export const getCustomOAuthCallbackUrl = (): string =>
+  `${getLocalBackendUrl()}/api/mcp/google/oauth/callback`;
 
 // ── Route Handlers ──
 
 // GET /api/mcp/:id/oauth/start — handles both custom_oauth and opencode_oauth.
 // Called via authenticated AJAX from the renderer (cookies attach), returns
 // { authUrl } as JSON. The renderer opens that URL in the system browser.
-//
-// Why JSON-not-redirect: opencode_oauth needs DCR + PKCE state stored in
-// pendingOAuthFlows (in-process Map). When the system browser later hits
-// /api/mcp/opencode-oauth/callback, the lookup must succeed against the
-// SAME process that stored the state. Driving this whole flow through the
-// hosted backend (renderer AJAX → hosted DCR → hosted callback) keeps
-// state in one process. Previously the local Electron-bundled backend's
-// connect handler did DCR locally and the callback ran on hosted, so the
-// nonce was never findable in production.
+// opencode_oauth keeps DCR + PKCE state in pendingOAuthFlows (in-process Map),
+// which the loopback callback in this same process resolves.
 export const mcpOAuthStartRoute = async (
   req: FastifyRequest<{ Params: MCPParams }>,
   reply: FastifyReply,
@@ -132,7 +114,7 @@ export const mcpOAuthStartRoute = async (
   }
 
   if (config.authType === 'custom_oauth') {
-    const callbackUrl = `${getPublicBackendUrl()}/api/mcp/oauth/callback`;
+    const callbackUrl = getCustomOAuthCallbackUrl();
     const url = await generateCustomOAuthUrl(id, callbackUrl, userId);
     if (!url) {
       return reply.code(500).send({ error: 'Failed to generate OAuth URL' });
@@ -221,19 +203,9 @@ export const mcpOAuthCallbackRoute = async (
   }
 
   // Rebuild the exact redirect_uri the provider saw on the auth request — token
-  // exchange fails with invalid_grant ("Bad Request") if these don't match
-  // byte-for-byte. Derive it from a fixed, configured value (NOT the request
-  // Host/x-forwarded-host header — a spoofed host must not be able to steer the
-  // token exchange):
-  //   • gmail uses the local BYOK loopback flow, whose auth URL was built with
-  //     getLocalBackendUrl()/api/mcp/google/oauth/callback (routes/local.ts +
-  //     googleByok.ts:localCallbackUrl). The port comes from CRUX_BACKEND_PORT,
-  //     not a request header, so it's not spoofable.
-  //   • every other custom_oauth connector authorizes against the hosted public
-  //     callback.
-  const callbackUrl = mcpId === 'gmail'
-    ? `${getLocalBackendUrl()}/api/mcp/google/oauth/callback`
-    : `${getPublicBackendUrl()}/api/mcp/oauth/callback`;
+  // exchange fails with invalid_grant if these don't match byte-for-byte. The
+  // port comes from CRUX_BACKEND_PORT, not a request header, so it's not spoofable.
+  const callbackUrl = getCustomOAuthCallbackUrl();
 
   try {
     const tokens = await exchangeCodeForToken(mcpId, code, callbackUrl, userId);
@@ -285,12 +257,6 @@ export const mcpOAuthCallbackRoute = async (
     if (mcpId === 'gmail') {
       void runPreflightAfterConnect(userId);
     }
-
-    // Hand the freshly-issued token to the user's local backend so it can
-    // store the encrypted copy in its own SQLite. C20 drops the hosted-side
-    // saveConnectorAuthData write above; until then both sides hold the data
-    // (hosted as the legacy fallback, local as the new authoritative store).
-    enqueueOAuthDelivery(userId, { mcpId, payload: credentialsPayload });
 
     return reply.type('text/html').send(authResultPage('success'));
   } catch (err) {
@@ -392,8 +358,6 @@ export const opencodeOAuthCallbackRoute = async (
 
     await markConnectorConnected(userId, mcpId);
     log.info(`OpenCode OAuth: ${mcpId} authorized successfully`);  // userId dropped - opaque UUID still PII at info
-
-    enqueueOAuthDelivery(userId, { mcpId, payload: credentialsPayload });
 
     return reply.type('text/html').send(authResultPage('success'));
   } catch (err) {

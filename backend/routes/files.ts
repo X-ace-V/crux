@@ -6,24 +6,6 @@ import ignore from 'ignore';
 import { getSession } from '../services/session/sessionManager.js';
 import { getSession as getDbSession } from '../services/storage/database.js';
 import AdmZip from 'adm-zip';
-import { isCloudDevice } from '../config/deviceKind.js';
-import { hasActiveCloudPairing } from '../services/cloud/deviceSync.js';
-import {
-  queryCloudFileList,
-  queryCloudFileContent,
-  queryCloudFileWrite,
-  queryCloudFilesZip,
-  queryCloudFileDownload,
-  queryCloudCreate,
-  queryCloudRename,
-  queryCloudDelete,
-} from '../services/cloud/remoteQueryRelay.js';
-
-// Desktop only: should this read also consult the paired cloud device? Cloud /
-// channel-started sessions hold their files on the cloud device, not here.
-const cloudConsult = (username: string | undefined): username is string =>
-  !!username && !isCloudDevice() && hasActiveCloudPairing(username);
-
 // Directories always excluded from listing — harness-owned dirs (.crux-*) are
 // kept here as a belt-and-braces guard in case legacy copies still exist in a
 // user's project from before skills moved to the bundled path.
@@ -110,7 +92,7 @@ async function resolveSessionRoots(sessionId: string): Promise<string[]> {
   return [];
 }
 
-// ── Reusable cores (shared by the HTTP routes and the cloud query relay) ──
+// ── Reusable cores ──
 
 // Walk a session's roots and return the deduped file list. Returns null when the
 // session has no resolvable / existing directory. No ownership/HTTP concerns —
@@ -173,14 +155,6 @@ export const listFilesRoute = async (
   const { sessionId } = request.params;
   const userSlug = (request as any).authUser?.slug;
   const dbSession = await getDbSession(sessionId);
-
-  // Cloud-runtime / cloud-only sessions: files live on the paired cloud device.
-  // Proxy the listing there. Fall through to local handling only if the cloud
-  // is unreachable AND a local copy exists.
-  if ((!dbSession || dbSession.runtime === 'cloud') && cloudConsult(userSlug)) {
-    const remote = await queryCloudFileList(sessionId);
-    if (remote) return reply.send(remote);
-  }
 
   // Ownership check (sessions store slug as userId).
   const userCuid = (request as any).authUser?.id;
@@ -246,12 +220,8 @@ const MIME_TYPES: Record<string, string> = {
   webm: 'video/webm',
 };
 
-// Preview read caps. A local session is just a localhost disk read, so it can
-// be generous; a cloud session streams the file over the device relay, so keep
-// that bounded. The route uses the local cap; the cloud relay responder
-// (remoteQueryRelay) passes PREVIEW_MAX_CLOUD.
+// Preview read cap.
 export const PREVIEW_MAX_LOCAL = 25 * 1024 * 1024;
-export const PREVIEW_MAX_CLOUD = 12 * 1024 * 1024;
 
 const mb = (bytes: number) => `${Math.round(bytes / (1024 * 1024))}MB`;
 
@@ -259,8 +229,8 @@ type ReadFileResult =
   | { ok: true; content: string; encoding: 'base64' | 'utf-8'; mimeType: string }
   | { ok: false; status: number; error: string };
 
-// Resolve + read one file within a session's roots. Shared by the HTTP route and
-// the cloud query relay. No ownership/HTTP concerns — callers handle those.
+// Resolve + read one file within a session's roots. No ownership/HTTP
+// concerns — callers handle those.
 export async function readSessionFileContent(
   sessionId: string,
   filePath: string,
@@ -330,12 +300,6 @@ export const readFileRoute = async (
   const userSlug = (request as any).authUser?.slug;
   const dbSession = await getDbSession(sessionId);
 
-  // Cloud-runtime / cloud-only sessions: read the file from the cloud device.
-  if ((!dbSession || dbSession.runtime === 'cloud') && cloudConsult(userSlug)) {
-    const remote = await queryCloudFileContent(sessionId, filePath);
-    if (remote) return reply.send(remote);
-  }
-
   // Ownership check — sessions store slug as userId
   const userCuid = (request as any).authUser?.id;
   const fileOwnerMissing = !dbSession?.userId;
@@ -361,9 +325,8 @@ export const readFileRoute = async (
 // non-existent paths — this edits files the user is already viewing, it does
 // not create new ones.
 
-// Overwrite an existing text file within a session's roots. Shared by the HTTP
-// route and the cloud query relay. No ownership/HTTP concerns — callers handle
-// those.
+// Overwrite an existing text file within a session's roots. No ownership/HTTP
+// concerns — callers handle those.
 export async function writeSessionFileContent(
   sessionId: string,
   filePath: string,
@@ -440,17 +403,6 @@ export const writeFileRoute = async (
   const userSlug = (request as any).authUser?.slug;
   const dbSession = await getDbSession(sessionId);
 
-  // Cloud-runtime / cloud-only sessions: the file lives on the cloud device, so
-  // relay the write there.
-  if ((!dbSession || dbSession.runtime === 'cloud') && cloudConsult(userSlug)) {
-    const result = await queryCloudFileWrite(sessionId, filePath, content);
-    if (result) {
-      if (result.ok) return reply.send({ success: true });
-      return reply.status(result.status).send({ error: result.error });
-    }
-    // Cloud unreachable — fall through to local handling.
-  }
-
   // Ownership check — sessions store slug as userId
   const userCuid = (request as any).authUser?.id;
   const fileOwnerMissing = !dbSession?.userId;
@@ -526,12 +478,8 @@ export const fileNativePathRoute = async (
 };
 
 // ── Raw download + zip ──
-// Kept under 24 MB so the base64-encoded payload fits the 32 MB cloud relay body
-// limit when proxied from the cloud device.
-// Download/stream caps (raw bytes — used for images, PDFs, binaries, zips).
-// Same local-vs-cloud reasoning as the preview caps above.
+// Download/stream cap (raw bytes — used for images, PDFs, binaries, zips).
 export const DOWNLOAD_MAX_LOCAL = 50 * 1024 * 1024;
-export const DOWNLOAD_MAX_CLOUD = 24 * 1024 * 1024;
 
 const DOWNLOAD_MIME: Record<string, string> = {
   ...MIME_TYPES,
@@ -641,12 +589,6 @@ export const downloadFileRoute = async (
       .header('Content-Disposition', `attachment; filename="${filename.replace(/"/g, '')}"`)
       .send(Buffer.from(base64, 'base64'));
 
-  if ((!dbSession || dbSession.runtime === 'cloud') && cloudConsult(userSlug)) {
-    const remote = await queryCloudFileDownload(sessionId, filePath);
-    if (remote && remote.ok) return sendBytes(remote.base64, remote.mimeType, remote.filename);
-    if (remote && !remote.ok) return reply.status(remote.status).send({ error: remote.error });
-  }
-
   const userCuid = (request as any).authUser?.id;
   const fileOwnerMissing = !dbSession?.userId;
   const fileUserMismatch = dbSession?.userId && userSlug && dbSession.userId !== userSlug && dbSession.userId !== userCuid;
@@ -671,12 +613,6 @@ export const zipFilesRoute = async (
       .header('Content-Type', 'application/zip')
       .header('Content-Disposition', `attachment; filename="${filename}"`)
       .send(Buffer.from(base64, 'base64'));
-
-  if ((!dbSession || dbSession.runtime === 'cloud') && cloudConsult(userSlug)) {
-    const remote = await queryCloudFilesZip(sessionId);
-    if (remote && remote.ok) return sendZip(remote.base64, remote.filename);
-    if (remote && !remote.ok) return reply.status(remote.status).send({ error: remote.error });
-  }
 
   const userCuid = (request as any).authUser?.id;
   const fileOwnerMissing = !dbSession?.userId;
@@ -764,15 +700,6 @@ const makeCreateRoute = (kind: 'file' | 'folder') => async (
   const userSlug = (request as any).authUser?.slug;
   const dbSession = await getDbSession(sessionId);
 
-  // Cloud session: create on the cloud device.
-  if ((!dbSession || dbSession.runtime === 'cloud') && cloudConsult(userSlug)) {
-    const remote = await queryCloudCreate(sessionId, relPath, kind);
-    if (remote) {
-      if (remote.ok) return reply.send({ success: true });
-      return reply.status(remote.status).send({ error: remote.error });
-    }
-  }
-
   const userCuid = (request as any).authUser?.id;
   const fileOwnerMissing = !dbSession?.userId;
   const fileUserMismatch = dbSession?.userId && userSlug && dbSession.userId !== userSlug && dbSession.userId !== userCuid;
@@ -842,14 +769,6 @@ export const renameEntryRoute = async (
   const userSlug = (request as any).authUser?.slug;
   const dbSession = await getDbSession(sessionId);
 
-  if ((!dbSession || dbSession.runtime === 'cloud') && cloudConsult(userSlug)) {
-    const remote = await queryCloudRename(sessionId, from, to);
-    if (remote) {
-      if (remote.ok) return reply.send({ success: true });
-      return reply.status(remote.status).send({ error: remote.error });
-    }
-  }
-
   const userCuid = (request as any).authUser?.id;
   const fileOwnerMissing = !dbSession?.userId;
   const fileUserMismatch = dbSession?.userId && userSlug && dbSession.userId !== userSlug && dbSession.userId !== userCuid;
@@ -895,14 +814,6 @@ export const deleteEntryRoute = async (
 
   const userSlug = (request as any).authUser?.slug;
   const dbSession = await getDbSession(sessionId);
-
-  if ((!dbSession || dbSession.runtime === 'cloud') && cloudConsult(userSlug)) {
-    const remote = await queryCloudDelete(sessionId, relPath);
-    if (remote) {
-      if (remote.ok) return reply.send({ success: true });
-      return reply.status(remote.status).send({ error: remote.error });
-    }
-  }
 
   const userCuid = (request as any).authUser?.id;
   const fileOwnerMissing = !dbSession?.userId;

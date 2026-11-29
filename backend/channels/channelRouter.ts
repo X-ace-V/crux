@@ -21,7 +21,7 @@ import {
   getSession as getDbSession,
   updateSession,
 } from '../services/storage/database.js';
-import { getProviderKeysForChannel } from '../services/storage/apiKeys.js';
+import { getAllProviderKeys } from '../services/storage/apiKeys.js';
 import { getDynamicDefaults, NO_CHAT_PROVIDER_HELP } from '../config/modelConfig.js';
 import { generateSandboxSystemPrompt } from '../services/session/systemPrompt.js';
 import { buildMarkdownMemoryPrompt, ensureMarkdownMemoryFiles } from '../services/memory/markdownMemory.js';
@@ -35,14 +35,9 @@ import { formatAIResponse, splitMessage } from './responseFormatter.js';
 import { isCommand, parseCommand } from './commandParser.js';
 import { getUser, bindSession, ensureApprovedUser, invalidateUserCache, seedUserCache } from './pairingStore.js';
 import { consumePendingClaim } from './whatsapp/pendingClaim.js';
-import { getLinkedTelegramUser, getLinkedDiscordUser } from '../services/storage/channelLinks.js';
 import { executeCommand } from './commandHandlers.js';
 import { sendCreatedFiles } from './responseHelpers.js';
-import { setCleanupSessionQueue, resolveSlug, seedSlugCache } from './sessionHelpers.js';
-import { isExplicitHostedRuntime } from '../config/runtime.js';
-import { isCloudDevice } from '../config/deviceKind.js';
-import { enqueueChannelMessage, getSubscriberRegistry, getPresence, findSubscriberBySlug } from '../services/channels/bridgeQueue.js';
-import { interceptHostedCommand, recordStickyPin, noticeFailover, offlineNoticeText } from './hostedDeviceRouting.js';
+import { setCleanupSessionQueue, resolveSlug } from './sessionHelpers.js';
 import type {
   ChannelAdapter,
   ChannelMessage,
@@ -59,7 +54,7 @@ const log = createLogger('CHANNEL');
 
 // Short, stable tag derived from (channelType, rawMessageId) so every log line
 // for a single inbound DM correlates. Grep one tag and you see the whole
-// pipeline: hosted intake → bridge → local handler → AI session → reply POST.
+// pipeline: intake → AI session → reply.
 const traceTag = (msg: ChannelMessage): string => {
   const id = String(msg.rawMessageId ?? 'no-id').slice(-10);
   return `[${msg.channelType}:${id}]`;
@@ -68,13 +63,8 @@ const traceTag = (msg: ChannelMessage): string => {
 // ── Adapter Registry ──
 // Keyed by `${ownerCruxUserId}:${channelType}` so multiple Crux users each
 // run their own isolated adapter instance (their own bot / their own phone
-// pair). LOCAL runtime registers its RemoteChannelAdapter proxies under the
-// LOCAL_OWNER sentinel — the local installation only ever has one user.
-//
-// SHARED_OWNER holds the deploy-wide bot (TELEGRAM_BOT_TOKEN /
-// DISCORD_BOT_TOKEN env): Telegram allows exactly one getUpdates poller per
-// token, so one instance serves every user — per-user isolation lives in the
-// ChannelLink layer, not in the adapter instance.
+// pair). LOCAL_OWNER is the sentinel for the single local user.
+// SHARED_OWNER is a bot shared by every owner (one getUpdates poller per token).
 
 export const LOCAL_OWNER = '__local__';
 export const SHARED_OWNER = '__shared__';
@@ -159,11 +149,7 @@ export const registerAdapter = (adapter: ChannelAdapter): void => {
   };
 
   // Convert button presses into synthetic command messages and route them
-  // through the same pipeline as text. On the split-runtime hosted/local
-  // setup, this is what carries the press across the bridge — without it the
-  // press would resolve on hosted (which has no per-user API keys / DB) and
-  // /provider, /sessions, /projects all falsely reported empty after the user
-  // tapped a numbered menu reply.
+  // through the same pipeline as text.
   adapter.onButtonPress = (userId: string, buttonId: string) => {
     const text = buttonIdToCommandText(buttonId);
     if (!text) {
@@ -189,7 +175,7 @@ export const registerAdapter = (adapter: ChannelAdapter): void => {
 // Returns the adapter for the given (Crux owner, channel) pair. Falls back to
 // the SHARED_OWNER deploy-wide bot, then to the LOCAL_OWNER-registered adapter
 // for the same channelType so callers that don't know about per-user keying
-// (legacy paths, local bridge consumer) still resolve correctly.
+// still resolve correctly.
 export const getAdapter = (
   ownerCruxUserId: string,
   channelType: ChannelType,
@@ -332,13 +318,13 @@ type AuthStrategy = (msg: ChannelMessage) => Promise<boolean>;
 
 const CHANNEL_AUTH: Record<ChannelType, AuthStrategy> = {
   telegram: async (msg) => {
-    const linked = await getLinkedTelegramUser(msg.channelUserId);
-    if (!linked) {
+    const linked = await getUser('telegram', msg.channelUserId);
+    if (!linked?.cruxUserId) {
       log.debug(`Telegram user ${msg.channelUserId} not linked - dropping message`);
       return false;
     }
     // Fire-and-forget — lastMessageAt update should never block message processing
-    ensureApprovedUser('telegram', msg.channelUserId, msg.displayName, linked.userId).catch(() => {});
+    ensureApprovedUser('telegram', msg.channelUserId, msg.displayName, linked.cruxUserId).catch(() => {});
     return true;
   },
   email: async (msg) => {
@@ -399,8 +385,8 @@ const CHANNEL_AUTH: Record<ChannelType, AuthStrategy> = {
     return false;
   },
   discord: async (msg) => {
-    const linked = await getLinkedDiscordUser(msg.channelUserId);
-    if (!linked) {
+    const linked = await getUser('discord', msg.channelUserId);
+    if (!linked?.cruxUserId) {
       log.debug(`Discord user ${msg.channelUserId} not linked - dropping message`);
       return false;
     }
@@ -411,11 +397,10 @@ const CHANNEL_AUTH: Record<ChannelType, AuthStrategy> = {
 
 const handleIncomingMessage = async (msg: ChannelMessage): Promise<void> => {
   const tag = traceTag(msg);
-  // Never log message content OR the raw channelUserId here — hosted is
-  // multi-tenant, and channelUserId is PII for some channels (a WhatsApp phone
-  // number). The trace tag correlates this message's pipeline; the resolved
+  // Never log message content OR the raw channelUserId here — channelUserId
+  // is PII for some channels (a WhatsApp phone number). The trace tag correlates this message's pipeline; the resolved
   // internal cruxUserId is logged once auth passes. Content → length only.
-  log.info(`${tag} hosted intake (len=${(msg.text ?? '').length})`);
+  log.info(`${tag} intake (len=${(msg.text ?? '').length})`);
     // Telegram message_ids are per-chat integers, not globally unique — keying
   // on rawMessageId alone collides across users at scale and silently drops messages.
   const dedupKey = `${msg.channelType}:${msg.channelUserId}:${msg.rawMessageId}`;
@@ -460,175 +445,7 @@ const handleIncomingMessage = async (msg: ChannelMessage): Promise<void> => {
   const { markUserActive } = await import('../services/storage/activeUsers.js');
   markUserActive(slug);
 
-  // ── Production split-runtime fork ──
-  // When this process is the hosted-only half (CRUX_RUNTIME=hosted on Render),
-  // we don't have the user's files / API keys / opencode session — those live
-  // on a device the user owns: their desktop and/or their self-hosted cloud
-  // container. Bridge the message to ONE of them for processing. If neither
-  // is online (no SSE subscriber), tell the user via the bot adapter and
-  // stop. In dev (CRUX_RUNTIME unset → unified process) we fall through to
-  // in-process routeApprovedMessage like before.
-  if (isExplicitHostedRuntime() && channelUser?.cruxUserId) {
-    // Device-routing commands (/agent) and merged catalog menus (/projects,
-    // /sessions) are answered from hosted itself — no bridge round-trip. A
-    // menu pick comes back as `/agent <kind> /<command>`: the pin is set here
-    // and the wrapped command continues to the chosen device below.
-    const intercept = await interceptHostedCommand(msg, adapter, channelUser);
-    if (intercept.handled) {
-      log.info(`${tag} handled on hosted (device routing / merged catalog)`);
-      return;
-    }
-    if (intercept.rewrittenText) {
-      msg = { ...msg, text: intercept.rewrittenText, isCommand: true };
-    }
-
-    const pinned = intercept.pinnedOverride ?? channelUser.pinnedDevice ?? null;
-    const routedMsg = msg;
-
-    // Stale-identity fallback: the channelLink row and a device's JWT can
-    // disagree on cruxUserId when the account was deleted/recreated or the
-    // link was made under an older generation (unlink deletes by the CURRENT
-    // userId, so a stale row survives every unlink+relink). Slug is @unique
-    // per account, so a live subscriber under the same slug is the same
-    // human — deliver there instead of bouncing every message offline.
-    let bridgeUserId = channelUser.cruxUserId;
-    const presence = getPresence(bridgeUserId);
-    if (!presence.desktop && !presence.cloud) {
-      const bySlug = findSubscriberBySlug(slug);
-      if (bySlug && bySlug !== bridgeUserId) {
-        log.warn(
-          `${tag} channelLink cruxUserId=${bridgeUserId} has no live device; ` +
-          `falling back to subscriber ${bySlug} matched by slug=${slug} (stale link/token - re-link to silence this)`,
-        );
-        bridgeUserId = bySlug;
-      }
-    }
-
-    const { delivered, target } = enqueueChannelMessage(bridgeUserId, slug, routedMsg, {
-      pinned,
-      // Ack timeout fired seconds after delivery and the message moved to the
-      // other device: keep the pin honest and tell the user what happened —
-      // they decide if/when to switch back (we never force-switch).
-      onRerouted: (from, to) => {
-        recordStickyPin(channelUser, to);
-        noticeFailover(adapter, routedMsg, from, to);
-      },
-      // Ack timeout fired and NO other device was online — surfaces after the
-      // synchronous delivered:false window, so it sends its own notice.
-      onUndeliverable: () => {
-        adapter.sendTextMessage(routedMsg.channelUserId, offlineNoticeText())
-          .catch((err) => log.warn(`offline-notice send failed: ${(err as Error)?.message}`));
-      },
-    });
-    if (delivered) {
-      log.info(`${tag} bridged → ${target} SSE listener for ${slug}`);
-      // Sticky routing: the conversation follows the device that actually got
-      // the message. A device coming back online never steals it back — only
-      // the user (via /agent) or a failover moves the pin.
-      if (target) recordStickyPin(channelUser, target);
-      return;
-    }
-    // Print the cruxUserId we tried to deliver to AND the cruxUserIds that ARE
-    // currently subscribed. If our target is missing entirely → SSE consumer
-    // never connected (check local logs for CHAN-BRIDGE-LOCAL). If others are
-    // present but ours isn't → channelLink.cruxUserId no longer matches the
-    // logged-in account's userId (stale link row, re-pair to fix).
-    const registry = getSubscriberRegistry();
-    log.warn(
-      `bridge offline-notice: target=${channelUser.cruxUserId} slug=${slug} ` +
-      `subscribers=[${registry.subscribers.map((s) => `${s.cruxUserId}(${s.username})`).join(',') || 'none'}]`,
-    );
-    await adapter.sendTextMessage(
-      msg.channelUserId,
-      offlineNoticeText(),
-    ).catch((err) => log.warn(`offline-notice send failed: ${(err as Error)?.message}`));
-    return;
-  }
-
   await runWithUserDb(slug, () => routeApprovedMessage(msg, adapter));
-};
-
-// ── Bridged-message entry point (LOCAL runtime) ──
-// Hosted validates channelLink + resolves the Crux user before pushing into
-// the bridge queue, so by the time we get here we already have a trusted
-// (cruxUserId, username) pair from the BridgedChannelMessage envelope. This
-// path skips the prisma-backed CHANNEL_AUTH check (would throw on local
-// since prisma is stubbed there) and the hosted resolveSlug round-trip.
-//
-// What it still does, by design:
-//   • Dedup on rawMessageId — the bridge may redeliver if its SSE listener
-//     reconnects during a flush, and we don't want to re-run a session
-//     creation for the same message.
-//   • ensureApprovedUser to make sure the local channel_pairings row exists
-//     so resolveSession's getUser/bindSession lookups find it.
-//   • markUserActive + runWithUserDb so the rest of the pipeline (commands,
-//     AI session, response delivery) is scoped to the right per-user SQLite.
-export const handleBridgedMessage = async (
-  msg: ChannelMessage,
-  cruxUserId: string,
-  username: string,
-): Promise<void> => {
-  const tag = traceTag(msg);
-  log.info(`${tag} local received from bridge (cruxUser=${cruxUserId} slug=${username})`);
-    const dedupKey = `${msg.channelType}:${msg.channelUserId}:${msg.rawMessageId}`;
-  if (processedMessages.has(dedupKey)) {
-    log.info(`${tag} dropped - duplicate on local (already processed)`);
-    return;
-  }
-  processedMessages.set(dedupKey, Date.now());
-
-  // Local runtime: the bridge consumer hands us the cruxUserId from the
-  // envelope, but the RemoteChannelAdapter is registered under LOCAL_OWNER.
-  // getAdapter() falls back to LOCAL_OWNER when the exact (user,channel) key
-  // isn't present.
-  const adapter = getAdapter(cruxUserId, msg.channelType);
-  if (!adapter) {
-    log.warn(`${tag} dropped - no adapter registered on local for ${msg.channelType}`);
-    return;
-  }
-
-  // Seed so resolveSlug() inside the pipeline returns immediately without
-  // hitting the (stubbed) prisma client on local.
-  seedSlugCache(cruxUserId, username);
-
-  const { markUserActive } = await import('../services/storage/activeUsers.js');
-  markUserActive(username);
-
-  // Stamp owner on the bridged message so downstream code (binding creation,
-  // adapter resolution) can find the right adapter.
-  if (!msg.ownerCruxUserId) msg.ownerCruxUserId = cruxUserId;
-
-  // ensureApprovedUser → upsertChannelPairing writes to the per-user SQLite,
-  // which requires an active runWithUserDb context. Same for routeApprovedMessage's
-  // session/AI/reply path. Wrap them BOTH in one runWithUserDb so the local pairing
-  // upsert no longer throws "No active database" on the first DM through this
-  // process (the bug that silently swallowed every channel reply prior to this).
-  try {
-    await runWithUserDb(username, async () => {
-      await ensureApprovedUser(msg.channelType, msg.channelUserId, msg.displayName, cruxUserId);
-      log.info(`${tag} local pairing ensured - entering routing`);
-      await routeApprovedMessage(msg, adapter);
-    });
-    log.info(`${tag} routeApprovedMessage returned cleanly`);
-  } catch (err) {
-    log.error(`${tag} bridged-message handler threw:`, err);
-  }
-};
-
-// Per-(channel,user) serialized entry — bridge consumer feeds events here
-// instead of calling handleBridgedMessage directly so two messages from the
-// same Discord user don't race each other through session creation.
-export const enqueueBridgedMessage = (
-  msg: ChannelMessage,
-  cruxUserId: string,
-  username: string,
-): void => {
-  const queueKey = `${msg.channelType}:${msg.channelUserId}`;
-  const prev = userQueues.get(queueKey) ?? Promise.resolve();
-  const next = prev.then(() => handleBridgedMessage(msg, cruxUserId, username)).catch((err) => {
-    log.error(`Error processing bridged message from ${queueKey}:`, err);
-  });
-  userQueues.set(queueKey, next);
 };
 
 const routeApprovedMessage = async (
@@ -725,7 +542,7 @@ const firePrompt = async (
     return;
   }
 
-  const storedKeys = getProviderKeysForChannel(sessionState.username);
+  const storedKeys = getAllProviderKeys(sessionState.username);
   log.info(`${tag} firePrompt: ${storedKeys.length} provider key(s) configured for ${sessionState.username}`);
   // User may have switched provider/model via /provider or /model commands mid-session
   let provider: string | undefined = sessionState.currentProvider;
@@ -970,7 +787,7 @@ const resolveSession = async (msg: ChannelMessage): Promise<SessionState | null>
       return null;
     }
 
-    const storedKeys = getProviderKeysForChannel(resolvedUsername);
+    const storedKeys = getAllProviderKeys(resolvedUsername);
     const { provider, model } = getDynamicDefaults(() => storedKeys);
 
     // Log the auth posture before we hand off to opencode — when smCreateSession
@@ -993,12 +810,8 @@ const resolveSession = async (msg: ChannelMessage): Promise<SessionState | null>
     sessionsNeedingTitle.add(sessionId);
 
     // DB context is already bound by handleIncomingMessage's runWithUserDb wrapper.
-    // Stamp runtime by device: a channel chat created on the cloud container is a
-    // 'cloud' session, so the desktop classifies it correctly (cloud-first reads,
-    // file/image proxy) when it surfaces in the merged sidebar.
     await dbCreateSession(
       sessionId, 'sandbox', null, sessionState.sandboxPath, resolvedUsername, msg.channelType,
-      isCloudDevice() ? 'cloud' : 'local',
     );
 
     if (sessionState.client && sessionState.opencodeSession && provider && model) {

@@ -5,8 +5,6 @@
 // (checked timing-safe by auth/localRequestGuard.ts for every /api/internal/* route).
 
 import type { FastifyRequest, FastifyReply } from 'fastify';
-import { getBootstrapToken } from '../auth/localTokenValidator.js';
-import { HOSTED_URL } from '../config/hostedUrl.js';
 import { createLogger } from '../utils/logger.js';
 import { getSessionBySpawnId } from '../services/session/sessionManager.js';
 import { getConnectedMCPList } from '../services/mcp/mcp.js';
@@ -26,35 +24,6 @@ export const isLoopback = (req: FastifyRequest): boolean => {
   const ip = req.ip;
   // trustProxy is off on the local server, so req.ip is the socket peer, not X-Forwarded-For.
   return ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1';
-};
-
-// GET /api/internal/bridge-debug
-// Loopback-only proxy to hosted's /api/channels/bridge/_debug (cloud-device
-// path, removed in T4). Reuses the installed bootstrap JWT so the caller doesn't have to obtain it
-// out-of-band. One curl from the user's terminal answers the "is my Crux
-// app's SSE listener actually registered on hosted?" question.
-export const bridgeDebugRoute = async (
-  req: FastifyRequest,
-  reply: FastifyReply,
-) => {
-  if (!isLoopback(req)) {
-    return reply.code(403).send({ error: 'Loopback only' });
-  }
-  const token = getBootstrapToken();
-  if (!token) {
-    return reply.code(409).send({ error: 'No hosted relay token cached' });
-  }
-  const url = `${HOSTED_URL.replace(/\/$/, '')}/api/channels/bridge/_debug`;
-  try {
-    const res = await fetch(url, {
-      method: 'GET',
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    const body = await res.text();
-    reply.code(res.status).type('application/json').send(body);
-  } catch (err) {
-    reply.code(502).send({ error: 'Failed to reach hosted', detail: (err as Error)?.message });
-  }
 };
 
 // ── Connector self-service (find_connectors / use_connector plugin tools) ──

@@ -43,9 +43,8 @@ export async function revokeUpstreamAuth(userId: string, id: string): Promise<vo
     const refreshToken = creds.refreshToken as string | undefined;
     if (!accessToken && !refreshToken) return;
 
-    // ── GitHub — OAuth App token deletion (needs the app's client credentials,
-    // which only exist on the hosted backend; skipped on local where they're
-    // absent). ──
+    // ── GitHub — OAuth App token deletion (needs the app's client credentials;
+    // skipped when they're absent). ──
     if (id === 'github') {
       if (config.clientId && config.clientSecret && accessToken) {
         const basic = Buffer.from(`${config.clientId}:${config.clientSecret}`).toString('base64');

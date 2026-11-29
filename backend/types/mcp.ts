@@ -31,8 +31,8 @@ export interface MCPInfo {
   available?: boolean;
   requiresExtension?: boolean;
   setupInstructions?: string;
-  // True for machine-bound connectors that can't run on the cloud device. The
-  // plus menu hides these when the chat runtime is 'cloud'.
+  // Machine-bound connector (acts on this PC). Only fed the dropped cloud agent's
+  // filtering; T6 decides whether to keep it.
   localOnly?: boolean;
   // BYOK-aware connectors (currently just Google Workspace) attach a per-
   // service capability map computed by preflight, so the UI can show
@@ -64,9 +64,7 @@ export interface MCPAuthConfig {
   requiresExtension?: boolean;
   setupInstructions?: string;
   // Machine-bound connectors (computer-use, Chrome extension, any local-stdio
-  // custom MCP) that act on the user's physical PC. NEVER synced to or run on
-  // the cloud device — they only make sense on the desktop. See
-  // isCloudCapableConnector() in mcpAuth.ts.
+  // custom MCP) that act on the user's physical PC.
   localOnly?: boolean;
 }
 
@@ -87,8 +85,7 @@ export interface CustomMCPConfig {
   // adding it (local vs public), but this stored value is ALWAYS the resolved
   // truth = userChoice OR auto-detection (loopback/private URL or stdio). So a
   // user who marks a localhost URL "public" still gets localOnly=true here.
-  // Never synced to / run on the cloud device when true. See
-  // isMachineBoundCustomMCP() in services/mcp/mcpAuth.ts.
+  // See isMachineBoundCustomMCP() in services/mcp/mcpAuth.ts.
   localOnly?: boolean;
 }
 

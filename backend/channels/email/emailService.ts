@@ -1,5 +1,5 @@
 // channels/email/emailService.ts
-// The EMAIL ChannelAdapter. Runs on the hosted half: keeps an IMAP IDLE
+// The EMAIL ChannelAdapter. Keeps an IMAP IDLE
 // connection to the user's dedicated agent mailbox, turns inbound mail into
 // ChannelMessages, and sends the agent's replies back as threaded SMTP mail.
 //
@@ -9,15 +9,29 @@
 // context (subject, last Message-ID, References) is held in memory by this
 // instance — which both receives and sends — and the reply recipient is always
 // the owner's address. So a reply-chain = one chat session and a fresh email =
-// a new session, while the only hosted email state is the one EmailAccount row.
+// a new session.
 
 import { ImapFlow } from 'imapflow';
 import type { FetchMessageObject } from 'imapflow';
 import nodemailer, { type Transporter } from 'nodemailer';
 import { simpleParser } from 'mailparser';
 import type { ChannelAdapter, ChannelMessage, ChannelType, MenuItem } from '../../types/channel.js';
-import type { EmailAccountRow } from '../../services/storage/emailAccounts.js';
-import { updateEmailLastSeenUid, markEmailConnected } from '../../services/storage/emailAccounts.js';
+
+// The mailbox this service watches. shortcut: no local store yet (the hosted
+// Postgres table is gone), so lastSeenUid/connected are not persisted; T7 adds one.
+export interface EmailAccountRow {
+  cruxUserId: string;
+  agentAddress: string;
+  ownerAddress: string;
+  imapHost: string;
+  imapPort: number;
+  smtpHost: string;
+  smtpPort: number;
+  secret: string;
+  verified: boolean;
+  connected: boolean;
+  lastSeenUid: number;
+}
 import { sendSSE } from '../../services/sse.js';
 import { createLogger, errMsg } from '../../utils/logger.js';
 import {
@@ -139,7 +153,6 @@ export class EmailService implements ChannelAdapter {
       const box = client.mailbox;
       const uidNext = typeof box === 'object' && box ? box.uidNext ?? 1 : 1;
       this.lastSeenUid = Math.max(0, uidNext - 1);
-      await updateEmailLastSeenUid(this.account.cruxUserId, this.lastSeenUid).catch(() => {});
     }
 
     this.connected = true;
@@ -183,8 +196,7 @@ export class EmailService implements ChannelAdapter {
           log.warn(`failed to handle uid=${msg.uid}: ${errMsg(err)}`);
         }
         this.lastSeenUid = Math.max(this.lastSeenUid, msg.uid);
-        await updateEmailLastSeenUid(this.account.cruxUserId, this.lastSeenUid).catch(() => {});
-      }
+        }
     } finally {
       this.processing = false;
       if (this.rerun) { this.rerun = false; void this.processNew(); }
@@ -346,7 +358,6 @@ export class EmailService implements ChannelAdapter {
     this.client = null;
     this.transport = null;
     this.threadCtx.clear();
-    await markEmailConnected(this.account.cruxUserId, false).catch(() => {});
     sendSSE('email_status', { status: 'disconnected', ownerCruxUserId: this.account.cruxUserId });
     log.info(`Email channel shut down for ${maskEmail(this.account.agentAddress)}`);
   }

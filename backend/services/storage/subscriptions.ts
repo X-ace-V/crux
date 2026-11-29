@@ -77,21 +77,6 @@ const save = (data: SubscriptionsData, userId?: string): void => {
   if (userId) cache.delete(userId);
 };
 
-// Cloud-sync hook — same pattern as apiKeys.setApiKeysChangedListener. The
-// desktop registers this at startup to push the encrypted snapshot to the
-// user's cloud device. A plain callback (not an import) keeps this module free
-// of cloud/network deps and import cycles.
-type SubscriptionsChangedListener = (userId?: string) => void;
-let changedListener: SubscriptionsChangedListener | null = null;
-
-export const setSubscriptionsChangedListener = (listener: SubscriptionsChangedListener | null): void => {
-  changedListener = listener;
-};
-
-const notifyChanged = (userId?: string): void => {
-  try { changedListener?.(userId); } catch { /* sync must never break a token write */ }
-};
-
 /** Provider ids the user has a connected subscription for. */
 export const getConnectedSubscriptionIds = (userId?: string): string[] => {
   return Object.keys(load(userId));
@@ -153,7 +138,6 @@ export const saveSubscription = (
   };
   save(data, userId);
   log.info(`Saved subscription for ${providerId} (${models.length} model(s))`);
-  notifyChanged(userId);
 };
 
 /** Entitled model ids captured for a connected sub (empty if none stored). */
@@ -167,20 +151,17 @@ export const setSubscriptionModels = (providerId: string, models: string[], user
   if (!data[providerId]) return;
   data[providerId] = { ...data[providerId], models };
   save(data, userId);
-  notifyChanged(userId);
 };
 
 /**
  * Refresh the stored access/refresh/expires from a newer token opencode wrote to
  * its auth.json (it rotates these on refresh). Preserves methodLabel/connectedAt.
- * No-op + false if the provider isn't connected. Does NOT fire the change
- * listener by default — call with notify=true only on a user-visible change.
+ * No-op + false if the provider isn't connected.
  */
 export const updateSubscriptionToken = (
   providerId: string,
   token: SubscriptionToken,
   userId?: string,
-  notify = false,
 ): boolean => {
   const data = load(userId);
   const existing = data[providerId];
@@ -192,7 +173,6 @@ export const updateSubscriptionToken = (
     expires: token.expires,
   };
   save(data, userId);
-  if (notify) notifyChanged(userId);
   return true;
 };
 
@@ -202,32 +182,5 @@ export const deleteSubscription = (providerId: string, userId?: string): boolean
   delete data[providerId];
   save(data, userId);
   log.info(`Deleted subscription for ${providerId}`);
-  notifyChanged(userId);
   return true;
-};
-
-// ── Cloud sync (mirrors apiKeys getModelsSnapshot / replaceAllProviderKeys) ──
-
-/** Raw encrypted snapshot — safe to ship through config sync as-is (still ciphertext). */
-export const getSubscriptionsSnapshot = (userId?: string): SubscriptionsData => {
-  return { ...load(userId) };
-};
-
-/**
- * Full-replace from a synced snapshot (cloud device applying a config_sync).
- * The blob is already-encrypted ciphertext from the desktop and the cloud device
- * shares the sync secret, so it is stored verbatim. Deliberately does NOT fire
- * the change listener — the desktop is the single writer; echoing back would loop.
- */
-export const replaceAllSubscriptions = (
-  subscriptions: SubscriptionsData,
-  userId?: string,
-): void => {
-  const data: SubscriptionsData = {};
-  for (const [id, value] of Object.entries(subscriptions ?? {})) {
-    if (!isSubscriptionProvider(id) || !value?.access || !value?.refresh) continue;
-    data[id] = value;
-  }
-  save(data, userId);
-  log.info(`Replaced subscriptions from sync (${Object.keys(data).length} provider(s))`);
 };

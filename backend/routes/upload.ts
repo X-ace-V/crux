@@ -10,9 +10,6 @@ import ffprobePath from 'ffprobe-static';
 import { getUserPaths } from '../config.js';
 import { getSession as smGetSession } from '../services/session/sessionManager.js';
 import { saveUploadedImage, getUploadedImageFromDb } from '../services/browser-extension/extensionDb.js';
-import { isCloudDevice } from '../config/deviceKind.js';
-import { hasActiveCloudPairing } from '../services/cloud/deviceSync.js';
-import { queryCloudImage } from '../services/cloud/remoteQueryRelay.js';
 import { createLogger } from '../utils/logger.js';
 import type { UploadedImage } from '../types/routes.js';
 
@@ -328,18 +325,6 @@ export const getImageRoute = async (
   }
 
   if (!image) {
-    // Cloud mode: the agent generated this image on the paired cloud device,
-    // so its bytes never landed on this disk. Proxy-fetch them from the cloud.
-    if (!isCloudDevice() && hasActiveCloudPairing(username)) {
-      const remote = await queryCloudImage(id);
-      if (remote) {
-        const buffer = Buffer.from(remote.data, 'base64');
-        return reply
-          .header('Content-Type', remote.mimeType)
-          .header('Cache-Control', `private, max-age=${UPLOAD_CACHE_MAX_AGE_SECONDS}`)
-          .send(buffer);
-      }
-    }
     return reply.code(404).send({ error: 'File not found' });
   }
 

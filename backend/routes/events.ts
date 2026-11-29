@@ -32,8 +32,7 @@ export const eventsRoute = (req: FastifyRequest, reply: FastifyReply): void => {
 
   const { raw } = reply;
 
-  // Only reflect the Origin into ACAO if it passes the CORS allowlist (same
-  // check the HTTP layer uses in server-hosted.ts). Never echo an arbitrary
+  // Only reflect the Origin into ACAO if it passes the CORS allowlist . Never echo an arbitrary
   // origin alongside Allow-Credentials — that would defeat the allowlist.
   const requestOrigin = req.headers.origin;
   const originAllowed = requestOrigin
@@ -60,8 +59,8 @@ export const eventsRoute = (req: FastifyRequest, reply: FastifyReply): void => {
 
   // ── Per-user event scoping ──
   // globalState.sseClients is process-global and sendSSE() broadcasts every
-  // event to every client, so on hosted multi-tenant a client would otherwise
-  // receive (and, on reconnect, replay) other tenants' streams. Wrap this
+  // event to every client, so a client could otherwise
+  // receive (and, on reconnect, replay) other users' streams. Wrap this
   // client's write so it only ever emits events belonging to the authed user:
   // an event is owned by whoever owns its session (SSE payloads carry
   // sessionId), matched against the caller's slug/id — the same identity
@@ -83,13 +82,13 @@ export const eventsRoute = (req: FastifyRequest, reply: FastifyReply): void => {
     if (!data || typeof data !== 'object') return true;
     const sid = data.sessionId;
     // Explicit owner stamp — put on events whose session is NOT in the live
-    // map: cloud-relay re-emits and early-return errors (they carry the owning
+    // map: early-return errors (they carry the owning
     // user's cruxUserId, the same value we compare as clientId).
     const ownerId = data.ownerCruxUserId;
     if (typeof sid === 'string') {
       const owner = globalState.sessions.get(sid);
       if (owner) return owner.username === clientSlug || owner.userId === clientId;
-      // Session not in the live map. This is EITHER (a) a cloud session or an
+      // Session not in the live map. This is EITHER (a) an
       // early-return error whose owner we can still identify via the explicit
       // stamp, OR (b) a torn-down local session whose events linger in the
       // shared 2-min replay buffer. For (a) attribute by the stamp; for (b),
@@ -141,8 +140,7 @@ export const eventsRoute = (req: FastifyRequest, reply: FastifyReply): void => {
 
   // Send state snapshot so reconnecting clients are up-to-date. This is the
   // LOCAL-side events route — single user per local installation, so we
-  // resolve exactly the local-runtime adapter (registered under LOCAL_OWNER);
-  // getAdapter's shared-bot fallback would leak the hosted deploy bot here.
+  // resolve exactly the adapter registered under LOCAL_OWNER.
   const telegram = getOwnedAdapter(LOCAL_OWNER, 'telegram');
   const discord = getOwnedAdapter(LOCAL_OWNER, 'discord');
   const whatsapp = getOwnedAdapter(LOCAL_OWNER, 'whatsapp');

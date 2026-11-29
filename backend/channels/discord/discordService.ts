@@ -16,8 +16,7 @@ import type { ChannelAdapter, ChannelMessage, ChannelType, MenuItem } from '../.
 import { sendSSE } from '../../services/sse.js';
 import { sendChannelError } from '../errors/channelErrors.js';
 import { saveDiscordConfig, type DiscordConfig } from './discordConfig.js';
-import { FRONTEND_URL } from '../../config.js';
-import { getLinkedDiscordUser } from '../../services/storage/channelLinks.js';
+import { getUser } from '../pairingStore.js';
 import { createLogger } from '../../utils/logger.js';
 
 const log = createLogger('DISCORD');
@@ -163,8 +162,8 @@ export class DiscordService implements ChannelAdapter {
       log.debug(`DM received from user ${userId}`);
 
       // Gate behind auth — only linked users can chat
-      const linked = await getLinkedDiscordUser(userId);
-      if (!linked) {
+      const linked = await getUser('discord', userId);
+      if (!linked?.cruxUserId) {
         await this.sendAuthPrompt(userId, message);
         return;
       }
@@ -267,23 +266,9 @@ export class DiscordService implements ChannelAdapter {
     });
   }
 
+  // shortcut: no way to pair yet (the hosted account link is gone), T7 adds a local pairing code.
   private async sendAuthPrompt(userId: string, message: Message): Promise<void> {
-    const linkUrl = `${FRONTEND_URL}/settings/connectors`;
-
-    await message.reply(
-      [
-        'Welcome to Crux AI!',
-        '',
-        'To use this bot, link your Discord account with Crux first:',
-        '',
-        `1. Go to ${linkUrl}`,
-        '2. Click **Connect** on Discord',
-        '3. Authorize with Discord',
-        '',
-        'Once linked, come back and start chatting!',
-      ].join('\n'),
-    );
-
+    await message.reply('This chat is not paired with Crux yet. Pair it from the Crux desktop app.');
     log.debug(`Auth prompt sent to ${userId}`);
   }
 

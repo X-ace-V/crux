@@ -1,6 +1,5 @@
 // utils/redact.ts
-// Keep PII out of logs. Hosted is a multi-tenant server — a user's real email
-// or phone must never be written to shared logs. Use these to mask to a hint,
+// Keep PII out of logs — a user's real email or phone must never be written to logs. Use these to mask to a hint,
 // or prefer an internal id (cruxUserId/sessionId) for correlation instead.
 
 // "alice@gmail.com" → "a***@gmail.com"

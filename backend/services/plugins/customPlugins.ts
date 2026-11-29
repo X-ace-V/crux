@@ -21,7 +21,6 @@ import { pathToFileURL } from 'url';
 import { build } from 'esbuild';
 import { getUserPaths } from '../../config.js';
 import { PROJECT_ROOT, childProcessEnv } from '../../config/env.js';
-import { isLocalRuntime } from '../../config/runtime.js';
 import { safeReadJSON, safeWriteJSON, ensureParentDir } from '../storage/storage.js';
 import { createLogger } from '../../utils/logger.js';
 import type { CustomPluginConfig, CustomPluginSourceType } from '../../types/plugins.js';
@@ -75,17 +74,6 @@ const bundlePlugin = async (
   id: string,
   input: { sourceType: CustomPluginSourceType; source?: string; code?: string },
 ): Promise<string> => {
-  // `code`/`path` plugins bundle arbitrary user-supplied source and are then
-  // load-checked with `await import()` (see validateBundle), which executes that
-  // code in this process. On the hosted, multi-tenant server that is authenticated
-  // RCE, and a `path` entry also reads any file on the server's disk. These paths
-  // are only safe on the single-user local/desktop runtime, so reject them here.
-  if (!isLocalRuntime()) {
-    throw new PluginInputError(
-      'Code and file-path plugins are only available on the desktop app. Use an npm package plugin here.',
-    );
-  }
-
   const outfile = bundleFilePath(username, id);
   ensureParentDir(outfile);
 

@@ -9,10 +9,6 @@
 //   - agents / browser-extension → extension-facing local API
 //   - internal → opencode plugin subprocess (localhost-only)
 //   - dev escape hatches → local SQLite maintenance
-//
-// Does NOT import: auth/auth.ts (better-auth), channels/*, routes/admin/*,
-// routes/oauth.ts (MCP OAuth callbacks with client secrets). Those belong
-// to routes/hosted.ts and the hosted backend.
 
 import type { FastifyInstance } from 'fastify';
 import { eventsRoute } from './events.js';
@@ -120,7 +116,7 @@ import { listFilesRoute, readFileRoute, writeFileRoute, fileNativePathRoute, dow
 import { listAgentsRoute, liveAgentsRoute } from './agents.js';
 import { rl } from '../middleware/rateLimit.js';
 import { registerBrowserExtensionRoutes } from './browser-extension/index.js';
-import { bridgeDebugRoute, listConnectorsRoute, activateConnectorRoute, deactivateConnectorRoute } from './internal.js';
+import { listConnectorsRoute, activateConnectorRoute, deactivateConnectorRoute } from './internal.js';
 import {
   listTagsRoute,
   forgetSessionRoute,
@@ -132,14 +128,10 @@ import {
   putSettingsProfileRoute,
 } from './settingsProfile.js';
 import { getDailyActivityRoute } from './activity.js';
-import { registerCloudDeviceLocalRoutes } from './cloudDevice.js';
 
 export const registerLocalRoutes = (fastify: FastifyInstance): void => {
   // SSE — rate limiting handled inside the handler (connection-based, not request-based)
   fastify.get('/api/events', { config: { rateLimit: false } }, eventsRoute);
-
-  // ── Cloud device (pairing code generation + status, desktop-side) ──
-  registerCloudDeviceLocalRoutes(fastify);
 
   // ── Heavy Tier ──
   fastify.post('/api/start-session', { config: { rateLimit: rl('heavy') } }, startSessionRoute);
@@ -177,7 +169,7 @@ export const registerLocalRoutes = (fastify: FastifyInstance): void => {
   fastify.post('/api/connectors/:service/disconnect', { config: { rateLimit: rl('write') } }, disconnectRoute);
   fastify.get('/api/connectors/:service/status', { config: { rateLimit: rl('read') } }, getStatusRoute);
 
-  // ── MCP (non-OAuth paths only — OAuth start/callback live in routes/hosted.ts) ──
+  // ── MCP ──
   fastify.get('/api/mcp/available', { config: { rateLimit: rl('read') } }, getAvailableMCPsRoute);
   fastify.get('/api/mcp/all', { config: { rateLimit: rl('read') } }, getAllMCPsRoute);
   fastify.get('/api/mcp/status', { config: { rateLimit: rl('read') } }, getMCPStatusRoute);
@@ -214,15 +206,11 @@ export const registerLocalRoutes = (fastify: FastifyInstance): void => {
   fastify.post('/api/mcp/google/recheck', { config: { rateLimit: rl('write') } }, recheckGoogleCapabilitiesRoute);
   fastify.get('/api/mcp/google/oauth/start', { config: { rateLimit: rl('write') } }, googleOauthStartRoute);
   // Google BYOK callback — runs locally because the token exchange needs the
-  // user-supplied client_secret stored in local SQLite. Distinct path from the
-  // hosted `/api/mcp/oauth/callback` (which still handles GitHub) so the
-  // combined dev process doesn't see a duplicate-route error.
+  // user-supplied client_secret stored in local SQLite.
   fastify.get('/api/mcp/google/oauth/callback', { config: { rateLimit: rl('unauthenticated') } }, mcpOAuthCallbackRoute);
 
   // localOnly opencode_oauth callback (Canva) — terminates here because Canva
-  // only allowlists loopback redirect URIs. Distinct path from the hosted
-  // `/api/mcp/opencode-oauth/callback` so the unified dev process doesn't see a
-  // duplicate-route error. Pairs with getOAuthCallbackUrl() in oauthFlows.ts.
+  // only allowlists loopback redirect URIs. Pairs with getOAuthCallbackUrl() in oauthFlows.ts.
   fastify.get('/api/mcp/opencode-oauth/local-callback', { config: { rateLimit: rl('unauthenticated') } }, opencodeOAuthCallbackRoute);
 
   // Connect/disconnect (plus menu — actually loads/unloads tools, one at a time)
@@ -315,7 +303,6 @@ export const registerLocalRoutes = (fastify: FastifyInstance): void => {
   fastify.get('/api/activity/daily', { config: { rateLimit: rl('read') } }, getDailyActivityRoute);
 
   // ── Internal (consumed by Electron main, not frontend) ──
-  fastify.get('/api/internal/bridge-debug', { config: { rateLimit: rl('read') } }, bridgeDebugRoute);
   // Connector self-service (opencode plugin subprocess → loopback only)
   fastify.get('/api/internal/connectors', { config: { rateLimit: rl('read') } }, listConnectorsRoute);
   fastify.post('/api/internal/connectors/:id/activate', { config: { rateLimit: rl('write') } }, activateConnectorRoute);

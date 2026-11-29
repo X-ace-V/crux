@@ -24,33 +24,6 @@ const USER_DB_FILE = 'crux.db';
 const INSTALL_TOKEN = backendSecret('CRUX_LOCAL_TOKEN') || '';
 if (!INSTALL_TOKEN) log.warn('CRUX_LOCAL_TOKEN is not set - every authenticated route will return 401');
 
-// ── Hosted relay JWT (cloud-device path only) ──
-// The headless cloud container installs a hosted-issued JWT here after pairing;
-// the bridge consumer / cloud sync use it to call hosted. Desktop never sets it.
-// Deleted with the cloud path in T4.
-let cachedBootstrapToken: string | null = null;
-type BootstrapListener = (token: string | null) => void;
-const bootstrapListeners = new Set<BootstrapListener>();
-
-export const setBootstrapToken = (token: string | null): void => {
-  if (cachedBootstrapToken === token) return;
-  cachedBootstrapToken = token;
-  log.info(token ? 'Bootstrap token installed' : 'Bootstrap token cleared');
-  for (const listener of bootstrapListeners) {
-    try { listener(token); } catch { /* listener errors mustn't break token install */ }
-  }
-};
-
-export const getBootstrapToken = (): string | null => cachedBootstrapToken;
-
-export const onBootstrapTokenChange = (listener: BootstrapListener): (() => void) => {
-  bootstrapListeners.add(listener);
-  if (cachedBootstrapToken) {
-    try { listener(cachedBootstrapToken); } catch { /* ignore */ }
-  }
-  return () => { bootstrapListeners.delete(listener); };
-};
-
 // ── Local identity ──
 
 const isUsableSlug = (slug: string): boolean =>
@@ -108,7 +81,7 @@ let localSlug: string | null = null;
 
 export const getLocalIdentity = () => {
   localSlug ??= resolveLocalSlug(CRUX_DATA_DIR);
-  return { id: localSlug, slug: localSlug, device: 'desktop' as const };
+  return { id: localSlug, slug: localSlug };
 };
 
 /** Binds the request to the local identity without a token check (OAuth callbacks, which carry signed state). */

@@ -9,13 +9,7 @@ import {
   saveTelegramConfig,
   type TelegramConfig,
 } from './telegramConfig.js';
-import {
-  completeTelegramLink,
-  getLinkedTelegramUser,
-  createTelegramAuthToken,
-  unlinkTelegramByTelegramUser,
-} from '../../services/storage/channelLinks.js';
-import { ensureApprovedUser } from '../pairingStore.js';
+import { getUser } from '../pairingStore.js';
 import { createLogger, errMsg } from '../../utils/logger.js';
 
 const log = createLogger('TELEGRAM');
@@ -130,58 +124,14 @@ export class TelegramService implements ChannelAdapter {
   }
 
   private setupMessageHandler(): void {
-    // Handle /start — Flow A (deep-link from web) or Flow B (direct Telegram access)
     this.bot.start(async (ctx) => {
-      const token = ctx.startPayload;
       const telegramUserId = ctx.from.id.toString();
       const displayName = buildDisplayName(ctx.from);
-
-      // Flow A: Web → Telegram deep-link with token
-      if (token) {
-        try {
-          const link = await completeTelegramLink(token, telegramUserId, displayName);
-          if (!link) {
-            ctx.reply('Link expired or invalid. Please generate a new one from the web interface.').catch(() => {});
-            return;
-          }
-
-          await ensureApprovedUser('telegram', telegramUserId, displayName, link.userId);
-          sendSSE('telegram_linked', { linkToken: token, telegramUserId });
-
-          ctx.reply('Connected to Crux AI! You can start chatting now.').catch(() => {});
-          log.info(`Deep-link paired: user ${telegramUserId}`);
-        } catch (err) {
-          log.error('Deep-link /start failed:', err);
-          ctx.reply('Something went wrong. Please try again from the web interface.').catch(() => {});
-        }
-        return;
-      }
-
-      // Flow B: No token — check if already linked
-      const existingLink = await getLinkedTelegramUser(telegramUserId);
-      if (existingLink) {
+      if (await this.isLinked(telegramUserId)) {
         ctx.reply('Welcome back! You can start chatting now.').catch(() => {});
         return;
       }
-
       this.sendAuthPrompt(telegramUserId, displayName, ctx);
-    });
-
-    this.bot.command('logout', async (ctx) => {
-      const telegramUserId = ctx.from.id.toString();
-      const displayName = buildDisplayName(ctx.from);
-
-      const linked = await getLinkedTelegramUser(telegramUserId);
-      if (!linked) {
-        ctx.reply('You are not currently linked to a Crux account.').catch(() => {});
-        return;
-      }
-
-      await unlinkTelegramByTelegramUser(telegramUserId);
-      sendSSE('telegram_unlinked', { telegramUserId });
-
-      ctx.reply('Your Crux account has been unlinked. Send any message to link again.').catch(() => {});
-      log.info(`User ${telegramUserId} unlinked via /logout`);
     });
 
     // Handle text messages (gated by auth)
@@ -386,49 +336,21 @@ export class TelegramService implements ChannelAdapter {
     });
   }
 
-  private async checkAuthOrPrompt(telegramUserId: string, displayName: string, ctx: any): Promise<boolean> {
-    const linked = await getLinkedTelegramUser(telegramUserId);
-    if (linked) return true;
+  private async isLinked(telegramUserId: string): Promise<boolean> {
+    return !!(await getUser('telegram', telegramUserId))?.cruxUserId;
+  }
 
+  private async checkAuthOrPrompt(telegramUserId: string, displayName: string, ctx: any): Promise<boolean> {
+    if (await this.isLinked(telegramUserId)) return true;
     await this.sendAuthPrompt(telegramUserId, displayName, ctx);
     return false;
   }
 
-  private async sendAuthPrompt(telegramUserId: string, displayName: string, ctx: any): Promise<void> {
-    const authToken = await createTelegramAuthToken(telegramUserId, displayName);
-    // The /telegram-auth/:token landing page lives on the backend (see
-    // routes/telegramAuthEntry.ts), so the bot link points at the API origin.
-    // FRONTEND_URL is reserved for the universal /auth/callback success page.
-    const { getPublicBackendUrl } = await import('../../utils/publicBackendUrl.js');
-    const authUrl = `${getPublicBackendUrl()}/telegram-auth/${authToken.linkToken}`;
-    const isHttps = authUrl.startsWith('https://');
-
-    const message = [
-      'Welcome to Crux AI! \u{1F916}',
-      '',
-      'To continue, you need to link your Telegram account with Crux.',
-      '',
-      isHttps
-        ? 'Click the button below to get started.'
-        : `Copy this link and open it in your browser:\n${authUrl}`,
-      '',
-      'This link will expire in 10 minutes.',
-    ].join('\n');
-
-    const options: any = {};
-    if (isHttps) {
-      options.parse_mode = 'HTML';
-      options.reply_markup = {
-        inline_keyboard: [
-          [{ text: '\u{1F517} Link Account', url: authUrl }],
-        ],
-      };
-    }
-
-    ctx.reply(message, options).catch((err: unknown) => {
+  // shortcut: no way to pair yet (the hosted web link flow is gone), T7 adds a local pairing code.
+  private async sendAuthPrompt(telegramUserId: string, _displayName: string, ctx: any): Promise<void> {
+    ctx.reply('This chat is not paired with Crux yet. Pair it from the Crux desktop app.').catch((err: unknown) => {
       log.error(`Failed to send auth prompt to ${telegramUserId}: ${errMsg(err)}`);
     });
-
     log.debug(`Auth prompt sent to user ${telegramUserId}`);
   }
 

@@ -49,16 +49,13 @@ const WINDOWS_KILL_TIMEOUT_MS = 2000;
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-// Two production environments with different files on disk:
-//   • hosted (Render) — source tree present, bundle absent (build:hosted is
-//     just tsc, never runs esbuild.plugin.cjs)
-//   • packaged Electron — bundle present; bundled `server.mjs` already inlines
+// Packaged Electron has the bundle; bundled `server.mjs` already inlines
 //     ../utils/logger and friends, so loading the .ts source would fail to
 //     resolve those imports (silently, opencode just skips the plugin).
-// Branching on NODE_ENV alone can't tell them apart (both are 'production'),
-// so we use process.resourcesPath — set only by Electron at runtime. When
+// NODE_ENV alone can't tell packaged from a production-mode dev run, so we use
+// process.resourcesPath — set only by Electron at runtime. When
 // present we are inside a packaged install; bundle is the only working option.
-// Outside Electron (dev tsx, hosted Render Node), use the .ts source so plugin
+// Outside Electron (dev tsx), use the .ts source so plugin
 // edits don't require a rebuild. Without this gate, every packaged-build AI
 // session loads zero custom tools and the user notices nothing — the plugin
 // failure is invisible because opencode doesn't surface plugin-load errors.

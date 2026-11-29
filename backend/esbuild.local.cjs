@@ -10,8 +10,8 @@
 //      postinstall electron-rebuild step deliver separately. Bundling them
 //      would force an extract at runtime and defeat asarUnpack.
 //   3. Forbidden-imports plugin fails the build if the import graph touches
-//      anything hosted-only. This prevents silently shipping Prisma +
-//      better-auth + Baileys (~30 MB of wire weight) into the local bundle.
+//      a package or file that must not ship (hosted-era DB/auth/payments
+//      packages, bot SDKs, analytics).
 //
 // Run:  node esbuild.local.cjs
 // Via:  npm run build:local
@@ -21,79 +21,34 @@ const path = require('path');
 
 // Packages that must NEVER appear in the local bundle's import graph.
 // Any transitive import triggers a build error with the offending chain.
+// The first group guards against re-adding the deleted hosted stack. The bot
+// SDKs stay out until T7 makes the channel services run locally.
 const FORBIDDEN_PACKAGES = [
   '@prisma/client',
   '@prisma/adapter-neon',
   '@neondatabase/serverless',
   'better-auth',
+  'resend',
   'baileys',
   'telegraf',
   'discord.js',
-  'resend',
   'nodemailer',
 ];
 
 // Relative path substrings that must never resolve in the local bundle.
-// These are files that transitively include forbidden packages OR ship the
-// user's OAuth client secrets / channel bot tokens.
-//
-// Note: items in SWAP_MAP below take precedence — those paths are silently
-// rewritten to a local stub instead of failing the build.
 const FORBIDDEN_PATHS = [
-  '/routes/admin/',
-  '/routes/auth/',
-  '/routes/hosted.ts',
-  '/routes/channels/bridge.ts',     // hosted-only — registers Postgres-backed bridge route handlers
   // No analytics, telemetry or version-policy code may ship: nothing about
   // usage or errors leaves the machine.
   '/services/analytics/',
   '/routes/analytics.ts',
   '/routes/versionPolicy.ts',
-  '/services/email/',
-  '/auth/auth.ts',
-  '/auth/authMiddleware.ts',
-  // Bot adapters bring in baileys / discord.js / telegraf — must stay
-  // hosted-only forever. The local backend talks to bots via the bridge.
-  // File-level exclusions (not whole dirs) so safe siblings — like
-  // whatsapp/pendingClaim.ts which channelRouter's auth strategy reads —
-  // can ship in the local bundle.
+  // Bot adapters bring in baileys / discord.js / telegraf (see above).
   '/channels/telegram/telegramService.ts',
   '/channels/telegram/telegramConfig.ts',
   '/channels/discord/discordService.ts',
   '/channels/discord/discordConfig.ts',
   '/channels/whatsapp/whatsappService.ts',
-  // Note: channelRouter.ts, channelProgress.ts, pairingStore.ts,
-  // sessionHelpers.ts, commandHandlers.ts, commandParser.ts,
-  // responseFormatter.ts, responseHelpers.ts USED to live here. They were
-  // either prisma-optional-refactored (pairingStore, sessionHelpers) or
-  // never actually imported Prisma — they got swept into FORBIDDEN_PATHS
-  // alongside the bot adapters in the original hosted-only design. Now
-  // that channels are processed locally via the bridge consumer, the
-  // local bundle needs them — they're allowed through.
-  // services/storage/channelLinks.ts is also reachable on the local side
-  // (statically imported by channelRouter for hosted-only auth strategies);
-  // it gets a swap-stub below rather than a hard block so the import
-  // resolves but any accidental call throws.
 ];
-
-// Path-substring → replacement path. When a resolved file path ends with the
-// key, the resolver returns the absolute path of the replacement instead.
-// Used to swap hosted-only modules with local-safe stubs when the call site
-// MUST keep working in the local bundle (just with reduced behavior).
-const SWAP_MAP = {
-  '/lib/prisma.ts': path.resolve(__dirname, 'lib/prisma.local-stub.ts'),
-  // channelLinks is the Postgres master record of who-is-linked. The local
-  // bundle's channelRouter statically imports its hosted-only auth helpers
-  // (getLinkedTelegramUser / getLinkedDiscordUser) — these are never called
-  // on the local side because handleBridgedMessage skips CHANNEL_AUTH, but
-  // the import has to resolve. The stub throws if any export is actually
-  // invoked so a routing bug surfaces fast instead of pretending to work.
-  '/services/storage/channelLinks.ts': path.resolve(__dirname, 'services/storage/channelLinks.local-stub.ts'),
-  // channelRouter.ts and channelProgress.ts USED to be swapped to no-op
-  // stubs here. Now that the local bundle runs the real channel pipeline
-  // (driven by the bridge consumer), the real modules are bundled in.
-  // connectors.ts and pairingStore.ts self-dispatch by runtime — no swap needed.
-};
 
 const forbiddenImportsPlugin = {
   name: 'forbidden-imports',
@@ -117,7 +72,7 @@ const forbiddenImportsPlugin = {
             return {
               errors: [{
                 text: `Forbidden import in local bundle: "${args.path}"`,
-                notes: [{ text: `Imported from ${args.importer}. This package is hosted-only. If the local backend genuinely needs it, update the plan — do not silently whitelist.` }],
+                notes: [{ text: `Imported from ${args.importer}. This package must not ship in the local bundle. If it genuinely needs to, update the plan — do not silently whitelist.` }],
               }],
             };
           }
@@ -134,20 +89,13 @@ const forbiddenImportsPlugin = {
       const resolved = path.resolve(importerDir, args.path).replace(/\\/g, '/');
       const resolvedAsTs = resolved.replace(/\.js$/, '.ts');
 
-      // Swap hosted-only modules with local-safe stubs.
-      for (const [needle, replacement] of Object.entries(SWAP_MAP)) {
-        if (resolvedAsTs.endsWith(needle)) {
-          return { path: replacement };
-        }
-      }
-
-      // Hard-block remaining forbidden paths.
+      // Hard-block forbidden paths.
       for (const forbiddenPath of FORBIDDEN_PATHS) {
         if (resolvedAsTs.includes(forbiddenPath)) {
           return {
             errors: [{
               text: `Forbidden local import: "${args.path}"`,
-              notes: [{ text: `Resolves to ${resolvedAsTs}, imported from ${args.importer}. This file is hosted-only or contains secrets that must not ship.` }],
+              notes: [{ text: `Resolves to ${resolvedAsTs}, imported from ${args.importer}. This file must not ship in the local bundle.` }],
             }],
           };
         }
@@ -183,8 +131,6 @@ esbuild.build({
     // external and ship esbuild + @esbuild/<platform> via extraResources.
     'esbuild',
   ],
-  // (CRUX_RUNTIME is set at runtime by the Electron spawner — no define needed,
-  // and defining it would conflict with server-local.ts's assignment of the var.)
   define: {
     // CJS has no import.meta — substitute every `import.meta.url` with a
     // banner-injected constant that points at the bundle file itself. This
@@ -194,13 +140,7 @@ esbuild.build({
   },
   // Physically delete every console.* and debugger statement from the bundled
   // local backend; no log strings ship to the user's PC.
-  //
-  // Exception: the cloud Docker image (CRUX_BUNDLE_KEEP_LOGS=1, set in the
-  // Dockerfile build stage). `docker logs` is the ONLY diagnostic surface a
-  // headless VPS user has — pairing failures, bridge status, key-sync results
-  // all have to be visible there. Logic stays bytecode-protected either way;
-  // this only keeps the log strings.
-  drop: process.env.CRUX_BUNDLE_KEEP_LOGS === '1' ? ['debugger'] : ['console', 'debugger'],
+  drop: ['console', 'debugger'],
   logLevel: 'info',
   plugins: [forbiddenImportsPlugin],
   banner: {

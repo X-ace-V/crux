@@ -24,7 +24,7 @@ import { createLogger } from '../../utils/logger.js';
 const log = createLogger('SKILLS');
 
 // Resolve the deploy target from the CALLER'S OWN session, not the legacy
-// global proxy (which returns an arbitrary tenant's session on hosted and would
+// global proxy (which returns an arbitrary session and could
 // deploy one user's skill into another user's folder).
 const resolveCallerFolderPath = (username?: string): string | null => {
   if (!username) return null;

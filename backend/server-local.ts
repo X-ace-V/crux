@@ -1,32 +1,12 @@
 // server-local.ts
-// Entry point for the Electron-bundled backend. Strips out everything that
-// requires Postgres, better-auth cookies or channel bot tokens. The esbuild config (esbuild.local.cjs) enforces this at
-// build time via a forbidden-imports plugin — if a refactor accidentally
-// pulls Prisma or `@neondatabase/serverless` into the local graph, the build
-// fails loudly instead of silently bloating the installer.
-//
-// Key differences from server-hosted.ts:
-//   - No Prisma / better-auth / channel adapters
-//   - No admin routes
-//   - Auth hook is localTokenValidator (per-install token from Electron)
-//   - Port from CRUX_BACKEND_PORT (Electron assigns 47561–47570 per install)
-//
-// This file is the LOCAL entry point only. Running `npm run dev` still uses
-// server-hosted.ts (unchanged behavior). Production desktop installs spawn
-// `dist-local/server.cjs` via backend-spawner.js (C7).
+// Entry point of the Crux backend. It runs on the user's machine, spawned by
+// Electron (backend-spawner.js) or `npm run dev`. esbuild.local.cjs bundles it
+// into dist-local/server.cjs.
+//   - Auth hook is localRequestGuard + localTokenValidator (per-install token from Electron)
+//   - Port from CRUX_BACKEND_PORT (Electron assigns 47561-47570 per install)
 
 import { NODE_ENV, LOG_LEVEL, APP_VERSION } from './config/env.js';
 import './utils/silenceNoisyLogs.js'; // strip libsignal's per-message session-dump noise
-
-// Force runtime flag so routes/index.ts classifyRuntime() picks the right set
-// even if Electron forgot to set the env var (belt + suspenders).
-// NOTE: the cloud container also runs THIS entry with CRUX_RUNTIME=local —
-// it IS a local backend, just headless on a Linux VPS. What differs is the
-// DEVICE KIND (CRUX_DEVICE_KIND=cloud, set by the Docker image): no Chrome
-// extension bridge, ENCRYPTION_KEY self-generated instead of Electron-
-// injected, and its hosted relay token comes from cloud pairing. Everything else — SQLite, opencode sessions,
-// channels bridge consumer, projects — is byte-for-byte the same code.
-process.env.CRUX_RUNTIME = 'local';
 
 import Fastify from 'fastify';
 import cors from '@fastify/cors';
@@ -45,18 +25,17 @@ import { markUserActive, onUserActivated } from './services/storage/activeUsers.
 import { stopAllSessions, sweepStaleOpencodePorts, startPortReconciler, stopPortReconciler } from './services/session/sessionManager.js';
 import { startMemoryMaintenance, stopMemoryMaintenance } from './services/ai/memoryMaintenance.js';
 import { loadMCPAuthConfigs } from './services/mcp/mcpAuth.js';
-import { startLocalOauthDrain, stopLocalOauthDrain } from './services/mcp/localOauthDrain.js';
-import { startChannelBridgeConsumer, stopChannelBridgeConsumer, sendOfflineBeacon } from './services/channels/bridgeConsumer.js';
-import { isCloudDevice, getDeviceKind } from './config/deviceKind.js';
-import { opsLog } from './utils/opsLog.js';
-import { prepareCloudEnvironment, activateCloudDevice, deactivateCloudDevice } from './services/cloud/cloudBootstrap.js';
-import { notifyApiKeysChanged } from './services/cloud/deviceSync.js';
-import { setApiKeysChangedListener } from './services/storage/apiKeys.js';
-import { setSubscriptionsChangedListener } from './services/storage/subscriptions.js';
-import { registerAdapter } from './channels/channelRouter.js';
-import { RemoteChannelAdapter } from './channels/remoteAdapter.js';
-import { getBootstrapToken } from './auth/localTokenValidator.js';
-import { HOSTED_URL } from './config/hostedUrl.js';
+
+
+
+
+
+
+
+
+
+
+
 import { ensureEncryptionKey } from './lib/encryption.js';
 import { guardLocalRequest, isAllowedCorsOrigin, LOCAL_SERVER_OPTIONS } from './auth/localRequestGuard.js';
 import { createLogger } from './utils/logger.js';
@@ -172,12 +151,8 @@ registerLocalRoutes(fastify);
 warmUpLiveAssist();
 
 // ── Startup ──
-// Electron passes ENCRYPTION_KEY via env (per-install key from safeStorage —
-// see frontend/electron/encryption-key.js in C17). ensureEncryptionKey still
-// requires it to be present in the environment; fail fast if not.
-// The cloud container has no Electron — it generates the key once and
-// persists it in the data volume (prepareCloudEnvironment) before the check.
-if (isCloudDevice()) prepareCloudEnvironment();
+// Electron passes ENCRYPTION_KEY via env (per-install key from safeStorage,
+// desktop/electron/encryption-key.js); fail fast if it is missing.
 ensureEncryptionKey();
 ensureCruxRootDir();
 loadMCPAuthConfigs();
@@ -187,45 +162,6 @@ await sweepStaleOpencodePorts();
 // Keep reconciling usedPorts vs live processes every minute — catches leaks
 // that slipped past the explicit cleanup paths.
 startPortReconciler();
-
-// Subscribes to bootstrap-token changes and opens an SSE long-poll to
-// hosted /api/mcp/oauth/drain whenever a token is installed. Each
-// delivered token is encrypted with ENCRYPTION_KEY and written to the
-// per-user SQLite mcp_connections table. Only the cloud-device path sets that
-// token now; on desktop this stays idle (removed in T4).
-startLocalOauthDrain();
-
-// ── Channels bridge consumer + remote adapters ──
-// Inbound DMs from Discord/Telegram/WhatsApp arrive on hosted (the bot
-// adapters have to live there for 24/7 gateway connections), are validated
-// against the Postgres channelLink table, and pushed onto a per-user
-// bridge queue. The consumer here long-polls SSE on hosted to receive
-// each event and dispatches it into the local channel pipeline.
-//
-// Replies (sendTextMessage / sendTypingIndicator / etc.) flow back via
-// the RemoteChannelAdapter — one per channelType — which POSTs to
-// /api/channels/bridge/reply on hosted and lets the real bot adapter
-// dispatch over the gateway.
-const remoteAdapterOpts = {
-  hostedBaseUrl: HOSTED_URL,
-  getBearerToken: () => getBootstrapToken(),
-};
-// Local installation is single-user. Register the proxies under the LOCAL_OWNER sentinel so the bridge consumer can find
-// them regardless of which cruxUserId the bridge envelope carries.
-registerAdapter(new RemoteChannelAdapter({ channelType: 'discord',  ...remoteAdapterOpts }));
-registerAdapter(new RemoteChannelAdapter({ channelType: 'telegram', ...remoteAdapterOpts }));
-registerAdapter(new RemoteChannelAdapter({ channelType: 'whatsapp', ...remoteAdapterOpts }));
-registerAdapter(new RemoteChannelAdapter({ channelType: 'email',    ...remoteAdapterOpts }));
-startChannelBridgeConsumer();
-
-// Desktop owns the API keys — any save/delete pushes an E2E-encrypted
-// snapshot to the user's cloud device (no-op until they pair one). The cloud
-// device is a receiver, never a sender, so it skips the listener entirely.
-if (!isCloudDevice()) {
-  setApiKeysChangedListener((username) => notifyApiKeysChanged(username));
-  // Subscription connect/disconnect rides the same E2E config-sync push as keys.
-  setSubscriptionsChangedListener((username) => notifyApiKeysChanged(username));
-}
 
 // ── Shutdown ──
 // A second uncaughtException / SIGINT during an in-flight shutdown would
@@ -240,16 +176,8 @@ const gracefulShutdown = async (signal: string) => {
   }
   shuttingDown = true;
   log.startup(`Received ${signal}, shutting down...`);
-  // Tell hosted we're going offline BEFORE tearing anything down — the next
-  // channel message then fails over to the user's other device instantly
-  // instead of riding the ack timeout. Hard-capped at ~1.5s; never blocks
-  // shutdown on a dead network.
-  await sendOfflineBeacon();
-  deactivateCloudDevice();
   stopPortReconciler();
   stopMemoryMaintenance();
-  stopLocalOauthDrain();
-  stopChannelBridgeConsumer();
 
   await stopAllSessions();
   stopSSEHeartbeat();
@@ -289,7 +217,7 @@ process.on('unhandledRejection', (reason) => {
 // ── Start Server ──
 const printStartupBanner = (): void => {
   log.startup('────────────────────────────────────');
-  log.startup(` Crux Backend (LOCAL / ${getDeviceKind().toUpperCase()})`);
+  log.startup(` Crux Backend`);
   log.startup(` Mode:      ${NODE_ENV}`);
   log.startup(` Log level: ${LOG_LEVEL}`);
   log.startup(` Version:   ${APP_VERSION}`);
@@ -310,37 +238,16 @@ try {
   startSSEHeartbeat();
   printStartupBanner();
   log.startup(`Running on http://127.0.0.1:${PORT}`);
-  // Cloud container: the internal logger is console-based and stripped from
-  // shipped bundles; this curated line (and its siblings in cloudBootstrap /
-  // bridgeConsumer / deviceSync) is all a self-hosting user sees in
-  // `docker logs` — server health only, no internals.
-  opsLog(`cloud agent v${APP_VERSION} started`);
-
   // Pre-register the mcp-chrome-bridge native messaging host on boot so the
   // first browser-extension chat doesn't pay the ~15s registration cost on
   // the cold path. Best-effort: a failure here only means the first prompt
-  // does the registration lazily, same as before. Desktop-only: the cloud
-  // container has no Chrome and no native-messaging host to register
-  // (browser control stays a desktop feature for now).
-  if (!isCloudDevice()) {
-    void import('./services/mcp/chromeBridge.js')
-      .then((m) => m.startChromeBridge())
-      .catch((err) => log.warn('chrome-bridge pre-register failed:', err?.message || err));
-  }
-
-  // Cloud container: redeem the pairing code / restore the stored device
-  // identity, then install the JWT as the bootstrap token — that single call
-  // is what lights up the bridge consumer and OAuth drain.
-  if (isCloudDevice()) {
-    void activateCloudDevice().then((ok) => {
-      if (ok) log.startup('Cloud device active - channels will route here when the desktop is offline');
-    }).catch((err) => log.error('cloud device activation failed:', err?.message || err));
-  }
+  // does the registration lazily.
+  void import('./services/mcp/chromeBridge.js')
+    .then((m) => m.startChromeBridge())
+    .catch((err) => log.warn('chrome-bridge pre-register failed:', err?.message || err));
 
   onUserActivated((username) => {
-    // First-login per-user catch-up runs on demand in the hosted entry too;
-    // same hook here so session summaries get drained without a boot scan.
-    // Also: drop any zero-message live-assist sessions left behind by a
+    // Drop any zero-message live-assist sessions left behind by a
     // previous crash or accidental toggle, so the search modal stays clean.
     void runWithUserDb(username, () => { cleanupEmptyLiveSessions(); })
       .catch((err) => log.warn('live-assist startup cleanup failed', err));

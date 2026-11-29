@@ -34,8 +34,7 @@ const GMAIL = 'gmail';
 
 // The redirect URI Google posts the auth code back to. Lives on the local
 // backend because BYOK token exchange needs the user-supplied client_secret
-// stored in local SQLite. Distinct path from `/api/mcp/oauth/callback` so the
-// hosted callback (GitHub) doesn't collide. Surfaced in the Setup Guide UI
+// stored in local SQLite. Surfaced in the Setup Guide UI
 // so the user can paste it into their OAuth client's "Authorized redirect
 // URIs" (for Web client type) — Desktop client type accepts any loopback
 // automatically.
@@ -62,9 +61,7 @@ export const getGoogleByokStatusRoute = async (
 };
 
 // GET /api/mcp/google/oauth/start
-// Local-only OAuth start that uses the user's BYOK keys and a local callback.
-// Custom_oauth start for non-gmail connectors (GitHub) still goes through
-// hosted; this one is gmail-specific.
+// OAuth start that uses the user's BYOK keys and a local callback (gmail-specific).
 export const googleOauthStartRoute = async (
   req: FastifyRequest,
   reply: FastifyReply,

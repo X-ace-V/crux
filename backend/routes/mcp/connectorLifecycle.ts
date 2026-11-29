@@ -8,15 +8,12 @@ import { fileURLToPath } from 'url';
 import axios from 'axios';
 import { getSession as smGetSession, getAnySessionWithClient } from '../../services/session/sessionManager.js';
 import { markConnectorConnected, disconnectConnector, isConnectorConnected, saveConnectorAuthData, getConnectorAuthData } from '../../services/mcp/connectors.js';
-import { getMCPAuthConfig, isCustomMCP, hasGoogleWorkspaceCredentials, getGoogleWorkspaceCredentialPaths, generateCustomOAuthUrl, hasGoogleByokCredentials, getGoogleCapabilities, isCloudCapableConnector } from '../../services/mcp/mcpAuth.js';
-import { notifyConnectorsChanged } from '../../services/cloud/deviceSync.js';
-import { isCloudDevice } from '../../config/deviceKind.js';
+import { getMCPAuthConfig, isCustomMCP, hasGoogleWorkspaceCredentials, getGoogleWorkspaceCredentialPaths, generateCustomOAuthUrl, hasGoogleByokCredentials, getGoogleCapabilities } from '../../services/mcp/mcpAuth.js';
 import { log, MCP_URL_PROBE_TIMEOUT_MS, LOCAL_MCP_TIMEOUT_MS, notifyAgentOfToolChange } from './shared.js';
 import { errMsg } from '../../utils/logger.js';
 import type { MCPParams } from '../../types/routes.js';
-import { fetchOAuthMetadata, performDCR, generatePKCE, getOAuthCallbackUrl, pendingOAuthFlows } from './oauthFlows.js';
+import { fetchOAuthMetadata, performDCR, generatePKCE, getOAuthCallbackUrl, getCustomOAuthCallbackUrl, pendingOAuthFlows } from './oauthFlows.js';
 import { PROJECT_ROOT } from '../../config/env.js';
-import { getPublicBackendUrl } from '../../utils/publicBackendUrl.js';
 import {
   buildChromeBrowserConnectedPrompt,
   connectChromeBrowserMcpForSession,
@@ -53,15 +50,6 @@ export const connectMCPRoute = async (
   // it. Built-ins have no per-user owner and are exempt. Mirrors update/delete.
   if ((config as any).isCustom && !isCustomMCP(username, id)) {
     return reply.code(404).send({ error: `Unknown MCP: ${id}` });
-  }
-
-  // Machine-bound connectors (computer-use, Chrome) physically belong on the
-  // desktop — refuse them on the cloud device even if a stale client offers them.
-  if (isCloudDevice() && !isCloudCapableConnector(id)) {
-    return reply.code(400).send({
-      error: 'local_only',
-      message: `${config.name} only works on your desktop, not the cloud device.`,
-    });
   }
 
   // ── Auth Checks (no session required) ──
@@ -135,7 +123,7 @@ export const connectMCPRoute = async (
 
       // Generate URL here (with correct userId) — /oauth/start runs in the
       // system browser which doesn't have the Electron app's auth context
-      const callbackUrl = `${getPublicBackendUrl()}/api/mcp/oauth/callback`;
+      const callbackUrl = getCustomOAuthCallbackUrl();
       const providerUrl = await generateCustomOAuthUrl(id, callbackUrl, userId);
       if (!providerUrl) {
         return reply.code(500).send({ error: 'Failed to generate OAuth URL' });
@@ -229,7 +217,6 @@ export const connectMCPRoute = async (
 
   if (!client || !resolvedSession) {
     await markConnectorConnected(userId, id);
-    notifyConnectorsChanged(username);
     log.info(`${id}: auth complete, marked connected (will auto-connect when session starts)`);
     return { success: true, mcpId: id, connected: {}, pending: true };
   }
@@ -396,7 +383,6 @@ export const connectMCPRoute = async (
     activeSession.activeMcpIds.add(id);
     activeSession.connectedMcpIds.add(id);
     await markConnectorConnected(userId, id);
-    notifyConnectorsChanged(username);
 
     log.info(`Connected: ${id} (active MCP)`);
     log.debug(`Connect result:`, JSON.stringify(result.data));
@@ -440,7 +426,6 @@ export const disconnectMCPRoute = async (
   const { id } = req.params;
   const { sessionId, sessionOnly } = (req.body as any) || {};
   const userId = (req as any).authUser?.id;
-  const username = (req as any).authUser?.slug;
   if (!userId) return reply.code(401).send({ error: 'Authentication required' });
 
   // Fallback chain: caller's session → global active → any session with a client
@@ -470,9 +455,7 @@ export const disconnectMCPRoute = async (
     if (!sessionOnly) {
       await revokeUpstreamAuth(userId, id);
       await disconnectConnector(userId, id);
-      // Propagate the disconnect to the paired cloud device (drops its copy).
-      notifyConnectorsChanged(username);
-    }
+      }
 
     log.info(`Disconnected: ${id}`);
     return { success: true, mcpId: id, disconnected: {} };

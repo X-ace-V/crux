@@ -7,14 +7,6 @@ import { fileURLToPath } from 'url';
 import { getCruxDataDir as resolveCruxDataDir } from './utils/cruxDataDir.js';
 
 export const PORT = Number(process.env.PORT) || 3000;
-// Where browser-facing auth pages live. Production defaults to the backend
-// itself (api.crux.org.in), which now serves the universal /auth/callback
-// success/error page (routes/authCallbackPage.ts). Discord/GitHub/Notion/
-// Telegram/email-verify all redirect to FRONTEND_URL/auth/callback so users
-// land on a real branded page on api.crux.org.in without needing a separate
-// frontend deploy. Override with FRONTEND_URL env var anywhere.
-export const FRONTEND_URL = process.env.FRONTEND_URL
-  || (process.env.NODE_ENV === 'production' ? 'https://api.crux.org.in' : 'http://localhost:5173');
 export const PLATFORM = os.platform();
 export const IS_WINDOWS = PLATFORM === 'win32';
 
@@ -25,17 +17,9 @@ export const IS_WINDOWS = PLATFORM === 'win32';
 //      extraResources (resources/opencode/<platform>-<arch>/opencode[.exe]).
 //      Letting the parent process resolve the path keeps the backend
 //      runtime-agnostic (no Electron-specific code here).
-//   2. Local/desktop dev (CRUX_RUNTIME=local): the bundled fork binary under
-//      resources/opencode — so dev runs the EXACT version the installer ships
-//      instead of whatever opencode happens to be on the developer's PATH (a
-//      Homebrew opencode is the upstream build, not our anomalyco fork). Scoped
-//      to local so the hosted server keeps its own PATH-installed opencode.
-//   3. PATH lookup — used by hosted deployments with opencode installed globally.
-//   4. Bundled binary fallback — when PATH has no opencode (e.g. a dev server
-//      started without CRUX_RUNTIME=local), use the shipped fork instead of
-//      returning a bare `opencode` name that spawns and dies async with code
-//      127 ("command not found"), surfacing only as "Failed to initialize AI
-//      session" with no hint at the real cause.
+//   2. The bundled fork binary under resources/opencode, so dev runs the EXACT
+//      version the installer ships instead of whatever opencode is on PATH.
+//   3. PATH lookup, then the bare name (no bundled binary for this platform).
 const bundledOpencodePath = (): string => {
   const here = path.dirname(fileURLToPath(import.meta.url));
   const binaryName = IS_WINDOWS ? 'opencode.exe' : 'opencode';
@@ -55,18 +39,17 @@ const isOpencodeOnPath = (): boolean => {
 };
 
 const resolveOpencodeCmd = (): string => {
-  // Explicit override always wins (Docker prod sets CRUX_OPENCODE_PATH=/opt/opencode/opencode).
+  // Explicit override always wins.
   const explicit = process.env.CRUX_OPENCODE_PATH;
   if (explicit && fs.existsSync(explicit)) return explicit;
 
   // Prefer our version-pinned bundled binary over whatever opencode is on the
-  // user's PATH — in EVERY runtime, not just local. Crux must run its own pinned
+  // user's PATH. Crux must run its own pinned
   // opencode (currently 1.17.11); a stale/newer global install must never win.
   const bundled = bundledOpencodePath();
   if (fs.existsSync(bundled)) return bundled;
 
-  // No bundled binary for this platform (e.g. Linux dev outside Docker) — fall
-  // back to PATH, then the bare name.
+  // No bundled binary for this platform — fall back to PATH, then the bare name.
   if (isOpencodeOnPath()) return IS_WINDOWS ? 'opencode.cmd' : 'opencode';
   return IS_WINDOWS ? 'opencode.cmd' : 'opencode';
 };
@@ -83,19 +66,16 @@ export const getOpencodeVersion = (): string => {
 };
 
 // Multi-session port config.
-// CRUX_OPENCODE_BASE_PORT override: two local backends on ONE machine (dev
-// testing the cloud device alongside the Electron desktop) must not share an
-// opencode port pool — the zombie-port sweeper of one instance would kill the
-// other's live opencode processes. Production never needs this (the cloud
-// device runs on its own machine/container).
+// CRUX_OPENCODE_BASE_PORT override: two backends on ONE machine (e.g. a test
+// backend next to the desktop app) must not share an opencode port pool — the
+// zombie-port sweeper of one instance would kill the other's opencode processes.
 export const OPENCODE_BASE_PORT = Number(process.env.CRUX_OPENCODE_BASE_PORT) || 4000;
 export const MAX_CONCURRENT_SESSIONS = 5;
 
 // Chrome Browser MCP (mcp-chrome-bridge) configuration
 export const CHROME_BRIDGE_PORT = 12306;
 
-// Crux browser extension IDs allowed to call /agent/* and the hosted pairing
-// routes. The ID is pinned by the `key` field in Crux-Browser-MCP/manifest.json,
+// Crux browser extension IDs allowed to call /agent/*. The ID is pinned by the `key` field in Crux-Browser-MCP/manifest.json,
 // so a single value covers both local unpacked installs and the Chrome Web
 // Store build. Anything else hitting our CORS check from `chrome-extension://`
 // is some other extension and gets rejected.

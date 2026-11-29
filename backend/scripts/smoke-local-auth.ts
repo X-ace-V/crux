@@ -11,10 +11,10 @@ const tmp = (label: string) => fs.mkdtempSync(path.join(os.tmpdir(), `crux-smoke
 process.env.CRUX_DATA_DIR = tmp('data');
 process.env.CRUX_LOCAL_TOKEN = 'a'.repeat(64);
 process.env.INTERNAL_API_SECRET = 'i'.repeat(64);
-process.env.BETTER_AUTH_SECRET = 's'.repeat(64);
+process.env.OAUTH_STATE_SECRET = 's'.repeat(64);
 process.env.ENCRYPTION_KEY = 'e'.repeat(64);
 process.env.OPENCODE_SERVER_PASSWORD = 'opencode-pw';
-process.env.DATABASE_URL = 'postgres://secret';
+process.env.GITHUB_CLIENT_SECRET = 'gh-secret';
 
 let failed = 0;
 const check = (name: string, cond: boolean) => {
@@ -69,7 +69,7 @@ const main = async () => {
   const token = 'a'.repeat(64);
   check('install token scrubbed from env', process.env.CRUX_LOCAL_TOKEN === undefined);
   const ok = await run({ authorization: `Bearer ${token}` });
-  check('correct bearer -> identity', ok.status === 200 && ok.user?.slug === 'local' && ok.user?.device === 'desktop');
+  check('correct bearer -> identity', ok.status === 200 && ok.user?.slug === 'local');
   check('correct ?token= on GET -> identity', (await run({}, { token })).status === 200);
   check('?token= on POST -> 401', (await run({}, { token }, 'POST')).status === 401);
   check('missing token -> 401', (await run({})).status === 401);
@@ -198,7 +198,7 @@ const childEnvChecks = async () => {
   const left = BACKEND_ONLY_SECRETS.filter((key) => key in process.env);
   check(`process.env has no backend-only secrets after boot${left.length ? ` (left: ${left.join(', ')})` : ''}`, left.length === 0);
   check('backend still reads them via backendSecret', backendSecret('INTERNAL_API_SECRET') === 'i'.repeat(64)
-    && backendSecret('OPENCODE_SERVER_PASSWORD') === 'opencode-pw' && backendSecret('DATABASE_URL') === 'postgres://secret');
+    && backendSecret('OPENCODE_SERVER_PASSWORD') === 'opencode-pw' && backendSecret('GITHUB_CLIENT_SECRET') === 'gh-secret');
   process.env.ENCRYPTION_KEY = 'set-again-later';
   check('childProcessEnv still drops a re-set secret', !('ENCRYPTION_KEY' in childProcessEnv()) && childProcessEnv().PATH === process.env.PATH);
   delete process.env.ENCRYPTION_KEY;

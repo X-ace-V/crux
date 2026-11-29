@@ -1,5 +1,5 @@
 // config/env.ts
-// Environment loader & resolver. MUST be imported first by server.ts (before any other
+// Environment loader & resolver. MUST be imported first by server-local.ts (before any other
 // module reads process.env), because it's responsible for:
 //
 //   1. Resolving PROJECT_ROOT — the single source of truth for runtime resource paths
@@ -11,11 +11,9 @@
 //   3. Defaulting LOG_LEVEL to 'info' (curated lifecycle signal — same in dev and prod).
 //      Set LOG_LEVEL=debug explicitly when you want the deep firehose:
 //        cross-env LOG_LEVEL=debug npm run dev
-//   4. Validating that required secrets (e.g. BETTER_AUTH_SECRET) are present so the
-//      server fails loud and early instead of crashing async during route init.
 //
 // Usage:
-//   import './config/env.js';                              // side-effect import (server.ts)
+//   import './config/env.js';                              // side-effect import (server-local.ts)
 //   import { NODE_ENV, isDev, isProd, PROJECT_ROOT } from './config/env.js';
 
 import crypto from 'crypto';
@@ -71,28 +69,6 @@ export const LOG_LEVEL = process.env.LOG_LEVEL;
 // Falls back to '0.0.0' if not running via npm/tsx.
 export const APP_VERSION = process.env.npm_package_version || '0.0.0';
 
-// ── 6. Validate required secrets ──
-// Fail loud at startup instead of crashing async during route init. ENCRYPTION_KEY
-// is validated separately by ensureEncryptionKey() in server.ts.
-//
-// Hosted backend (CRUX_RUNTIME=hosted, the default) needs BETTER_AUTH_SECRET for
-// session signing. The local backend bundled into Electron does NOT use better-auth
-// (it's in the esbuild forbidden-imports list), so we skip that check there —
-// otherwise every shipped desktop app would crash at startup demanding a secret
-// it never reads.
-const isLocalRuntime = process.env.CRUX_RUNTIME === 'local';
-const REQUIRED_SECRETS: string[] = isLocalRuntime ? [] : ['BETTER_AUTH_SECRET', 'DATABASE_URL'];
-
-const missingSecrets = REQUIRED_SECRETS.filter((key) => !process.env[key]);
-if (missingSecrets.length > 0) {
-  throw new Error(
-    `Missing required environment variable(s): ${missingSecrets.join(', ')}\n\n` +
-    `These are required for the server to start. Generate a secret with:\n` +
-    `  node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"\n\n` +
-    `Then add it to your .env file (or your hosting platform's environment variables).`
-  );
-}
-
 // Shared secret for /api/internal/* and /api/chrome-mcp (x-internal-secret).
 // Random per boot unless set; opencode gets it via env (services/session/opencode.ts)
 // so its plugin tools and MCP client can call back. Never log it.
@@ -105,21 +81,12 @@ export const INTERNAL_API_SECRET = process.env.INTERNAL_API_SECRET || crypto.ran
 // opencode gets INTERNAL_API_SECRET and OPENCODE_SERVER_PASSWORD explicitly.
 export const BACKEND_ONLY_SECRETS = [
   'ENCRYPTION_KEY',
-  'BETTER_AUTH_SECRET',
+  'OAUTH_STATE_SECRET',
   'CRUX_LOCAL_TOKEN',
   'INTERNAL_API_SECRET',
   'OPENCODE_SERVER_PASSWORD',
-  'HOSTED_JWT_PRIVATE_KEY',
-  'DATABASE_URL',
-  'AUTH_GOOGLE_CLIENT_SECRET',
-  'DISCORD_CLIENT_SECRET',
-  'DISCORD_BOT_TOKEN',
-  'TELEGRAM_BOT_TOKEN',
-  'DODO_API_KEY',
-  'DODO_WEBHOOK_SECRET',
   'GITHUB_CLIENT_SECRET',
   'GOOGLE_CLIENT_SECRET',
-  'SMTP_PASS',
 ] as const;
 export type BackendSecret = typeof BACKEND_ONLY_SECRETS[number];
 
@@ -131,8 +98,6 @@ for (const key of BACKEND_ONLY_SECRETS) {
 }
 
 export const backendSecret = (key: BackendSecret): string | undefined => backendSecrets.get(key);
-/** For values generated at runtime (cloud ENCRYPTION_KEY); never write them to process.env. */
-export const setBackendSecret = (key: BackendSecret, value: string): void => { backendSecrets.set(key, value); };
 
 /** process.env minus BACKEND_ONLY_SECRETS (second layer, in case one was set again later). */
 export const childProcessEnv = (): NodeJS.ProcessEnv => {

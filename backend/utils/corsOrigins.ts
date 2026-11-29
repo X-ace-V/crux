@@ -1,6 +1,6 @@
 // utils/corsOrigins.ts
 // Parses CORS_ORIGIN, which accepts a single origin or a comma-separated list
-// (e.g. "http://localhost:5173,http://localhost:5174"). Origin-allow-list callers (CORS, better-auth trustedOrigins) get the
+// (e.g. "http://localhost:5173,http://localhost:5174"). Origin-allow-list callers get the
 // full parsed array.
 
 const DEFAULT_ORIGIN = 'http://localhost:5173';

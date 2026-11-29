@@ -72,12 +72,6 @@ jobs:
           done
           echo "::error::backend npm ci failed after 3 attempts"
           exit 1
-        env:
-          # Backend's postinstall runs `prisma generate`, which now requires
-          # DATABASE_URL to even parse its config. The local Electron bundle
-          # uses sqlite (not Prisma) at runtime, so the value is irrelevant —
-          # it just needs to exist so the generator doesn't bail.
-          DATABASE_URL: 'postgres://stub:stub@localhost:5432/stub'
 
       - name: Install frontend dependencies
         working-directory: desktop

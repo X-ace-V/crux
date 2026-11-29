@@ -22,7 +22,7 @@ import {
   getAllSessions,
   updateSession,
 } from '../services/storage/database.js';
-import { getProviderKeysForChannel } from '../services/storage/apiKeys.js';
+import { getAllProviderKeys } from '../services/storage/apiKeys.js';
 import { getDynamicDefaults, getDefaultModelForProvider, PROVIDER_MODEL_MAP, isChatProvider, NO_CHAT_PROVIDER_HELP } from '../config/modelConfig.js';
 import { generateSystemPrompt } from '../services/session/systemPrompt.js';
 import { parseCommand, matchProjectCommand, matchProjectByName, unescapeCommandName, generateStartText, generateStatusText } from './commandParser.js';
@@ -33,10 +33,8 @@ import {
   getMCPAuthConfig,
   hasGoogleWorkspaceCredentials,
   getGoogleWorkspaceCredentialPaths,
-  isCloudCapableConnector,
 } from '../services/mcp/mcpAuth.js';
 import { applyMcpSchemaProxy } from '../services/mcp/mcpSchemaProxy.js';
-import { isCloudDevice } from '../config/deviceKind.js';
 import {
   markConnectorConnected,
   getConnectorAuthData,
@@ -164,18 +162,6 @@ export const executeCommand = async (
       await handleModelCommand(cmd, msg, adapter, ctx);
       break;
 
-    case 'agent': {
-      // Device routing is decided on HOSTED (hostedDeviceRouting.ts) before a
-      // message ever crosses the bridge — when /agent lands on a device, the
-      // pin already moved (menu-pick wrapper) or we're in the dev unified
-      // runtime where there's only one process. Either way: acknowledge, no-op.
-      await adapter.sendTextMessage(
-        msg.channelUserId,
-        'Device routing is handled before messages reach this agent, so you\'re already talking to it. Send /agent on its own to see device status.',
-      );
-      break;
-    }
-
     case 'session': {
       if (cmd.subcommand === 'new') {
         if (ctx.user?.cruxSessionId) {
@@ -221,7 +207,7 @@ const handleProviderCommand = async (
     await adapter.sendTextMessage(msg.channelUserId, 'Please link your account first from the Crux web interface.');
     return;
   }
-  const storedKeys = getProviderKeysForChannel(resolvedUsername);
+  const storedKeys = getAllProviderKeys(resolvedUsername);
   // Only chat-capable providers can be switched to — a stored deepgram
   // (speech-to-text) key is not a valid chat provider and must not be offered.
   const configuredProviders = storedKeys.map(k => k.id).filter(isChatProvider);
@@ -420,7 +406,7 @@ const handleDynamicProjectCommand = async (
     await dbCreateSession(sessionId, 'opencode', project.path, null, cruxUsername, msg.channelType);
     markSessionNeedsTitle(sessionId);
 
-    const storedKeys = getProviderKeysForChannel(cruxUsername);
+    const storedKeys = getAllProviderKeys(cruxUsername);
     const { provider, model } = getDynamicDefaults(() => storedKeys);
 
     if (sessionState.client && sessionState.opencodeSession && provider && model) {
@@ -551,7 +537,7 @@ const handleContinueCommand = async (
     // Bind early so messages arriving during setup queue instead of creating duplicate sessions
     await bindSession(msg.channelType, msg.channelUserId, sessionId);
 
-    const storedKeys = getProviderKeysForChannel(continueSlug);
+    const storedKeys = getAllProviderKeys(continueSlug);
     // Restore the provider/model this chat last used, as long as the key still
     // exists and is chat-capable; otherwise fall back to the account default.
     let provider: string | undefined;
@@ -696,13 +682,6 @@ const handleMcpCommand = async (
   const authConfig = getMCPAuthConfig(mcpId);
   if (!authConfig) {
     await adapter.sendTextMessage(msg.channelUserId, `MCP "${mcpId}" not found. Try /mcp list.`);
-    return;
-  }
-
-  // Machine-bound connectors (computer-use, Chrome) can't run on the cloud
-  // device that serves channels 24/7 — they only work on your desktop.
-  if (isCloudDevice() && !isCloudCapableConnector(mcpId)) {
-    await adapter.sendTextMessage(msg.channelUserId, `*${authConfig.name}* only works on your desktop, not the cloud device.`);
     return;
   }
 

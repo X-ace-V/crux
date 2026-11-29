@@ -29,14 +29,7 @@ import { createLogger } from '../../utils/logger.js';
 
 const log = createLogger('EXT-ROUTES');
 
-// Browser extension routes are local-only — they live in the same /agent/* tree
-// regardless of the parent server (server-hosted.ts also calls this in unset/
-// dev mode for back-compat). Auth uses validateLocalToken in all cases:
-//   - local bundle: validates JWT issued by hosted /api/local-token/issue
-//   - hosted dev:   validates the same JWT pushed by Electron via /api/internal/set-token
-//
-// We deliberately avoid importing requireAuth (better-auth) here to keep the
-// local bundle free of Postgres / better-auth dependencies.
+// Browser extension routes under /agent/*. Auth uses validateLocalToken.
 export const registerBrowserExtensionRoutes = (fastify: FastifyInstance): void => {
   log.info('Registering browser extension /agent/* routes');
 

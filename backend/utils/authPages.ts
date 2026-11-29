@@ -1,34 +1,5 @@
 // utils/authPages.ts
-// Redirect helpers for OAuth/authorization callbacks. Every flow (Discord,
-// GitHub, Notion, Telegram, email-verify, ...) lands the user on the same
-// /auth/callback page so the success/error UX is consistent across providers.
-//
-// Anchored on getPublicBackendUrl(): the backend itself serves /auth/callback
-// (see routes/authCallbackPage.ts), so the redirect target is its own URL.
-
-import { getPublicBackendUrl } from './publicBackendUrl.js';
-
-const getFrontendUrl = (): string => getPublicBackendUrl();
-
-const buildCallbackUrl = (
-  status: 'success' | 'error',
-  extra: Record<string, string | undefined>,
-): string => {
-  const params = new URLSearchParams({ status });
-  for (const [key, value] of Object.entries(extra)) {
-    if (value !== undefined && value !== '') params.set(key, value);
-  }
-  return `${getFrontendUrl()}/auth/callback?${params.toString()}`;
-};
-
-export const authSuccessRedirect = (
-  extra: Record<string, string | undefined> = {},
-): string => buildCallbackUrl('success', extra);
-
-export const authErrorRedirect = (
-  message: string,
-  extra: Record<string, string | undefined> = {},
-): string => buildCallbackUrl('error', { ...extra, message });
+// Result page for OAuth callbacks served by the local backend.
 
 // Query values may arrive as arrays (`?error=a&error=b`): take the first, never throw.
 const escapeHtml = (v: unknown): string =>
