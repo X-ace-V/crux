@@ -24,7 +24,6 @@ import { revokeUpstreamAuth } from '../../services/mcp/revokeUpstream.js';
 import { applyMcpSchemaProxy } from '../../services/mcp/mcpSchemaProxy.js';
 import { isBridgeAlive, waitForBridge } from '../../services/mcp/chromeBridge.js';
 import { releaseBrowserControl } from '../../services/mcp/browserControlLock.js';
-import { assertPublicHttpUrl, publicHttpAgent, publicHttpsAgent } from '../../lib/ssrfGuard.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -249,16 +248,13 @@ export const connectMCPRoute = async (
         const probeUrl = authData?.credentials?.mcpUrl as string | undefined;
         if (probeUrl) {
           try {
-            // SSRF guard: reject non-public targets before the request, and don't
-            // follow redirects (an allowed host could 3xx into internal space).
-            await assertPublicHttpUrl(probeUrl);
+            // No SSRF guard: pasted MCP URLs may be local servers (localhost), and only the
+            // install-token holder can call this. See docs/connectors.md.
             const probe = await axios.get(probeUrl, {
               timeout: MCP_URL_PROBE_TIMEOUT_MS,
               headers: { Accept: 'text/event-stream, application/json' },
               validateStatus: () => true,
               maxRedirects: 0,
-              httpAgent: publicHttpAgent,
-              httpsAgent: publicHttpsAgent,
               proxy: false,
             });
             const contentType = (probe.headers['content-type'] as string) || '';

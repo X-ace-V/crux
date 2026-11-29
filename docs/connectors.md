@@ -80,6 +80,8 @@ Disconnect removes the stored tokens.
 
 **Add custom connector** has two modes:
 
+Custom or pasted MCP URLs (including the Framer URL) can point anywhere, including `localhost`; Crux doesn't restrict them to public hosts.
+
 - **Simple**: a name, the server URL (HTTP or SSE), and optional headers sent
   with every request, e.g. `Authorization: Bearer <token>`. If the server uses
   OAuth instead, leave headers empty and click **Connect** on its row after
