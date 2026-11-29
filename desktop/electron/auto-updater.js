@@ -23,6 +23,7 @@
 import electronUpdater from 'electron-updater';
 import { app } from 'electron';
 import { appendUpdateLog } from './update-log.js';
+import { getAutoUpdateChecks } from './preferences.js';
 
 const { autoUpdater } = electronUpdater;
 
@@ -92,13 +93,13 @@ export const startAutoUpdater = ({ getMainWindow } = {}) => {
     sendToRenderer('update-downloaded', { version: info?.version || null });
   });
 
-  setTimeout(() => {
+  // Read the preference on every tick so the Settings toggle applies without a restart.
+  const scheduledCheck = () => {
+    if (!getAutoUpdateChecks()) return;
     autoUpdater.checkForUpdates().catch(() => { /* logged via 'error' */ });
-  }, INITIAL_CHECK_DELAY_MS);
-
-  intervalHandle = setInterval(() => {
-    autoUpdater.checkForUpdates().catch(() => { /* logged via 'error' */ });
-  }, FOUR_HOURS_MS);
+  };
+  setTimeout(scheduledCheck, INITIAL_CHECK_DELAY_MS);
+  intervalHandle = setInterval(scheduledCheck, FOUR_HOURS_MS);
 };
 
 /** Manual check from Settings. Always resolves with a status object; never throws. */

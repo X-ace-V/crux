@@ -164,6 +164,7 @@ const GeneralSettings = () => {
   // state on first paint. Undefined when the API isn't exposed (dev web build).
   const [launchAtLogin, setLaunchAtLogin] = useState<boolean | null>(null);
   const [backgroundMode, setBackgroundModeState] = useState<boolean | null>(null);
+  const [autoUpdateChecks, setAutoUpdateChecksState] = useState<boolean | null>(null);
   // null hides the About section (web build has no Electron bridge).
   const [appVersion, setAppVersion] = useState<string | null>(null);
   const [updateCheck, setUpdateCheck] = useState<
@@ -261,7 +262,17 @@ const GeneralSettings = () => {
 
   useEffect(() => {
     window.electronAPI?.getAppUpdateInfo?.().then((info) => setAppVersion(info.version)).catch(() => {});
+    window.electronAPI?.getAutoUpdateChecks?.().then((v) => setAutoUpdateChecksState(!!v)).catch(() => {});
   }, []);
+
+  const handleToggleAutoUpdateChecks = useCallback(async () => {
+    const api = window.electronAPI;
+    if (!api?.setAutoUpdateChecks) return;
+    const next = !(autoUpdateChecks ?? true);
+    setAutoUpdateChecksState(next);
+    const ok = await api.setAutoUpdateChecks(next).catch(() => false);
+    if (!ok) setAutoUpdateChecksState(!next);
+  }, [autoUpdateChecks]);
 
   const handleCheckForUpdates = useCallback(async () => {
     const api = window.electronAPI;
@@ -534,6 +545,35 @@ const GeneralSettings = () => {
               </button>
             </div>
           </div>
+          {autoUpdateChecks !== null && (
+            <div className="flex items-center justify-between mt-6">
+              <div className="pr-4">
+                <h3 className="text-sm font-medium text-light-text-primary dark:text-white font-family-satoshi">
+                  Check for updates automatically
+                </h3>
+                <p className="text-xs text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi mt-0.5">
+                  Crux checks GitHub Releases every few hours. Turn off to only check when you click the button.
+                </p>
+              </div>
+              <button
+                onClick={handleToggleAutoUpdateChecks}
+                role="switch"
+                aria-checked={autoUpdateChecks}
+                aria-label="Check for updates automatically"
+                className={`relative w-10 h-6 rounded-full transition-colors cursor-pointer shrink-0 ${
+                  autoUpdateChecks
+                    ? 'bg-emerald-500'
+                    : 'bg-[#d0d0d0] dark:bg-dark-circle-bg'
+                }`}
+              >
+                <span
+                  className={`absolute top-1/2 -translate-y-1/2 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${
+                    autoUpdateChecks ? 'translate-x-4' : 'translate-x-0'
+                  }`}
+                />
+              </button>
+            </div>
+          )}
         </div>
       )}
     </div>

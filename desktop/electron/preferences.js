@@ -20,6 +20,7 @@ const filePath = () => path.join(app.getPath('userData'), FILE_NAME);
 
 const DEFAULTS = Object.freeze({
   backgroundMode: true,
+  autoUpdateChecks: true,
 });
 
 const readAll = () => {
@@ -49,6 +50,15 @@ export const getBackgroundMode = () => !!readAll().backgroundMode;
 
 export const setBackgroundMode = (enabled) => {
   const next = { ...readAll(), backgroundMode: !!enabled };
+  return writeAll(next);
+};
+
+// Background update checks against GitHub Releases (Settings → General).
+// Default on; a manual "Check for updates" still works when off.
+export const getAutoUpdateChecks = () => readAll().autoUpdateChecks !== false;
+
+export const setAutoUpdateChecks = (enabled) => {
+  const next = { ...readAll(), autoUpdateChecks: !!enabled };
   return writeAll(next);
 };
 

@@ -104,7 +104,7 @@ import {
   teardown as teardownBackgroundMode,
   wasLaunchedHidden,
 } from './background-mode.js';
-import { getBackgroundMode, setBackgroundMode, getIntroSeen, setIntroSeen, getLastRunVersion, setLastRunVersion } from './preferences.js';
+import { getBackgroundMode, setBackgroundMode, getAutoUpdateChecks, setAutoUpdateChecks, getIntroSeen, setIntroSeen, getLastRunVersion, setLastRunVersion } from './preferences.js';
 import { appendUpdateLog } from './update-log.js';
 import { registerTerminalIpc } from './terminal-manager.js';
 
@@ -1707,6 +1707,8 @@ ipc.on('restart-to-update', () => {
 
 // Manual "Check for updates" from Settings.
 ipc.handle('updates:check-now', () => checkForUpdatesNow());
+ipc.handle('updates:auto-check-get', () => getAutoUpdateChecks());
+ipc.handle('updates:auto-check-set', (_, enabled) => setAutoUpdateChecks(!!enabled));
 
 // Set at boot when the running version differs from the previous run's stamp
 // (first launch after an update). Consumed one-shot by app:get-update-info so

@@ -44,6 +44,8 @@ interface ElectronAPI {
     | { status: 'error'; message: string }
   >;
   getAppUpdateInfo?: () => Promise<{ version: string; updatedFrom: string | null }>;
+  getAutoUpdateChecks?: () => Promise<boolean>;
+  setAutoUpdateChecks?: (enabled: boolean) => Promise<boolean>;
   checkComputerUsePermissions?: () => Promise<ComputerUsePermissions>;
   requestAccessibility?: () => Promise<{ accessibility: TccPermissionStatus }>;
   openComputerUsePermission?: (which: 'accessibility' | 'screen-recording') => void;
