@@ -4,7 +4,7 @@
 // logger is console-based and gets fully stripped from shipped bundles for
 // code protection (esbuild `drop: ['console']`) — and we WANT it stripped:
 // internal warnings/errors narrate the system's structure and stay
-// developer-only (they reach the analytics dashboard via the forwarder).
+// developer-only.
 //
 // This helper writes through process.stdout directly, so it survives the
 // console strip. Use it ONLY for the small hand-picked set of health and

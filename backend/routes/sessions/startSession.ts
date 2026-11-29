@@ -15,7 +15,6 @@ import { generateSandboxSystemPrompt } from '../../services/session/systemPrompt
 import { getAllProviderKeys } from '../../services/storage/apiKeys.js';
 import { getDynamicDefaults } from '../../config/modelConfig.js';
 import { createLogger } from '../../utils/logger.js';
-import { event } from '../../services/analytics/index.js';
 
 const log = createLogger('START_SESSION');
 
@@ -72,14 +71,6 @@ export const performStart = async (userId: string, username: string): Promise<St
   // username + sandboxPath both contain PII — info gets the opaque session ID, debug gets the path
   log.info(`Boot sandbox created: ${bootSessionId}`);
   log.debug(`Boot sandbox path: ${sessionState.sandboxPath}`);
-
-  event.record('session.created', {
-    mode: 'sandbox',
-    source: 'main',
-  }, {
-    user_id: userId,
-    session_id: bootSessionId,
-  });
 
   const storedKeys = getAllProviderKeys(username);
   const { provider: firstProvider, model: defaultModel } = getDynamicDefaults(() => storedKeys);

@@ -28,7 +28,6 @@ import { getCurrentAssistantMessageId, resetMessageTracking, flushPendingCompact
 import { onSessionIdle as channelOnSessionIdle } from '../channels/channelRouter.js';
 import { remoteChatOnSessionIdle } from '../services/cloud/remoteChatRelay.js';
 import { createLogger } from '../utils/logger.js';
-import { event } from '../services/analytics/index.js';
 import { releaseBrowserControl } from '../services/mcp/browserControlLock.js';
 const log = createLogger('SESSION');
 const isBootSessionId = (sessionId: string | null | undefined): boolean =>
@@ -105,11 +104,6 @@ export const handleSessionIdle = async (sessionState: SessionState): Promise<voi
     (sessionState as any)._idleSaving = false;
     return;
   }
-
-  event.record('session.idle', {}, {
-    user_id: sessionState.userId,
-    session_id: sessionId,
-  });
 
   if (sessionId) {
     const pendingMessageIds = getPendingMessageIds(sessionState);

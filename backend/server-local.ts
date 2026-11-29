@@ -1,14 +1,12 @@
 // server-local.ts
 // Entry point for the Electron-bundled backend. Strips out everything that
-// requires Postgres, better-auth cookies, channel bot tokens, or the Neon
-// analytics writer. The esbuild config (esbuild.local.cjs) enforces this at
+// requires Postgres, better-auth cookies or channel bot tokens. The esbuild config (esbuild.local.cjs) enforces this at
 // build time via a forbidden-imports plugin — if a refactor accidentally
 // pulls Prisma or `@neondatabase/serverless` into the local graph, the build
 // fails loudly instead of silently bloating the installer.
 //
 // Key differences from server-hosted.ts:
 //   - No Prisma / better-auth / channel adapters
-//   - No `initAnalytics` / maintenance loops (forwarder.ts posts to hosted)
 //   - No admin routes
 //   - Auth hook is localTokenValidator (per-install token from Electron)
 //   - Port from CRUX_BACKEND_PORT (Electron assigns 47561–47570 per install)
@@ -29,11 +27,6 @@ import './utils/silenceNoisyLogs.js'; // strip libsignal's per-message session-d
 // injected, and its hosted relay token comes from cloud pairing. Everything else — SQLite, opencode sessions,
 // channels bridge consumer, projects — is byte-for-byte the same code.
 process.env.CRUX_RUNTIME = 'local';
-
-// NOTE: the analytics forwarder is dynamically imported at the top of main()
-// below — it must load AFTER the CRUX_RUNTIME assignment above and BEFORE the
-// server starts recording events. Top-level await is not allowed here anymore:
-// the local bundle is CJS so it can be compiled to V8 bytecode (bytenode).
 
 import Fastify from 'fastify';
 import cors from '@fastify/cors';
@@ -65,9 +58,8 @@ import { RemoteChannelAdapter } from './channels/remoteAdapter.js';
 import { getBootstrapToken } from './auth/localTokenValidator.js';
 import { HOSTED_URL } from './config/hostedUrl.js';
 import { ensureEncryptionKey } from './lib/encryption.js';
-import { event, errorTracker, recordHttp, flushAnalyticsNow } from './services/analytics/index.js';
 import { guardLocalRequest, isAllowedCorsOrigin, LOCAL_SERVER_OPTIONS } from './auth/localRequestGuard.js';
-import { createLogger, setLoggerErrorHandler } from './utils/logger.js';
+import { createLogger } from './utils/logger.js';
 import { GLOBAL_RATE_LIMIT, rateLimitKeyGenerator } from './middleware/rateLimit.js';
 import { startSSEHeartbeat, stopSSEHeartbeat } from './services/sse.js';
 
@@ -108,11 +100,6 @@ const logHttpResponse = (requestMethod: string, requestUrl: string, statusCode: 
 // (bytenode-compiled), and CJS forbids top-level await. Body intentionally
 // kept at original indentation to keep the diff reviewable.
 const main = async (): Promise<void> => {
-
-// Register the analytics forwarder BEFORE the server handles anything that
-// calls event.record(). Dynamic import (not static) so it loads after the
-// CRUX_RUNTIME assignment at module top-level.
-await import('./services/analytics/forwarder.js');
 
 // ── Plugins ──
 await fastify.register(cors, {
@@ -171,25 +158,11 @@ fastify.addHook('onRequest', (req, reply, done) => {
 fastify.addHook('onResponse', async (req, reply) => {
   const duration = Math.round(reply.elapsedTime);
   logHttpResponse(req.method, req.url, reply.statusCode, duration);
-  const userId = (req as any).authUser?.id ?? null;
-  recordHttp({
-    method: req.method,
-    path: req.url.split('?')[0],
-    status: reply.statusCode,
-    duration_ms: duration,
-    user_id: userId,
-    request_id: req.id,
-  });
 });
 
 fastify.setErrorHandler((err, req, reply) => {
   const errMsg = err instanceof Error ? err.message : (typeof err === 'string' ? err : JSON.stringify(err));
   log.error(`Route handler error on ${req.method} ${req.url.split('?')[0]}: ${errMsg}`, err);
-  errorTracker.capture(err, {
-    route: req.url.split('?')[0],
-    user_id: (req as any).authUser?.id ?? null,
-    request_id: req.id,
-  });
   reply.send(err);
 });
 
@@ -254,10 +227,6 @@ if (!isCloudDevice()) {
   setSubscriptionsChangedListener((username) => notifyApiKeysChanged(username));
 }
 
-setLoggerErrorHandler((err, ctx) => {
-  errorTracker.capture(err, { route: ctx.tag });
-});
-
 // ── Shutdown ──
 // A second uncaughtException / SIGINT during an in-flight shutdown would
 // re-enter this function and race with itself — half the resources get
@@ -271,7 +240,6 @@ const gracefulShutdown = async (signal: string) => {
   }
   shuttingDown = true;
   log.startup(`Received ${signal}, shutting down...`);
-  event.record('server.stopped', { signal });
   // Tell hosted we're going offline BEFORE tearing anything down — the next
   // channel message then fails over to the user's other device instantly
   // instead of riding the ack timeout. Hard-capped at ~1.5s; never blocks
@@ -282,9 +250,6 @@ const gracefulShutdown = async (signal: string) => {
   stopMemoryMaintenance();
   stopLocalOauthDrain();
   stopChannelBridgeConsumer();
-  // Forwarder's onFlush dumps the in-memory buffer to the JSONL queue file
-  // so nothing is lost between runs.
-  await flushAnalyticsNow();
 
   await stopAllSessions();
   stopSSEHeartbeat();
@@ -297,8 +262,7 @@ process.on('SIGINT', () => gracefulShutdown('SIGINT'));
 
 // Electron closing the parent pipe makes every stdio write EPIPE. Logging
 // EPIPE via log.error then writes to the same dead pipe, which throws EPIPE
-// again, and the whole process becomes a self-feeding error loop capped only
-// by the analytics dedupe. Short-circuit on EPIPE so we exit cleanly.
+// again, and the whole process becomes a self-feeding error loop. Short-circuit on EPIPE so we exit cleanly.
 const isBrokenPipe = (err: unknown): boolean => {
   // Check message/string form too — upstream loggers sometimes re-wrap the
   // Error and drop the `code` field, letting EPIPE through the net (this
@@ -315,13 +279,11 @@ const isBrokenPipe = (err: unknown): boolean => {
 process.on('uncaughtException', (err) => {
   if (isBrokenPipe(err)) { process.exit(0); return; }
   log.error('Uncaught Exception:', err);
-  errorTracker.capture(err, { route: 'uncaughtException' });
   gracefulShutdown('uncaughtException').catch(() => process.exit(1));
 });
 process.on('unhandledRejection', (reason) => {
   if (isBrokenPipe(reason)) return;
   log.error('Unhandled Rejection:', reason);
-  errorTracker.capture(reason, { route: 'unhandledRejection' });
 });
 
 // ── Start Server ──
@@ -353,7 +315,6 @@ try {
   // bridgeConsumer / deviceSync) is all a self-hosting user sees in
   // `docker logs` — server health only, no internals.
   opsLog(`cloud agent v${APP_VERSION} started`);
-  event.record('server.started', { mode: NODE_ENV, version: APP_VERSION, port: PORT, runtime: 'local' });
 
   // Pre-register the mcp-chrome-bridge native messaging host on boot so the
   // first browser-extension chat doesn't pay the ~15s registration cost on
@@ -369,7 +330,7 @@ try {
 
   // Cloud container: redeem the pairing code / restore the stored device
   // identity, then install the JWT as the bootstrap token — that single call
-  // is what lights up the bridge consumer, OAuth drain and analytics forwarder.
+  // is what lights up the bridge consumer and OAuth drain.
   if (isCloudDevice()) {
     void activateCloudDevice().then((ok) => {
       if (ok) log.startup('Cloud device active - channels will route here when the desktop is offline');

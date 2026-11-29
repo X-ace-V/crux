@@ -13,7 +13,7 @@
 //   90-day device JWT + the E2E pairing payload (API keys + syncSecret),
 //   persist everything, install the JWT as the bootstrap token — which is
 //   the same signal Electron's set-token gives the desktop backend, so the
-//   bridge consumer, OAuth drain, analytics forwarder etc. all start
+//   bridge consumer, OAuth drain etc. all start
 //   exactly as they do on desktop. Then keep the JWT fresh with a weekly
 //   refresh so a long-running VPS never silently expires.
 

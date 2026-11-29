@@ -49,7 +49,6 @@ import {
   buildAvailableConnectorsPrompt,
 } from '../../services/mcp/sessionMcp.js';
 import { createLogger, errMsg } from '../../utils/logger.js';
-import { event } from '../../services/analytics/index.js';
 import { createBreakdown, countToolTokens } from '../../utils/tokenEstimator.js';
 import { buildError } from '../../utils/errors/buildError.js';
 import { VALIDATION, AUTH, SESSION, NETWORK } from '../../utils/errors/codes.js';
@@ -651,14 +650,6 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
       }
       log.debug(`Created new ${mode} DB session: ${sessionId}`);
 
-      event.record('session.created', {
-        mode,
-        source: 'main',
-      }, {
-        user_id: activeState.userId,
-        session_id: sessionId,
-      });
-
       // Store OpenCode session ID and projectID for resumption (fire-and-forget, non-critical)
       if (activeState.opencodeSession) {
         const opencodeProjectId = (activeState.opencodeSession as any).projectID || null;
@@ -772,23 +763,8 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
       }
     }
 
-    // Per-message firehose — fires on every user prompt. Same data is captured by the
-    // chat.sent event below for analytics. Keep at debug so prod stdout stays clean.
+    // Per-message firehose — fires on every user prompt. Keep at debug so stdout stays clean.
     log.debug(`Sending prompt to ${activeState.opencodeSession.id} with model: ${provider}/${model}, agent: ${agent}, images: ${images?.length || 0}`);
-
-    // Analytics: track every chat send (no message content, only metadata)
-    event.record('chat.sent', {
-      provider,
-      model,
-      agent,
-      source: 'main',
-      images: images?.length || 0,
-      mcp_ids: mcpIds.length > 0 ? mcpIds : null,
-      is_first_message: isFirstMessage,
-    }, {
-      user_id: activeState.userId || null,
-      session_id: sessionId,
-    });
 
     if (isFirstMessage) {
       const titleInput = message?.trim()

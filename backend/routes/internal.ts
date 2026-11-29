@@ -15,7 +15,6 @@ import { getMCPAuthConfig, isCustomMCP } from '../services/mcp/mcpAuth.js';
 import { connectMcpAndListTools, McpConnectError } from '../services/mcp/sessionMcp.js';
 import { notifyAgentOfToolChange } from './mcp/shared.js';
 import { sendSSE } from '../services/sse.js';
-import { event } from '../services/analytics/index.js';
 
 const log = createLogger('INTERNAL');
 
@@ -192,11 +191,6 @@ export const activateConnectorRoute = async (
       name: authConfig.name,
       source: 'agent',
       isCustom: username ? isCustomMCP(username, id) : false,
-    });
-
-    event.record('mcp.connected', { mcp_id: id, mcp_name: authConfig.name, source: 'agent' }, {
-      user_id: userId,
-      session_id: sessionState.sessionId,
     });
 
     sessionState.agentActivatedMcpIds.add(id);

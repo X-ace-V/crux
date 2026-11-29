@@ -16,7 +16,6 @@ import { errMsg } from '../../utils/logger.js';
 import type { MCPParams } from '../../types/routes.js';
 import { fetchOAuthMetadata, performDCR, generatePKCE, getOAuthCallbackUrl, pendingOAuthFlows } from './oauthFlows.js';
 import { PROJECT_ROOT } from '../../config/env.js';
-import { event } from '../../services/analytics/index.js';
 import { getPublicBackendUrl } from '../../utils/publicBackendUrl.js';
 import {
   buildChromeBrowserConnectedPrompt,
@@ -250,11 +249,6 @@ export const connectMCPRoute = async (
       enableBrowserSkillsForSession(activeSession.spawnSessionId);
       await markConnectorConnected(userId, id);
 
-      event.record('mcp.connected', { mcp_id: id, mcp_name: config.name }, {
-        user_id: userId,
-        session_id: activeSession.sessionId,
-      });
-
       if (activeSession.client && activeSession.opencodeSession?.id) {
         await activeSession.client.session.prompt({
           path: { id: activeSession.opencodeSession.id },
@@ -407,21 +401,12 @@ export const connectMCPRoute = async (
     log.info(`Connected: ${id} (active MCP)`);
     log.debug(`Connect result:`, JSON.stringify(result.data));
 
-    event.record('mcp.connected', { mcp_id: id, mcp_name: config.name }, {
-      user_id: userId,
-      session_id: activeSession.sessionId,
-    });
-
     await notifyAgentOfToolChange(activeSession, id, config.name, 'connected');
 
     return { success: true, mcpId: id, connected: result.data };
   } catch (err: unknown) {
     const msg = errMsg(err);
     log.error(`Connect error for ${id}: ${msg}`);
-    event.record('mcp.connect_failed', { mcp_id: id, error: msg }, {
-      level: 'warn',
-      user_id: userId,
-    });
 
     if (isCustomMCP(username, id)) {
       const authConfig = getMCPAuthConfig(id);
@@ -490,10 +475,6 @@ export const disconnectMCPRoute = async (
     }
 
     log.info(`Disconnected: ${id}`);
-    event.record('mcp.disconnected', { mcp_id: id }, {
-      user_id: userId,
-      session_id: resolvedSession?.sessionId || null,
-    });
     return { success: true, mcpId: id, disconnected: {} };
   } catch (err: unknown) {
     log.error(`Disconnect error for ${id}: ${errMsg(err)}`);

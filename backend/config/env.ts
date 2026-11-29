@@ -79,7 +79,7 @@ if (fs.existsSync(defaultEnvPath)) {
 
 // ── 4. Resolve LOG_LEVEL ──
 // Dev  → 'info'  : full lifecycle + per-message logs (title gen, gate stats, tool calls, token usage)
-// Prod → 'warn'  : only warnings and errors reach stdout; analytics DB events are unaffected
+// Prod → 'warn'  : only warnings and errors reach stdout
 // Test → 'error' : test output stays clean
 // Override in any mode: set LOG_LEVEL env var or platform dashboard.
 // To temporarily debug a prod incident: LOG_LEVEL=info (or =debug for the deep firehose).
@@ -102,14 +102,8 @@ export const APP_VERSION = process.env.npm_package_version || '0.0.0';
 // (it's in the esbuild forbidden-imports list), so we skip that check there —
 // otherwise every shipped desktop app would crash at startup demanding a secret
 // it never reads.
-//
-// ANALYTICS_DATABASE_URL is required in hosted prod; optional everywhere else
-// (writes become no-ops). DISCORD_ERROR_WEBHOOK is optional everywhere.
 const isLocalRuntime = process.env.CRUX_RUNTIME === 'local';
 const REQUIRED_SECRETS: string[] = isLocalRuntime ? [] : ['BETTER_AUTH_SECRET', 'DATABASE_URL'];
-if (isProd && !isLocalRuntime) {
-  REQUIRED_SECRETS.push('ANALYTICS_DATABASE_URL');
-}
 
 const missingSecrets = REQUIRED_SECRETS.filter((key) => !process.env[key]);
 if (missingSecrets.length > 0) {
@@ -120,9 +114,6 @@ if (missingSecrets.length > 0) {
     `Then add it to your .env file (or your hosting platform's environment variables).`
   );
 }
-
-export const ANALYTICS_DATABASE_URL = process.env.ANALYTICS_DATABASE_URL || '';
-export const DISCORD_ERROR_WEBHOOK = process.env.DISCORD_ERROR_WEBHOOK || '';
 
 // Shared secret for /api/internal/* and /api/chrome-mcp (x-internal-secret).
 // Random per boot unless set; opencode gets it via env (services/session/opencode.ts)
@@ -142,7 +133,6 @@ export const BACKEND_ONLY_SECRETS = [
   'OPENCODE_SERVER_PASSWORD',
   'HOSTED_JWT_PRIVATE_KEY',
   'DATABASE_URL',
-  'ANALYTICS_DATABASE_URL',
   'AUTH_GOOGLE_CLIENT_SECRET',
   'DISCORD_CLIENT_SECRET',
   'DISCORD_BOT_TOKEN',

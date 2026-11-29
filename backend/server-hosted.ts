@@ -1,25 +1,14 @@
 // server-hosted.ts
 // Hosted backend entry point — runs on Render/Railway. Owns better-auth,
 // Postgres (Prisma), MCP OAuth callbacks, channel adapters (TG/Discord/WA),
-// admin dashboard, and the analytics writer. The Electron-bundled local
-// backend uses server-local.ts instead — different entry, slimmer deps,
-// no Postgres / no channels / no admin.
+// The Electron-bundled local backend uses server-local.ts instead —
+// different entry, slimmer deps, no Postgres / no channels.
 //
 // IMPORTANT: ./config/env.js must be the FIRST import — it loads the right .env file
 // based on NODE_ENV and resolves LOG_LEVEL before anything else reads process.env.
 import { NODE_ENV, LOG_LEVEL, APP_VERSION, backendSecret } from './config/env.js';
 import './utils/silenceNoisyLogs.js'; // strip libsignal's per-message session-dump noise
 import { isLocalRuntime, isHostedRuntime } from './config/runtime.js';
-
-// Register the analytics sink for this runtime (before any code calls event.record).
-// Hosted pulls the Neon-backed writer; local pulls the HTTP forwarder. The two files
-// are separated so the local esbuild bundle can strip `@neondatabase/serverless`
-// entirely — the forbidden-imports plugin (C4) enforces this.
-if (isLocalRuntime()) {
-  await import('./services/analytics/forwarder.js');
-} else {
-  await import('./services/analytics/writer.js');
-}
 
 import Fastify from 'fastify';
 import cors from '@fastify/cors';
@@ -36,8 +25,6 @@ import {
   getOpencodeVersion,
 } from './config.js';
 import { registerRoutes } from './routes/index.js';
-import { registerAdminRoutes } from './routes/admin/index.js';
-import { initAnalytics, event, errorTracker, recordHttp, flushAnalyticsNow, startAnalyticsMaintenance, stopAnalyticsMaintenance } from './services/analytics/index.js';
 import { globalState } from './state.js';
 import { ensureCruxRootDir } from './services/storage/storage.js';
 import { requireAuth, resolveAuth } from './auth/authMiddleware.js';
@@ -59,7 +46,7 @@ import {
   startPurchaseConfirmationWorker,
   stopPurchaseConfirmationWorker,
 } from './services/email/purchaseConfirmation.js';
-import { createLogger, setLoggerErrorHandler } from './utils/logger.js';
+import { createLogger } from './utils/logger.js';
 import { isDodoEnabled } from './payments/dodoClient.js';
 import { GLOBAL_RATE_LIMIT, rateLimitKeyGenerator } from './middleware/rateLimit.js';
 
@@ -83,10 +70,8 @@ const USER_DATABASE_FILENAME = 'crux.db';
 const isApiRoute = (requestUrl: string): boolean => requestUrl.startsWith('/api/');
 const isAuthRoute = (requestUrl: string): boolean => requestUrl.startsWith('/api/auth/');
 const isChromeMcpProxyRoute = (requestUrl: string): boolean => requestUrl.startsWith('/api/chrome-mcp');
-const isAdminRoute = (requestUrl: string): boolean => requestUrl.startsWith('/admin/');
 const isHealthRoute = (requestUrl: string): boolean => requestUrl === '/api/health' || requestUrl.startsWith('/api/health?');
 const isSessionStateRoute = (requestUrl: string): boolean => requestUrl === '/api/session-state' || requestUrl.startsWith('/api/session-state?');
-const isVersionPolicyRoute = (requestUrl: string): boolean => requestUrl === '/api/version-policy' || requestUrl.startsWith('/api/version-policy?');
 
 const isMcpOauthCallbackRoute = (requestUrl: string): boolean => {
   return requestUrl.startsWith('/api/mcp/oauth/callback')
@@ -122,13 +107,6 @@ const isCloudDeviceRoute = (requestUrl: string): boolean => {
   return requestUrl.startsWith('/api/cloud/');
 };
 
-const isAnalyticsIngestRoute = (requestUrl: string): boolean => {
-  return requestUrl === '/api/analytics/events'
-    || requestUrl.startsWith('/api/analytics/events?')
-    || requestUrl === '/api/analytics/errors'
-    || requestUrl.startsWith('/api/analytics/errors?');
-};
-
 const isInternalRoute = (requestUrl: string): boolean => requestUrl.startsWith('/api/internal/');
 
 const isBillingWebhookRoute = (requestUrl: string): boolean => {
@@ -157,7 +135,6 @@ const isPairBootstrapRoute = (requestUrl: string): boolean => {
 };
 
 const shouldRequireApiAuth = (requestUrl: string): boolean => {
-  if (isAdminRoute(requestUrl)) return false;        // admin routes use Bearer token, not better-auth
   if (!isApiRoute(requestUrl)) return false;
   if (isAuthRoute(requestUrl)) return false;
   if (isChromeMcpProxyRoute(requestUrl)) return false;
@@ -166,11 +143,9 @@ const shouldRequireApiAuth = (requestUrl: string): boolean => {
   if (isChannelBridgeRoute(requestUrl)) return false; // local backend uses Bearer JWT
   if (isCloudDeviceRoute(requestUrl)) return false;  // device JWT / pairing-code hash, verified in handlers
   if (isMcpOauthDrainRoute(requestUrl)) return false; // local backend uses Bearer JWT, not session cookie
-  if (isAnalyticsIngestRoute(requestUrl)) return false; // same - local forwarder uses Bearer JWT
   if (isInternalRoute(requestUrl)) return false;     // localhost-only, called by opencode plugin subprocess
   if (isHealthRoute(requestUrl)) return false;       // liveness probe (Electron spawner + hosted uptime)
   if (isSessionStateRoute(requestUrl)) return false; // public auth probe — computes its own auth/DB verdict
-  if (isVersionPolicyRoute(requestUrl)) return false; // public boot version poll — read-only, no auth
   if (isPairBootstrapRoute(requestUrl)) return false; // pairing start/poll - gated by pairingId, not auth
   if (isBillingWebhookRoute(requestUrl)) return false; // Dodo webhook - HMAC-authenticated inside handler
   if (isLandingPurchaseRoute(requestUrl)) return false; // public landing purchase flow - OTP/payment gated
@@ -201,9 +176,7 @@ const logHttpResponse = (requestMethod: string, requestUrl: string, statusCode: 
 
   const logLine = `${requestMethod} ${requestUrl} ${statusCode} ${elapsedMs}ms`;
   // Production stdout stays clean: only failures (4xx/5xx) print at info+ levels.
-  // 2xx/3xx happen on every successful request — they're firehose noise. The full
-  // sample (10% of successes, 100% of failures) is captured in the analytics
-  // http_requests table by recordHttp() in the onResponse hook.
+  // 2xx/3xx happen on every successful request — they're firehose noise.
   if (statusCode >= 500) {
     httpLog.error(logLine);
   } else if (statusCode >= 400) {
@@ -520,38 +493,15 @@ fastify.addHook('onRequest', (req, reply, done) => {
     .catch((err) => done(err));
 });
 
-// ── Response Logging + Analytics HTTP Sampling ──
+// ── Response Logging ──
 fastify.addHook('onResponse', async (req, reply) => {
   const duration = Math.round(reply.elapsedTime);
   logHttpResponse(req.method, req.url, reply.statusCode, duration);
-
-  // Skip admin routes from analytics — they're called by us, not real users
-  if (!req.url.startsWith('/admin/')) {
-    const userId = (req as any).authUser?.id ?? null;
-    recordHttp({
-      method: req.method,
-      path: req.url.split('?')[0],     // strip query string for cleaner aggregation
-      status: reply.statusCode,
-      duration_ms: duration,
-      user_id: userId,
-      request_id: req.id,
-    });
-  }
 });
 
-// Wire Fastify's error handler to the analytics errorTracker so that any
-// thrown exception inside a route handler gets fingerprinted, deduped,
-// written to the errors table, and (on first occurrence of a fingerprint)
-// fires the Discord webhook. Without this hook, Fastify catches the error
-// internally and we never see it in the dashboard or in alerts.
 fastify.setErrorHandler((err, req, reply) => {
   const errMsg = err instanceof Error ? err.message : (typeof err === 'string' ? err : JSON.stringify(err));
   log.error(`Route handler error on ${req.method} ${req.url}: ${err instanceof Error ? err.stack || errMsg : errMsg}`);
-  errorTracker.capture(err, {
-    route: req.url.split('?')[0],
-    user_id: (req as any).authUser?.id ?? null,
-    request_id: req.id,
-  });
   // Postgres unreachable → one consistent, classifiable 503 across every route
   // (login, signup, billing, channel writes) instead of a raw 500. The generic
   // copy never names the cause; the code lets the client tell a transient
@@ -597,7 +547,6 @@ fastify.addHook('onRequest', async (req, reply) => {
 });
 
 registerRoutes(fastify);
-registerAdminRoutes(fastify);
 
 // ── Startup ──
 ensureEncryptionKey();
@@ -609,23 +558,11 @@ await sweepStaleOpencodePorts();
 // Keep reconciling usedPorts vs live processes every minute — catches leaks
 // that slipped past the explicit cleanup paths.
 startPortReconciler();
-await initAnalytics();
-startAnalyticsMaintenance();
 startAuthGc();
 // Retry queue for the one-time purchase confirmation email (send-once, up to 3
 // attempts). Immediate sends happen inline at purchase time; this catches any
 // that failed their first attempt.
 startPurchaseConfirmationWorker();
-
-// Wire the logger to forward Errors to the analytics errorTracker. Every
-// log.error('msg', err) call now automatically: (1) prints a one-liner to
-// stdout, (2) writes the full stack to the analytics `errors` table with
-// fingerprint dedup, (3) fires the Discord webhook on first occurrence.
-// No call site changes needed — this turns every existing log.error in the
-// codebase into a fully-tracked error.
-setLoggerErrorHandler((err, ctx) => {
-  errorTracker.capture(err, { route: ctx.tag });
-});
 
 // ── Shutdown ──
 
@@ -641,13 +578,10 @@ const gracefulShutdown = async (signal: string) => {
   }
   shuttingDown = true;
   log.startup(`Received ${signal}, shutting down...`);
-  event.record('server.stopped', { signal });
   stopPortReconciler();
   stopMemoryMaintenance();
-  stopAnalyticsMaintenance();
   stopAuthGc();
   stopPurchaseConfirmationWorker();
-  await flushAnalyticsNow();
   await stopAllSessions();
   stopSSEHeartbeat();
   try { await shutdownAllAdapters(); } catch {}
@@ -676,14 +610,12 @@ const isBrokenPipe = (err: unknown): boolean => {
 process.on('uncaughtException', (err) => {
   if (isBrokenPipe(err)) { process.exit(0); return; }
   log.error('Uncaught Exception:', err.stack || err.message);
-  errorTracker.capture(err, { route: 'uncaughtException' });
   gracefulShutdown('uncaughtException').catch(() => process.exit(1));
 });
 process.on('unhandledRejection', (reason) => {
   if (isBrokenPipe(reason)) return;
   const msg = reason instanceof Error ? reason.stack || reason.message : reason;
   log.error('Unhandled Rejection:', msg);
-  errorTracker.capture(reason, { route: 'unhandledRejection' });
 });
 
 // SIGKILL cannot be intercepted — these handlers cover the remaining exit paths.
@@ -740,7 +672,6 @@ try {
   startSSEHeartbeat();
   printStartupBanner();
   log.startup(`Running on http://localhost:${PORT}`);
-  event.record('server.started', { mode: NODE_ENV, version: APP_VERSION, port: PORT });
   // Periodic background maintenance: TTL purge of the gist/embedding recall
   // memory, gated on the active-users registry.
   startMemoryMaintenance();

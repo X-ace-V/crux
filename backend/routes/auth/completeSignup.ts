@@ -4,7 +4,6 @@ import { auth } from '../../auth/auth.js';
 import { prisma } from '../../lib/prisma.js';
 import { rl } from '../../middleware/rateLimit.js';
 import { sanitizeUser, sanitizeAuthSession } from '../../utils/sanitizeResponse.js';
-import { event } from '../../services/analytics/index.js';
 import { warmMostRecentSessionForUser } from '../../services/browser-extension/extensionSessionManager.js';
 import { createLogger } from '../../utils/logger.js';
 import { validatePasswordStrength } from './passwordValidation.js';
@@ -127,9 +126,6 @@ export const registerCompleteSignupRoute = (fastify: FastifyInstance): void => {
       } catch {
         return reply.status(500).send({ message: 'Malformed sign-in response' });
       }
-
-      event.record('user.signed_up', { method: 'email' }, { user_id: userId });
-      event.record('user.signed_in', { method: 'email' }, { user_id: userId });
 
       if (signinJson.user?.slug) {
         warmMostRecentSessionForUser(signinJson.user.slug, userId).catch(() => {});

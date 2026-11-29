@@ -155,7 +155,7 @@ const renderPage = (p: CallbackParams): string => {
   // payment success: Dodo redirected the user's default browser here after
   // checkout. Hand off to the desktop app over crux://billing-return so the
   // BillingContext picks up the fresh paid state immediately rather than
-  // waiting on the status poll. payment_id is forwarded for analytics.
+  // waiting on the status poll.
   const paymentHandoffScript = (p.type === 'payment' && isSuccess)
     ? `setTimeout(function(){
          var u = 'crux://billing-return?status=succeeded';

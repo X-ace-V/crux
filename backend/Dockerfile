@@ -38,8 +38,7 @@ COPY . .
 ARG HOSTED_JWT_PUBLIC_KEY
 ENV HOSTED_JWT_PUBLIC_KEY=${HOSTED_JWT_PUBLIC_KEY}
 # console.* stays STRIPPED from this bundle (same as the desktop installer):
-# internal logs narrate system structure and are developer-only — they reach
-# the analytics dashboard via the forwarder. What a self-hosting user sees in
+# internal logs narrate system structure and are developer-only. What a self-hosting user sees in
 # `docker logs` is the curated operator log (utils/opsLog.ts): server-health
 # lines written via process.stdout, which the strip cannot touch. For a
 # verbose debugging image, build with CRUX_BUNDLE_KEEP_LOGS=1.

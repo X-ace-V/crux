@@ -1,5 +1,5 @@
 // routes/usage/usage.ts
-// API endpoints for model usage analytics
+// API endpoints for the local model usage view
 
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import {

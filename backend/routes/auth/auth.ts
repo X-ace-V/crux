@@ -8,7 +8,6 @@ import { sanitizeUser, sanitizeAuthSession } from '../../utils/sanitizeResponse.
 import { stopUserSessions } from '../../services/session/sessionManager.js';
 import { globalState } from '../../state.js';
 import { createLogger } from '../../utils/logger.js';
-import { event } from '../../services/analytics/index.js';
 import { registerForgotPasswordRoutes } from './forgotPassword.js';
 import { registerEmailVerificationRoutes, startPendingSignup } from './emailVerification.js';
 import { registerCompleteSignupRoute, buildBetterAuthRequest } from './completeSignup.js';
@@ -254,12 +253,8 @@ export const registerAuthRoutes = (fastify: FastifyInstance): void => {
           // Sign-up response has token at top level
           if (json.token) delete json.token;
 
-          // Analytics: track auth lifecycle (only on success — opaque user_id only)
           if (response.status < 400 && json.user?.id) {
-            if (request.url.includes('/sign-up/')) {
-              event.record('user.signed_up', { method: request.url.split('/sign-up/')[1]?.split('?')[0] }, { user_id: json.user.id });
-            } else if (request.url.includes('/sign-in/')) {
-              event.record('user.signed_in', { method: request.url.split('/sign-in/')[1]?.split('?')[0] }, { user_id: json.user.id });
+            if (request.url.includes('/sign-in/')) {
               if (json.user.slug) {
                 const { id: userId, slug } = json.user;
                 // Cache prime — next call (/api/local-token/issue) hits requireAuth → resolveUserSlug; without this it would pay a Neon round-trip
@@ -270,8 +265,6 @@ export const registerAuthRoutes = (fastify: FastifyInstance): void => {
                 });
               }
             }
-          } else if (response.status >= 400 && request.url.includes('/sign-in/')) {
-            event.record('user.sign_in_failed', { status: response.status }, { level: 'warn' });
           }
 
           reply.send(JSON.stringify(json));
@@ -331,7 +324,6 @@ export const registerAuthRoutes = (fastify: FastifyInstance): void => {
       // old sign-in success path did.
       const { response, json } = await betterAuthSignIn(normalizedEmail, password, request.headers);
       if (response.status >= 400 || !json?.user?.id) {
-        event.record('user.sign_in_failed', { status: response.status }, { level: 'warn' });
         return reply
           .status(response.status >= 400 ? response.status : 500)
           .send(json ?? { message: 'Sign in failed' });
@@ -346,7 +338,6 @@ export const registerAuthRoutes = (fastify: FastifyInstance): void => {
       if (json.session) json.session = sanitizeAuthSession(json.session);
       if (json.token) delete json.token;
 
-      event.record('user.signed_in', { method: 'email' }, { user_id: json.user.id });
       if (json.user.slug) {
         const { id: userId, slug } = json.user;
         primeUserSlugCache(userId, slug);
@@ -485,7 +476,6 @@ fetch('/api/auth/sign-in/social', {
 
       const bridgeId = mintBridge({ jwt: jwtToken, cookies: authCookies, cookieMaxAgeSeconds: SESSION_EXPIRY_SECONDS });
       log.info(`Issued signin bridge for user ${slug}`);
-      event.record('user.signed_in', { method: 'google' }, { user_id: session.user.id });
 
       reply.redirect(`${callback}?status=success&type=signin&bridge=${encodeURIComponent(bridgeId)}`);
     } catch (err: any) {
@@ -535,7 +525,6 @@ fetch('/api/auth/sign-in/social', {
       if (userId) {
         const stopped = await stopUserSessions(userId);
         log.debug(`Logout cleanup: stopped ${stopped} session(s)`);
-        event.record('user.signed_out', { sessions_stopped: stopped }, { user_id: userId });
       }
 
       // Close the user's SQLite connection so the next login gets a fresh one

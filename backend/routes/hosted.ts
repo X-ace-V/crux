@@ -17,7 +17,6 @@ import {
   opencodeOAuthCallbackRoute,
 } from './mcp/mcp.js';
 import { oauthDrainRoute } from './mcp/drain.js';
-import { analyticsEventsRoute, analyticsErrorsRoute } from './analytics.js';
 import { registerChannelRoutes } from './channels.js';
 import { registerChannelBridgeRoutes } from './channels/bridge.js';
 import { registerCloudDeviceRoutes } from './auth/cloudPairing.js';
@@ -27,7 +26,6 @@ import { registerBillingRoutes } from './billing.js';
 import { registerLandingPurchaseRoutes } from './landingPurchase.js';
 import { telegramAuthEntryRoute } from './telegramAuthEntry.js';
 import { authCallbackPageRoute } from './authCallbackPage.js';
-import { versionPolicyRoute } from './versionPolicy.js';
 import { rl } from '../middleware/rateLimit.js';
 
 export const registerHostedRoutes = (fastify: FastifyInstance): void => {
@@ -40,9 +38,6 @@ export const registerHostedRoutes = (fastify: FastifyInstance): void => {
   // ── Extension ↔ desktop pairing bridge (see routes/pair.ts) ──
   registerPairRoutes(fastify);
 
-  // ── Version policy — public boot poll, no JWT; client compares semver itself ──
-  fastify.get('/api/version-policy', { config: { rateLimit: rl('unauthenticated') } }, versionPolicyRoute);
-
   // ── MCP OAuth callbacks — public URLs registered with GitHub/Google, use client secrets ──
   fastify.get('/api/mcp/oauth/callback', { config: { rateLimit: rl('unauthenticated') } }, mcpOAuthCallbackRoute);
   fastify.get('/api/mcp/opencode-oauth/callback', { config: { rateLimit: rl('unauthenticated') } }, opencodeOAuthCallbackRoute);
@@ -51,12 +46,6 @@ export const registerHostedRoutes = (fastify: FastifyInstance): void => {
   // ── OAuth token drain — local backend opens long-poll SSE here to receive
   // freshly-issued credentials and store them encrypted in its own SQLite ──
   fastify.get('/api/mcp/oauth/drain', { config: { rateLimit: false } }, oauthDrainRoute);
-
-  // ── Analytics ingest — local backend POSTs batched events from its
-  // forwarder. Bearer JWT authenticated, rate-limit disabled (batches can
-  // burst after reconnect draining the offline queue). ──
-  fastify.post('/api/analytics/events', { config: { rateLimit: false } }, analyticsEventsRoute);
-  fastify.post('/api/analytics/errors', { config: { rateLimit: false } }, analyticsErrorsRoute);
 
   // ── Channels (TG/Discord/WA bot tokens, 24/7 presence, public webhooks) ──
   registerChannelRoutes(fastify);

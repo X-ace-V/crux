@@ -44,12 +44,11 @@ const FORBIDDEN_PATHS = [
   '/routes/auth/',
   '/routes/hosted.ts',
   '/routes/channels/bridge.ts',     // hosted-only — registers Postgres-backed bridge route handlers
-  '/services/analytics/writer.ts',
-  '/services/analytics/buffer.ts',
-  '/services/analytics/client.ts',
-  '/services/analytics/maintenance.ts',
-  '/services/analytics/discordAlert.ts',
-  '/services/analytics/eventSummarizer.ts',
+  // No analytics, telemetry or version-policy code may ship: nothing about
+  // usage or errors leaves the machine.
+  '/services/analytics/',
+  '/routes/analytics.ts',
+  '/routes/versionPolicy.ts',
   '/services/email/',
   '/auth/auth.ts',
   '/auth/authMiddleware.ts',
@@ -194,8 +193,7 @@ esbuild.build({
     'import.meta.url': '__crux_import_meta_url',
   },
   // Physically delete every console.* and debugger statement from the bundled
-  // local backend. Errors still flow to the analytics dashboard via the
-  // forwarder; no log strings ship to the user's PC.
+  // local backend; no log strings ship to the user's PC.
   //
   // Exception: the cloud Docker image (CRUX_BUNDLE_KEEP_LOGS=1, set in the
   // Dockerfile build stage). `docker logs` is the ONLY diagnostic surface a

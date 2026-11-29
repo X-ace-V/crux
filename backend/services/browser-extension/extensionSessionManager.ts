@@ -29,7 +29,6 @@ import {
 import { killBridgeProcess, waitForBridge, isBridgeAlive } from '../mcp/chromeBridge.js';
 import { createLogger, errMsg } from '../../utils/logger.js';
 import { INTERNAL_API_SECRET, backendSecret, childProcessEnv } from '../../config/env.js';
-import { event } from '../analytics/index.js';
 import { getDefaultModelForProvider } from '../../config/modelConfig.js';
 
 const log = createLogger('EXT-SESSION-MGR');
@@ -226,7 +225,7 @@ export const getOrCreateExtensionSession = async (
   provider: string,
   model: string,
   username?: string,
-  userId?: string | null,  // analytics correlation - UUID, not slug
+  userId?: string | null,
 ): Promise<ExtensionSession> => {
   const existingSession = extensionState.sessions.get(sessionId);
   // Reject if session exists but belongs to a different user
@@ -363,14 +362,6 @@ async function performWarmup(
     if (!resumed) {
       await createOpencodeSession(sessionState, 'Browser Extension Session');
 
-      event.record('session.created', {
-        mode: 'extension',
-        source: 'extension',
-      }, {
-        user_id: extensionSession.userId,
-        session_id: sessionId,
-      });
-
       if (sessionState.opencodeSession) {
         const prompt = generateBrowserSystemPrompt(model, provider);
         await sessionState.client!.session.prompt({
@@ -416,30 +407,9 @@ async function performWarmup(
     try {
       await connectChromeBrowserMcp(sessionState);
       log.info('Chrome MCP connected to extension session');
-
-      // Analytics: parity with desktop MCP connections in connectorLifecycle.ts.
-      // The Chrome bridge is the extension's only MCP, so we always fire this
-      // when an extension session boots successfully.
-      event.record('mcp.connected', {
-        mcp_id: 'chrome-browser',
-        mcp_name: 'Chrome Browser',
-        source: 'extension',
-      }, {
-        user_id: extensionSession.userId,
-        session_id: sessionId,
-      });
     } catch (err: unknown) {
       const msg = errMsg(err);
       log.warn(`Chrome MCP connection failed: ${msg}`);
-      event.record('mcp.connect_failed', {
-        mcp_id: 'chrome-browser',
-        source: 'extension',
-        error: msg,
-      }, {
-        level: 'warn',
-        user_id: extensionSession.userId,
-        session_id: sessionId,
-      });
     }
 
     startExtensionEventListener(extensionSession, sessionState);
@@ -529,7 +499,7 @@ async function connectChromeBrowserMcp(sessionState: SessionState): Promise<void
 
   if (chromeMcpTools.length === 0) {
     log.error(`Chrome MCP registration failed - no chrome-browser tools visible to OpenCode after ${CHROME_TOOLS_READY_TIMEOUT_MS}ms. Browser tasks will not work this session.`);
-    // Deliberately do NOT add to connectedMcpIds — downstream analytics + teardown
+    // Deliberately do NOT add to connectedMcpIds — downstream teardown
     // should treat this session as having no MCP.
     return;
   }
@@ -638,19 +608,6 @@ export const destroyExtensionSession = async (sessionId: string): Promise<void> 
   if (!extensionSession) return;
 
   log.info(`Destroying extension session: ${sessionId}`);
-
-  // Analytics: mirror desktop disconnects. Only fire if Chrome MCP was actually
-  // connected for this session — avoids noise from sessions that never finished
-  // booting.
-  if (extensionSession.opencodeState?.connectedMcpIds.has('chrome-browser')) {
-    event.record('mcp.disconnected', {
-      mcp_id: 'chrome-browser',
-      source: 'extension',
-    }, {
-      user_id: extensionSession.userId,
-      session_id: sessionId,
-    });
-  }
 
   // Flag shutdown BEFORE any teardown so concurrent callers (firePrompt retries,
   // the 'close' handler) can short-circuit instead of logging crashes.

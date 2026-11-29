@@ -15,7 +15,6 @@ import { generateTitle } from '../../services/ai/titleGenerator.js';
 import { getImageAsBase64 } from '../upload.js';
 import type { ChatImage } from '../../types/routes.js';
 import { createLogger, errMsg } from '../../utils/logger.js';
-import { event } from '../../services/analytics/index.js';
 import {
   acquireBrowserControl,
   getBrowserBusyPayload,
@@ -59,7 +58,7 @@ export const actRoute = async (
   }
 
   const username = (req as any).authUser?.slug;
-  const userId   = (req as any).authUser?.id ?? null;  // UUID for analytics correlation
+  const userId   = (req as any).authUser?.id ?? null;
   if (!username) {
     return reply.code(401).send({ error: 'Authentication required' });
   }
@@ -102,7 +101,7 @@ export const actRoute = async (
       userId,
     );
 
-    // Tag username + userId on session for downstream persistence and analytics
+    // Tag username + userId on session for downstream persistence
     extensionSession.username = username;
     if (userId && !extensionSession.userId) extensionSession.userId = userId;
 
@@ -260,20 +259,6 @@ export const actRoute = async (
       }
     };
     firePrompt();
-
-    // Analytics: track every browser extension chat send. The `source` field
-    // distinguishes these from main app messages in the dashboard.
-    event.record('chat.sent', {
-      provider,
-      model,
-      source: 'extension',
-      images: images?.length || 0,
-      is_first_message: isFirstMessage,
-    }, {
-      user_id: userId,
-      session_id: sessionId,
-      request_id: requestId,
-    });
 
     if (isFirstMessage) {
       generateTitle(instruction, username, provider)

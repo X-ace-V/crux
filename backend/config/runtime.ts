@@ -2,7 +2,7 @@
 // Identifies which deployment role this process is playing:
 //
 //   'hosted' — the backend running on Render/Railway. Has Postgres, better-auth,
-//              channel adapters, analytics writer, admin routes. Holds the OAuth
+//              channel adapters. Holds the OAuth
 //              client secrets. Public-facing URL.
 //
 //   'local'  — the bundled backend spawned by Electron on the user's PC. Has

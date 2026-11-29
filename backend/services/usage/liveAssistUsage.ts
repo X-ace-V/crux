@@ -1,6 +1,6 @@
 // services/usage/liveAssistUsage.ts
 // Lifetime usage totals for Live Assist hints, kept in a separate per-user
-// JSON file so they don't blend into the regular agent's usage analytics.
+// JSON file so they don't blend into the regular agent's usage stats.
 //
 // Shape mirrors TotalUsageData from types/usage.ts so the existing usage
 // chart components can render this data unchanged. Live Assist never emits

@@ -2,14 +2,12 @@
 // Shared backend LLM transport for lightweight, non-streaming utility calls
 // (session titles, live-assist user profiling, etc). Provider-agnostic: routes
 // to Anthropic's Messages API or any OpenAI-compatible chat/completions
-// endpoint, applies a fixed key from storage, and records analytics for every
-// backend-initiated model call.
+// endpoint, applies a fixed key from storage.
 
 import axios from 'axios';
 import { getProviderKey } from '../storage/apiKeys.js';
 import { getLocalEndpoint } from '../storage/localEndpoints.js';
 import { createLogger, errMsg } from '../../utils/logger.js';
-import { event } from '../analytics/index.js';
 
 const log = createLogger('LLM_CLIENT');
 
@@ -170,49 +168,15 @@ export const callLLM = async (
     log.debug(`Using fallback model "${model}" instead of session model "${sessionModel}"`);
   }
 
-  // Analytics: track every backend-initiated model API call. Captures provider, model,
-  // duration, success/failure. No prompt/response content (PII risk + size).
-  const startedAt = Date.now();
-  let result: string | null = null;
-  try {
-    if (!localEndpoint && provider === 'anthropic') {
-      result = await callAnthropic(apiKey, model, systemPrompt, userContent, maxTokens);
-    } else {
-      const endpoint = localEndpoint
-        ? `${localEndpoint.baseUrl}/v1/chat/completions`
-        : PROVIDER_ENDPOINTS[provider];
-      if (!endpoint) {
-        log.warn(`Unknown provider "${provider}"`);
-        return null;
-      }
-      result = await callOpenAICompatibleProvider(endpoint, apiKey, model, systemPrompt, userContent, maxTokens);
-    }
-
-    const duration_ms = Date.now() - startedAt;
-    if (result === null) {
-      // The provider call returned null — already logged inside the helper. Record as failure.
-      event.record('model.api_failed', {
-        provider,
-        model,
-        duration_ms,
-        reason: 'null_response',
-      }, { level: 'warn' });
-    } else {
-      event.record('model.api_called', {
-        provider,
-        model,
-        duration_ms,
-        response_chars: result.length,
-      });
-    }
-    return result;
-  } catch (error: unknown) {
-    event.record('model.api_failed', {
-      provider,
-      model,
-      duration_ms: Date.now() - startedAt,
-      error: errMsg(error),
-    }, { level: 'error' });
-    throw error;
+  if (!localEndpoint && provider === 'anthropic') {
+    return callAnthropic(apiKey, model, systemPrompt, userContent, maxTokens);
   }
+  const endpoint = localEndpoint
+    ? `${localEndpoint.baseUrl}/v1/chat/completions`
+    : PROVIDER_ENDPOINTS[provider];
+  if (!endpoint) {
+    log.warn(`Unknown provider "${provider}"`);
+    return null;
+  }
+  return callOpenAICompatibleProvider(endpoint, apiKey, model, systemPrompt, userContent, maxTokens);
 };

@@ -6,7 +6,7 @@
 // attacker cannot mint a state carrying a victim's userId, so they cannot
 // bind their own provider account to someone else's Crux account.
 //
-// Mirrors auth/adminToken.ts — same lib, same secret, distinct `kind` claim so
+// Same lib, same secret, distinct `kind` claim so
 // a leaked user/admin JWT can never pass channel-state verification.
 
 import jwt, { type SignOptions } from 'jsonwebtoken';

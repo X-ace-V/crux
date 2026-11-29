@@ -18,7 +18,7 @@ export type LiveAssistErrorCode =
   | 'SCREEN_PERM_REVOKED' // macOS Screen Recording perm gone
   | 'VAD_LOAD_FAILED'     // Silero VAD model failed to load
   | 'WS_CLOSED'           // client socket closed unexpectedly
-  | 'INTERNAL';           // unexpected - full stack goes to errorTracker
+  | 'INTERNAL';           // unexpected - full stack goes to the log
 
 export interface LiveAssistErrorShape {
   code: LiveAssistErrorCode;

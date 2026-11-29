@@ -27,7 +27,6 @@ import { getModelPricing } from '../services/usage/modelPricing.js';
 import { getModelLimit } from '../services/usage/modelLimits.js';
 import { setLastContextUsage } from '../services/usage/contextUsage.js';
 import { createLogger } from '../utils/logger.js';
-import { event, errorTracker } from '../services/analytics/index.js';
 import { classifyProviderError } from '../utils/errors/providerErrors.js';
 import { logTokenDistribution } from '../utils/tokenEstimator.js';
 import { registerGeneratedImage } from '../routes/upload.js';
@@ -497,18 +496,6 @@ export const handleMessagePartUpdated = async (properties: MessagePartProperties
         log.debug(`Tool complete - ${toolName}: output size = ${
           typeof output === 'string' ? output.length : JSON.stringify(output).length
         } bytes`);
-
-        // Analytics: one event per terminal tool state — never per intermediate update.
-        // No tool input/output recorded (PII risk + size). Just name + outcome.
-        const isFailure = status === 'error';
-        event.record(isFailure ? 'tool.failed' : 'tool.called', {
-          tool_name: toolName,
-          status,
-        }, {
-          level: isFailure ? 'warn' : 'info',
-          user_id: sessionState.userId,
-          session_id: sessionId,
-        });
       }
     }
 
@@ -755,23 +742,6 @@ export const handleMessageUpdated = (properties: MessageUpdatedProperties, sessi
       const totalK = (total / 1000).toFixed(1);
       const cost = (info.cost || 0).toFixed(4);
       log.success(`Complete | ${model} | ${totalK}k tokens (in:${input} out:${output}${reasoning ? ` reason:${reasoning}` : ''}) | $${cost}`);
-
-      // Analytics: record completion with cost + tokens for the dashboard
-      event.record('chat.completed', {
-        model,
-        provider: sessionState.currentProvider,
-        agent: sessionState.activeAgent,
-        source: 'main',
-        tokens_in: input,
-        tokens_out: output,
-        tokens_reasoning: reasoning,
-        cache_read: cacheRead,
-        cache_write: cacheWrite,
-        cost_usd: info.cost || 0,
-      }, {
-        user_id: sessionState.userId || null,
-        session_id: sessionState.sessionId,
-      });
 
       let inputBreakdown: {
         systemPrompt: number;

@@ -15,7 +15,7 @@ const EMAIL_FROM = process.env.EMAIL_FROM || 'Crux <team@crux.org.in>';
 // 465 endpoint is frequently blocked from local networks (residential ISPs,
 // corp VPN) — without this fallback every dev signup hits a 90-second
 // connection-timeout, surfaces a 500 to the renderer, and the email never
-// arrives. Mirrors the Dev-Mode Analytics Gate pattern: nothing leaves the
+// arrives. Nothing leaves the
 // process in development. Set MAILER_FORCE_SMTP=1 to override (e.g. when
 // genuinely testing the SMTP transport in dev).
 const DEV_MODE_LOG_ONLY =

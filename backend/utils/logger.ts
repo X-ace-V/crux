@@ -44,27 +44,6 @@ const getLevel = (): number => {
 /** Returns true if the given level would currently print. Use to gate expensive log blocks. */
 export const isLevelEnabled = (level: LogLevel): boolean => getLevel() <= LEVELS[level];
 
-// ── Error auto-forwarding ─────────────────────────────────────────────────
-// Any Error passed to log.error(...) is forwarded to a registered handler
-// (typically errorTracker.capture) so that errors flow into the analytics DB
-// and Discord without each call site having to do it manually.
-//
-// Registration pattern (instead of direct import) avoids a circular dependency:
-// errorTracker imports the logger, so the logger can't import errorTracker.
-// server.ts wires them together at startup via setLoggerErrorHandler().
-export type LoggerErrorHandler = (err: Error, context: { tag: string }) => void;
-
-let errorHandler: LoggerErrorHandler | null = null;
-
-/**
- * Register a handler that receives every Error passed to log.error(...).
- * Pass null to unregister. The handler is invoked synchronously but errors
- * inside it are swallowed so logging itself never crashes.
- */
-export const setLoggerErrorHandler = (handler: LoggerErrorHandler | null): void => {
-  errorHandler = handler;
-};
-
 // ── ANSI Color Codes ──
 const ansi = {
   reset:   '\x1b[0m',
@@ -207,22 +186,6 @@ export const createLogger = (tag: string): Logger => {
       if (getLevel() > LEVELS.error) return;
       const formatted = formatArgs(redactArgs(resolveArgs(args)));
       console.error(prefix, `${ansi.red}${formatted.join(' ')}${ansi.reset}`);
-
-      // Auto-forward any Error instances to the registered handler (e.g. errorTracker.capture).
-      // We scan the *original* args (not the redacted ones) so the Error object — and its stack —
-      // is passed through intact to the analytics layer. The dashboard sees the full stack;
-      // stdout stays as the one-line summary above.
-      if (errorHandler) {
-        for (const arg of args) {
-          if (arg instanceof Error) {
-            try {
-              errorHandler(arg, { tag });
-            } catch {
-              // Never let the error handler itself crash logging.
-            }
-          }
-        }
-      }
     },
   };
 };
