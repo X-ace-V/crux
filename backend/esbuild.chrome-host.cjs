@@ -16,6 +16,7 @@ const fs = require('fs');
 const path = require('path');
 
 const outDir = path.join(__dirname, 'dist-local');
+const TRACE_UNAVAILABLE = 'Performance trace analysis is not available in the Crux app. Open the trace file in Chrome DevTools (Performance panel) instead.';
 
 esbuild.build({
   entryPoints: [require.resolve('mcp-chrome-bridge/dist/index.js')],
@@ -30,8 +31,19 @@ esbuild.build({
     'better-sqlite3', // native, shipped in Resources/backend/node_modules
     // Lazy-loaded performance-trace analyzer: pulls all of chrome-devtools-frontend
     // (top-level await, can't go into a cjs bundle). That one tool errors in packaged builds.
-    './trace-analyzer.js',
   ],
+  plugins: [{
+    // The performance-trace analyzer needs chrome-devtools-frontend (huge, not shipped).
+    // Swap it for a stub so the tool fails with a clear message instead of "Cannot find module".
+    name: 'trace-analyzer-stub',
+    setup(build) {
+      build.onResolve({ filter: /^\.\/trace-analyzer\.js$/ }, () => ({ path: 'trace-analyzer', namespace: 'crux-stub' }));
+      build.onLoad({ filter: /.*/, namespace: 'crux-stub' }, () => ({
+        loader: 'js',
+        contents: `exports.analyzeTraceFile = async () => { throw new Error(${JSON.stringify(TRACE_UNAVAILABLE)}); };`,
+      }));
+    },
+  }],
 }).then(() => {
   fs.writeFileSync(path.join(outDir, 'chrome-native-host.sh'), [
     '#!/bin/sh',

@@ -1,7 +1,7 @@
 // Smoke: packaged native-host registration covers installed Chromium-family browsers, and the
 // boot-time bridge kill only kills a bridge process, never an unrelated program on the port.
 // Runs under a scratch HOME so the real ~/Library manifests are never touched.
-import { spawn, type ChildProcess } from 'child_process';
+import { execFileSync, spawn, type ChildProcess } from 'child_process';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -49,6 +49,12 @@ const main = async () => {
   await bridge.killBridgeProcess(fake.port);
   await new Promise((r) => setTimeout(r, 300));
   check('bridge process on the port is killed', !alive(fake.child));
+
+  // Packaged host bundle: the perf-trace tool fails with a clear message, not "Cannot find module".
+  const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+  execFileSync(process.execPath, [path.join(root, 'esbuild.chrome-host.cjs')], { cwd: root, stdio: 'ignore' });
+  const hostBundle = fs.readFileSync(path.join(root, 'dist-local', 'chrome-native-host.cjs'), 'utf8');
+  check('host bundle: perf-trace stub with a clear error, no missing ./trace-analyzer.js', hostBundle.includes('Performance trace analysis is not available') && !hostBundle.includes('trace-analyzer.js'));
 
   fs.rmSync(home, { recursive: true, force: true });
   if (failed) { console.error(`${failed} chrome-bridge check(s) failed`); process.exit(1); }
