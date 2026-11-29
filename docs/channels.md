@@ -61,6 +61,10 @@ groups and status updates are ignored. Replies appear as sent by you, since
 they come from your linked device. Run only one Crux per WhatsApp account at a
 time; a second one takes over the link.
 
+Crux uses the WhatsApp Web version built into its Baileys release and doesn't
+look up a newer one, and it sends links without previews. If WhatsApp starts
+refusing the connection, update Crux.
+
 ## Using a channel
 
 Anything that doesn't start with `/` goes to the agent. Common commands (all

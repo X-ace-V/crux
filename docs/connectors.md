@@ -101,4 +101,6 @@ Disconnect removes the stored tokens.
 
 Headers and env values are stored encrypted. A connector gets whatever the
 agent asks of it with the access you gave it, so add only servers you trust.
-The **Plugins** sub-tab adds opencode plugins: an npm package, a local `.js`/`.ts` file, or code you paste.
+The **Plugins** sub-tab adds opencode plugins: an npm package, a local `.js`/`.ts` file, or code you paste. For
+an npm package, Crux first checks that it exists on `registry.npmjs.org`, and
+opencode downloads it from npm when a session starts.

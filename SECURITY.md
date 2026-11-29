@@ -2,8 +2,9 @@
 
 ## Supported versions
 
-Only the latest release gets security fixes. The app updates itself, so
-make sure you are on the newest version before reporting.
+Only the latest release gets security fixes. The app updates itself unless
+you turned off automatic update checks (Settings → General → About), so make
+sure you are on the newest version before reporting.
 
 ## Reporting a vulnerability
 

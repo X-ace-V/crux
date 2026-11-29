@@ -16,8 +16,10 @@ release (`OPENCODE_TAG`, default in the script) from GitHub for
 
 - Development: the backend uses the binary for your platform from here, else
   `opencode` on your `PATH`. `CRUX_OPENCODE_PATH` overrides both.
-- Packaged app: electron-builder copies the matching folder to
-  `Resources/opencode/`, and the Electron spawner passes its path to the
-  backend as `CRUX_OPENCODE_PATH`.
+- Packaged app: electron-builder copies only the folder for the build target
+  to `Resources/opencode/` (`darwin-arm64` for macOS, `win32-x64` for
+  Windows; `darwin-x64` is downloaded for Intel dev machines but never
+  shipped), and the Electron spawner passes its path to the backend as
+  `CRUX_OPENCODE_PATH`.
 
 opencode is MIT licensed, see [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md).

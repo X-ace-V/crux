@@ -5,7 +5,8 @@ terminal and file workspace on top of the [opencode](https://github.com/anomalyc
 agent, adds an on-screen assistant (Live Assist), connectors to your tools, a
 Chrome extension, and lets you drive it from Telegram, Discord or WhatsApp.
 
-No account, no telemetry, no Crux servers. You bring your own model keys.
+No account, no telemetry, no Crux servers. You bring your own model keys, or
+start with opencode's free models.
 
 - macOS (Apple silicon) and Windows (x64)
 - MIT licensed
@@ -55,21 +56,37 @@ reporting. All data stays in a local folder:
 The app only talks to the network for:
 
 - **The providers and services you set up**: model APIs (OpenAI, Anthropic,
-  Google, xAI, OpenRouter, opencode Zen, any other provider you add, or local
-  servers such as Ollama / LM Studio), Deepgram, Tavily, the connectors you
-  enable, and Telegram / Discord / WhatsApp if you connect them.
+  Google, xAI, OpenRouter, opencode Zen/Go, any other provider you add, or
+  local servers such as Ollama / LM Studio), Deepgram, Tavily, the connectors
+  you enable, and Telegram / Discord / WhatsApp if you connect them.
+- **opencode's free models**: the "opencode (Free)" models in the model picker
+  work without a key and run on opencode's gateway at `opencode.ai`. Chats with
+  them go there.
 - **App updates**: the packaged app checks this repo's GitHub Releases 10 s
   after launch and every 4 hours, downloads new versions and installs them on
-  quit.
-- **WhatsApp**: when connected, the Baileys library fetches the current
-  WhatsApp Web version on connect.
-- **Agent tools that reach the web by design**: opencode's built-in web search
-  (Exa, enabled by Crux) when the agent searches, web fetches it makes, the
-  image proxy for images in chat, and CDNs (jsDelivr, cdnjs, unpkg, esm.sh,
-  Google Fonts) that generated UI and Remotion previews load from.
-- **opencode itself**: it downloads its model catalog from models.dev; the
-  provider logos also come from models.dev. The Playwright connector installs
-  `@playwright/mcp` from npm on first use.
+  quit. Turn this off in **Settings → General → About → Check for updates
+  automatically**; the **Check for updates** button still works.
+- **Model catalog**: opencode downloads its model catalog from `models.dev`,
+  and the provider logos come from `models.dev` too.
+- **Agent tools that reach the web by design**:
+  - opencode's built-in web search (Exa), which Crux always enables, when the
+    agent searches, and web fetches the agent makes.
+  - The image proxy for images in chat, and Google's favicon service for the
+    icons next to image search results.
+  - Generated UI widgets run in a sandboxed frame that may load scripts from
+    jsDelivr, cdnjs, unpkg and `d3js.org`, styles and fonts from those CDNs and
+    Google Fonts, and images from any `https://` address.
+  - Remotion video previews load React and Remotion from `esm.sh`.
+  - The Playwright connector installs `@playwright/mcp` from npm on first use.
+- **Plugins**: adding an npm plugin in **Settings → Connectors → Plugins**
+  checks that the package exists on `registry.npmjs.org`, and opencode installs
+  it from npm.
+- **Excalidraw fonts** ship with the app. Excalidraw falls back to `esm.sh`
+  only if a local font file fails to load.
+
+The Chrome bridge (`mcp-chrome-bridge`, port 12306) and the opencode servers
+listen on this machine only. Crux turns off opencode's own self-update, LSP
+downloads and session sharing.
 
 The backend listens on `127.0.0.1` only. CI boots it and fails if it opens any
 non-loopback connection while idle.
@@ -90,11 +107,13 @@ Security → Open Anyway**.
 ## Quick start
 
 1. Install and open Crux. There is nothing to sign up for.
-2. **Settings → Keys**: add at least one model provider key (OpenAI,
-   Anthropic, Google, xAI, OpenRouter, opencode Zen/Go, or any provider from
-   **Connect a provider**). Local servers (Ollama, LM Studio, llama.cpp, vLLM)
-   on this machine are found automatically. Alternatively, link an existing
-   ChatGPT, GitHub Copilot or Grok plan in **Settings → Subscriptions**.
+2. Pick a model. The "opencode (Free)" models work out of the box with no
+   key (they run on opencode's servers). For other models, add a provider key
+   in **Settings → Keys** (OpenAI, Anthropic, Google, xAI, OpenRouter,
+   opencode Zen/Go, or any provider from **Connect a provider**). Local
+   servers (Ollama, LM Studio, llama.cpp, vLLM) on this machine are found
+   automatically. You can also link an existing ChatGPT, GitHub Copilot or
+   Grok plan in **Settings → Subscriptions**.
 3. Optional keys on the same page: Deepgram (Live Assist speech), Tavily (image
    search).
 4. Start a chat, or pick a project folder first so the agent works there.
@@ -111,8 +130,12 @@ Security → Open Anyway**.
    the connection. The extension gets its own token, which you can revoke in
    **Settings → General**.
 
-Crux registers the `mcp-chrome-bridge` native messaging host for Chrome on
-first use, which is how the agent drives the browser.
+Every time the backend starts, Crux registers the `mcp-chrome-bridge` native
+messaging host, which is how the agent drives the browser. The packaged app
+registers it for Chrome, and on macOS also for Chrome Beta, Chromium, Brave and Edge when they
+are installed (Windows: Chrome, Edge and Chromium). If a bridge process is
+already listening on port 12306, the backend stops it so Chrome starts a fresh
+one. It only stops a process that is a Crux/mcp-chrome bridge.
 
 ## Build from source
 
@@ -122,7 +145,7 @@ Prerequisites:
 - Git
 - macOS: Xcode Command Line Tools (`xcode-select --install`), used for native
   modules and the Live Assist Accessibility helper
-- Optional: Python 3 for the docx, pdf and xlsx skills' scripts
+- Optional: Python 3 for the docx, pdf, pptx and xlsx skills' scripts
 
 ```sh
 git clone https://github.com/X-ace-V/crux.git
@@ -141,10 +164,29 @@ npm run electron:dev            # Vite renderer + Electron; starts the backend f
 secrets (install token, encryption key, OAuth state secret, opencode
 password), which Electron keeps in OS secure storage. No `.env` is needed.
 
-To run the backend alone (for API work or tests), copy
-[`backend/.env.example`](backend/.env.example) to `backend/.env`, fill in
-`CRUX_LOCAL_TOKEN`, `ENCRYPTION_KEY` and `OAUTH_STATE_SECRET`, then
-`npm run dev` and check `curl http://127.0.0.1:47561/api/health`.
+By default a dev build uses the same data folder as an installed Crux. To keep
+them apart, point it at a scratch folder (dev builds only; the packaged app
+always uses the standard folder):
+
+```sh
+CRUX_DATA_DIR=/tmp/crux-dev npm run electron:dev
+```
+
+To run the backend alone (for API work or tests):
+
+1. Copy [`backend/.env.example`](backend/.env.example) to `backend/.env` and
+   fill in `CRUX_LOCAL_TOKEN`, `ENCRYPTION_KEY` and `OAUTH_STATE_SECRET`.
+2. Set `CRUX_DATA_DIR` to a scratch folder. Without it the backend uses the
+   installed app's real data folder (it logs a warning) and refuses to start
+   if your `ENCRYPTION_KEY` isn't the one that folder was set up with.
+3. Set `CRUX_BACKEND_PORT` (for example 47600) so it doesn't collide with a
+   running app on the default port 47561.
+4. `npm run dev`, then `curl http://127.0.0.1:<port>/api/health`.
+
+A standalone backend also registers the Chrome native host and stops a
+running Crux bridge on port 12306 at boot (see
+[Browser extension](#browser-extension)). The installed app re-registers its
+own host the next time it starts.
 
 Checks (the same ones CI runs):
 
@@ -189,7 +231,7 @@ scripts/release.mjs          Version bump + tag
 
 ```text
  Electron main ──spawns──► Backend (Fastify, 127.0.0.1:47561-47570)
-   │  secrets in OS              │  per-install bearer token on every request
+   │  secrets in OS              │  per-install bearer token (see Security model)
    │  secure storage             ├──► opencode servers (localhost, password) ──► model providers
    ▼                             │        └── Crux plugin tools, MCP servers (connectors)
  Renderer (React) ◄─HTTP + SSE─► │
@@ -212,11 +254,20 @@ scripts/release.mjs          Version bump + tag
 What it protects against: web pages and other origins reaching the local
 backend, model-generated content getting app privileges, and secrets leaking.
 
-- **Local API**: every request needs the per-install token. The Host header
-  must be `127.0.0.1`, `localhost` or `[::1]` with the right port (DNS
-  rebinding). Auth is decided on the matched route, with a short explicit
-  list of exceptions (health check, OAuth callbacks that verify signed
-  one-time state).
+- **Local API**: the Host header must be `127.0.0.1`, `localhost` or `[::1]`
+  with the right port (DNS rebinding). Auth is decided on the matched route.
+  Requests need the per-install token, except:
+  - `/api/health` is open.
+  - `/api/extension/pair/claim` (the extension fetching its token after you
+    approve pairing) only accepts the Crux extension's origin.
+  - `/api/internal/*`, `/api/chrome-mcp` and `/api/mcp-proxy/:mcpId`, which
+    opencode and the Crux plugin call, need a separate internal secret
+    instead of the token.
+  - The OAuth callbacks (`/api/mcp/google/oauth/callback`,
+    `/api/mcp/opencode-oauth/local-callback`) check their signed one-time
+    state instead.
+
+  Unknown paths answer 401 without a token.
 - **Extension**: its own token, issued once after you approve pairing in
   Crux, accepted only on the routes the side panel needs, revocable.
 - **Renderer**: generated UI and Remotion previews run in
@@ -224,10 +275,13 @@ backend, model-generated content getting app privileges, and secrets leaking.
   that the sender is the app's own top-level frame. Sub-frames can't navigate
   to the app origin.
 - **Secrets at rest**: the encryption key, install token and other app secrets
-  are held by Electron `safeStorage` (Keychain / DPAPI). Connector credentials,
-  OAuth tokens and bot tokens are encrypted (AES-256-GCM) with that key. Data
-  folders are `0700`, files `0600`. Model provider API keys are currently
-  stored owner-only (`0600`) but not encrypted.
+  are held by Electron `safeStorage` (Keychain / DPAPI). Model provider API
+  keys, connector credentials, OAuth tokens and bot tokens are encrypted
+  (AES-256-GCM) with that key. Data folders are `0700`, files `0600`. If the
+  key doesn't match the data folder (for example a copied folder without its
+  `.system/key.enc`), Crux shows an error and quits instead of overwriting
+  the saved secrets. Restore the original key file, or delete
+  `.system/key-check` to start over and enter the secrets again.
 - **Channels**: a bot only answers the one account you paired with a one-time
   code (WhatsApp: only your own "Message yourself" chat). Everyone else is
   dropped before reaching the agent.
