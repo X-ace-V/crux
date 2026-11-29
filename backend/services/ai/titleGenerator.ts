@@ -141,14 +141,13 @@ const normalizeGeneratedTitle = (generatedTitle: string | null): string => {
 // failed (API errors → callLLM returns null), the LLM output was rejected by
 // normalizeGeneratedTitle, or generateTitle threw. Derives a plain title from
 // the user's own first message — their words beat a generic "New conversation".
-// Capped to the same word window as generated titles so fallbacks read alike.
+// Short messages are kept whole; longer ones are cut at a word boundary.
 //
-// No ellipsis: the frontend visually fades long titles, so we cap by words/chars
+// No ellipsis: the frontend visually fades long titles, so we cap by chars
 // at a word boundary and let it handle the truncation mask.
-const TRUNCATE_MAX_WORDS = MAX_TITLE_WORDS;
 const TRUNCATE_MAX_CHARS = 50;
 
-const deriveTitleFromMessage = (userMessage: string): string => {
+export const deriveTitleFromMessage = (userMessage: string): string => {
   const firstLine = (userMessage || '')
     .split('\n')
     .map((line) => line.trim())
@@ -160,7 +159,7 @@ const deriveTitleFromMessage = (userMessage: string): string => {
 
   const words = firstLine.split(/\s+/);
   let title = '';
-  for (let i = 0; i < words.length && i < TRUNCATE_MAX_WORDS; i++) {
+  for (let i = 0; i < words.length; i++) {
     const next = title ? `${title} ${words[i]}` : words[i];
     if (next.length > TRUNCATE_MAX_CHARS) break;
     title = next;
