@@ -32,7 +32,7 @@ export default function PairPage() {
           <p className="text-xs text-black/60 font-satoshi mt-6 text-center">
             Don't have the desktop app?{' '}
             <a
-              href="https://qunt.in/"
+              href="https://github.com/X-ace-V/crux/releases/latest"
               target="_blank"
               rel="noreferrer"
               className="underline hover:text-black cursor-pointer"

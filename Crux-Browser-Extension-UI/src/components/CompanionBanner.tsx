@@ -9,7 +9,7 @@ import { useBackendStatus } from '../context/BackendStatusContext';
 import { useTheme } from '../context/ThemeContext';
 import { fireDeepLink } from '../lib/deepLink';
 
-const DOWNLOAD_URL = 'https://qunt.in/';
+const DOWNLOAD_URL = 'https://github.com/X-ace-V/crux/releases/latest';
 const DEEP_LINK = 'crux://open';
 
 const chromeTabs = (): any | null => (globalThis as any).chrome?.tabs || null;
