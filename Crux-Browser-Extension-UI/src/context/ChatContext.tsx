@@ -14,6 +14,7 @@ import { DEFAULT_PROJECT_ID } from '../lib/constants';
 import type { Engine } from '../types/api';
 import type { Message, InlineBlock, ChatImage, ToolItem, ThinkingStep, SSEMessageData, SSEStatusData, SSEReasoningData } from '../types/chat';
 import * as userStorage from '../lib/userStorage';
+import { PAIRED_EVENT } from './PairingContext';
 import { buildThinkingSteps } from '../lib/reasoning';
 import { buildInlineBlocksFromParts } from '../lib/partsToBlocks';
 
@@ -502,17 +503,17 @@ export function ChatProvider({ children }: { children: ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Re-fetch engines when a different user logs in, or when the local backend
+  // Re-fetch engines once the extension is paired, or when the local backend
   // transitions from offline → online (desktop app came back up). Without the
   // second listener the engines list would stay empty from the initial 503.
   useEffect(() => {
     const handleReload = () => {
       loadEngines();
     };
-    window.addEventListener('user-storage-ready', handleReload);
+    window.addEventListener(PAIRED_EVENT, handleReload);
     window.addEventListener('backend-online', handleReload);
     return () => {
-      window.removeEventListener('user-storage-ready', handleReload);
+      window.removeEventListener(PAIRED_EVENT, handleReload);
       window.removeEventListener('backend-online', handleReload);
     };
   }, [loadEngines]);

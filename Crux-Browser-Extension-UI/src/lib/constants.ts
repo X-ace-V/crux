@@ -1,21 +1,11 @@
 // lib/constants.ts
-// Extension runtime config. The extension talks to BOTH:
-//   - the local Electron-bundled backend (chat, sessions, opencode) on a
-//     port in 47561-47570 chosen at install time by the desktop app
-//   - the hosted backend (auth, OAuth, channel admin) at localhost:3000 in
-//     dev / https://api.crux.org.in in prod
+// Extension runtime config. The extension talks only to the local backend the
+// Crux desktop app runs on a port in 47561-47570.
 //
 // Port discovery: we probe /api/health on each candidate port and cache the
-// first 200. Cached in chrome.storage.local so we don't re-probe on every
-// popup open. If the cached port stops responding we reprobe.
-
-// Vite replaces `import.meta.env.PROD` at build time: `npm run build` →
-// production bundle targets api.crux.org.in; `npm run dev` keeps hitting the
-// local hosted backend on :3000. Same prod/dev pattern the desktop backend
-// uses with NODE_ENV. The unused branch is tree-shaken from each build.
-export const HOSTED_URL = import.meta.env.PROD
-  ? 'https://api.crux.org.in'
-  : 'http://localhost:3000';
+// first one that answers as Crux (`app: 'crux'`). Cached in chrome.storage.local
+// so we don't re-probe on every popup open. If the cached port stops responding
+// we reprobe.
 
 export const LOCAL_PORT_RANGE_START = 47561;
 export const LOCAL_PORT_RANGE_END = 47570;
@@ -49,7 +39,9 @@ const probeHealth = async (port: number): Promise<boolean> => {
     const timer = setTimeout(() => controller.abort(), HEALTH_TIMEOUT_MS);
     const res = await fetch(`http://127.0.0.1:${port}/api/health`, { signal: controller.signal });
     clearTimeout(timer);
-    return res.ok;
+    if (!res.ok) return false;
+    const body = await res.json().catch(() => null);
+    return body?.app === 'crux';
   } catch {
     return false;
   }

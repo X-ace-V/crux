@@ -1,6 +1,7 @@
 import { useState, useCallback, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { getLocalBaseUrlSync } from '../lib/constants';
+import { getLocalTokenSync } from '../lib/localToken';
 import type { WebSearchImage } from '../types/chat';
 
 /** Proxy an image URL through the backend to avoid CORS / hotlinking issues.
@@ -11,7 +12,8 @@ import type { WebSearchImage } from '../types/chat';
 const proxyImage = (url: string) => {
   const base = getLocalBaseUrlSync();
   if (!base) return url;
-  return `${base}/api/mcp/image-proxy?url=${encodeURIComponent(url)}`;
+  const token = getLocalTokenSync();
+  return `${base}/api/mcp/image-proxy?url=${encodeURIComponent(url)}${token ? `&token=${token}` : ''}`;
 };
 
 // ── Full-Page Lightbox Gallery ──────────────────────────────────────────────

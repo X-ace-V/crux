@@ -1,21 +1,15 @@
 // lib/localToken.ts
-// Stores the JWT minted by hosted /api/local-token/issue and attaches it to
-// every request to the local Electron-bundled backend. The extension can't
-// authenticate the local backend via cookies (different origin, no better-auth
-// there), so it must carry a Bearer token of its own.
-//
-// Cache layers:
-//   1. module-level `cachedToken` — hot path, no awaits
-//   2. chrome.storage.local — persists across sidepanel reloads
-//   3. POST /api/local-token/issue — mints a fresh one from hosted, using the
-//      better-auth session cookie that's already set
-//
-// `issueInFlight` dedupes concurrent refreshes so a burst of 401s from startup
-// produces a single /issue call.
+// The extension's own token for the local desktop backend, obtained by pairing:
+// we pick a random id, open crux://pair?id=<id> (the desktop app asks the user),
+// then poll /api/extension/pair/claim until the backend hands the token over
+// once. Kept in memory + chrome.storage.local; a 401 drops it (revoked in the
+// desktop app's settings) and the UI goes back to the Connect screen.
 
-import { HOSTED_URL } from './constants';
+import { getLocalBaseUrl } from './constants';
+import { fireDeepLink } from './deepLink';
 
 const TOKEN_STORAGE_KEY = 'crux.local-token';
+export const UNPAIRED_EVENT = 'crux-unpaired';
 
 type ChromeStorage = {
   get: (k: string) => Promise<Record<string, unknown>>;
@@ -38,7 +32,6 @@ const getChromeStorage = (): ChromeStorage | null => {
 };
 
 let cachedToken: string | null = null;
-let issueInFlight: Promise<string | null> | null = null;
 
 const readFromStorage = async (): Promise<string | null> => {
   const storage = getChromeStorage();
@@ -68,50 +61,51 @@ const removeFromStorage = async (): Promise<void> => {
   } catch { /* best effort */ }
 };
 
-const issueFromHosted = async (): Promise<string | null> => {
+const PAIR_POLL_MS = 1_500;
+const PAIR_TIMEOUT_MS = 2 * 60_000; // backend forgets an approved id after 2 min
+
+const randomPairingId = (): string =>
+  Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, '0')).join('');
+
+const claimToken = async (id: string): Promise<string | null> => {
   try {
-    const res = await fetch(`${HOSTED_URL}/api/local-token/issue`, {
+    const res = await fetch(`${await getLocalBaseUrl()}/api/extension/pair/claim`, {
       method: 'POST',
-      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id }),
     });
     if (!res.ok) return null;
-    const data = await res.json().catch(() => ({}));
-    const token: unknown = (data as any).token;
+    const token: unknown = (await res.json().catch(() => ({}))).token;
     return typeof token === 'string' && token.length > 0 ? token : null;
   } catch {
     return null;
   }
 };
 
-/** Fetch a fresh JWT from hosted, store it, replace the cache. Dedupes
- *  concurrent callers so we don't fire multiple /issue calls. */
-export const refreshLocalToken = async (): Promise<string | null> => {
-  if (issueInFlight) return issueInFlight;
-  issueInFlight = (async () => {
-    const token = await issueFromHosted();
+/** Opens the desktop app's approval prompt and waits for the token. Must run
+ *  inside a click handler (Chrome only fires external protocols on a gesture). */
+export const pairWithDesktop = async (): Promise<string | null> => {
+  const id = randomPairingId();
+  fireDeepLink(`crux://pair?id=${id}`);
+  const deadline = Date.now() + PAIR_TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, PAIR_POLL_MS));
+    const token = await claimToken(id);
     if (token) {
       cachedToken = token;
       await writeToStorage(token);
+      return token;
     }
-    return token;
-  })();
-  try {
-    return await issueInFlight;
-  } finally {
-    issueInFlight = null;
   }
+  return null;
 };
 
-/** Return the current token — memory first, then storage, then mint a fresh
- *  one from hosted. Returns null if the user isn't authenticated on hosted. */
+/** Current token from memory or storage; null when not paired. */
 export const getLocalToken = async (): Promise<string | null> => {
   if (cachedToken) return cachedToken;
   const stored = await readFromStorage();
-  if (stored) {
-    cachedToken = stored;
-    return stored;
-  }
-  return refreshLocalToken();
+  if (stored) cachedToken = stored;
+  return stored;
 };
 
 /** Synchronous snapshot of the currently cached token. Returns null before the
@@ -119,8 +113,11 @@ export const getLocalToken = async (): Promise<string | null> => {
  *  EventSource URL builder if the caller is not already async). */
 export const getLocalTokenSync = (): string | null => cachedToken;
 
-/** Sign-out path — drops the cache and the stored entry. */
-export const clearLocalToken = async (): Promise<void> => {
+/** Drops the token (401 = revoked in the desktop app, or the user disconnected).
+ *  With `staleToken`, only if that is still the current one. */
+export const clearLocalToken = async (staleToken?: string): Promise<void> => {
+  if (staleToken && staleToken !== cachedToken) return; // a newer pairing already replaced it
   cachedToken = null;
   await removeFromStorage();
+  window.dispatchEvent(new Event(UNPAIRED_EVENT));
 };

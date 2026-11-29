@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { useChat } from '../context/ChatContext';
 import { useTheme } from '../context/ThemeContext';
-import { useAuth } from '../context/AuthContext';
+import { usePairing } from '../context/PairingContext';
 import { useBackendStatus } from '../context/BackendStatusContext';
 import ChatHistory from './ChatHistory';
 import ModelPicker from './ModelPicker';
@@ -9,7 +9,7 @@ import ModelPicker from './ModelPicker';
 export default function TopBar() {
   const { startNewChat } = useChat();
   const { theme, toggleTheme } = useTheme();
-  const { signOut } = useAuth();
+  const { unpair } = usePairing();
   const { online } = useBackendStatus();
   const isDark = theme === 'dark';
   const [menuOpen, setMenuOpen] = useState(false);
@@ -140,7 +140,7 @@ export default function TopBar() {
               <button
                 onClick={() => {
                   setMenuOpen(false);
-                  signOut();
+                  void unpair();
                 }}
                 className="w-full flex items-center gap-2.5 px-2 py-1.5 rounded-lg text-xs font-satoshi hover:bg-red-100 dark:hover:bg-red-500/10 transition-colors cursor-pointer text-red-500"
               >
@@ -149,7 +149,7 @@ export default function TopBar() {
                   <polyline points="16 17 21 12 16 7" />
                   <line x1="21" y1="12" x2="9" y2="12" />
                 </svg>
-                Log out
+                Disconnect
               </button>
             </div>
           )}

@@ -1,7 +1,5 @@
-import { getLocalBaseUrl, invalidateLocalPort, HOSTED_URL } from './constants';
-import { getLocalToken, refreshLocalToken } from './localToken';
-
-type RequestTarget = 'local' | 'hosted';
+import { getLocalBaseUrl, invalidateLocalPort } from './constants';
+import { getLocalToken, clearLocalToken } from './localToken';
 
 export class APIError extends Error {
   status: number;
@@ -17,116 +15,49 @@ export class APIError extends Error {
   }
 }
 
-const resolveBase = async (target: RequestTarget): Promise<string> => {
-  return target === 'hosted' ? HOSTED_URL : getLocalBaseUrl();
+const authHeaders = (token: string | null): Record<string, string> =>
+  token ? { Authorization: `Bearer ${token}` } : {};
+
+const toAPIError = async (res: Response, sentToken: string | null): Promise<APIError> => {
+  const err = await res.json().catch(() => ({ error: res.statusText }));
+  const message = typeof err.message === 'string' && err.message
+    ? err.message
+    : typeof err.error === 'string' && err.error
+      ? err.error
+      : `HTTP ${res.status}`;
+  const code = typeof err.error === 'string' ? err.error : undefined;
+  // 401 = the token was revoked in the desktop app: drop it so the UI asks to reconnect.
+  if (res.status === 401 && sentToken) await clearLocalToken(sentToken);
+  return new APIError(message, res.status, code, err);
 };
 
-const buildHeaders = async (
-  target: RequestTarget,
-  hasBody: boolean,
-  tokenOverride?: string | null,
-): Promise<Record<string, string>> => {
-  const headers: Record<string, string> = {};
-  if (hasBody) headers['Content-Type'] = 'application/json';
-  if (target === 'local') {
-    const token = tokenOverride ?? (await getLocalToken());
-    if (token) headers.Authorization = `Bearer ${token}`;
-  }
-  return headers;
-};
-
-async function requestJson<T>(
-  target: RequestTarget,
-  method: string,
-  path: string,
-  body?: unknown,
-): Promise<T> {
-  const base = await resolveBase(target);
-  const url = `${base}${path}`;
-  const hasBody = !!body;
-
-  const doFetch = (headers: Record<string, string>) =>
-    fetch(url, {
-      method,
-      credentials: 'include',
-      headers,
-      body: hasBody ? JSON.stringify(body) : undefined,
-    });
-
+export async function fetchJSON<T>(method: string, path: string, body?: unknown): Promise<T> {
   try {
-    let headers = await buildHeaders(target, hasBody);
-    let res = await doFetch(headers);
-
-    // One-shot retry for local 401s — stale/missing JWT. Refreshing once is
-    // enough; if the re-issued token also 401s (e.g. hosted session expired)
-    // we let the error surface so the UI can boot the user back to sign-in.
-    if (target === 'local' && res.status === 401) {
-      const fresh = await refreshLocalToken();
-      if (fresh) {
-        headers = await buildHeaders(target, hasBody, fresh);
-        res = await doFetch(headers);
-      }
-    }
-
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({ error: res.statusText }));
-      const message = typeof err.message === 'string' && err.message
-        ? err.message
-        : typeof err.error === 'string' && err.error
-          ? err.error
-          : `HTTP ${res.status}`;
-      const code = typeof err.error === 'string' ? err.error : undefined;
-      throw new APIError(message, res.status, code, err);
-    }
+    const token = await getLocalToken();
+    const headers = authHeaders(token);
+    if (body) headers['Content-Type'] = 'application/json';
+    const res = await fetch(`${await getLocalBaseUrl()}${path}`, {
+      method,
+      headers,
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    if (!res.ok) throw await toAPIError(res, token);
     return res.json();
   } catch (err) {
-    if (target === 'local' && !(err instanceof APIError)) invalidateLocalPort();
+    if (!(err instanceof APIError)) invalidateLocalPort();
     throw err;
   }
 }
 
-export async function fetchJSON<T>(method: string, path: string, body?: unknown): Promise<T> {
-  return requestJson<T>('local', method, path, body);
-}
-
-export async function fetchHostedJSON<T>(method: string, path: string, body?: unknown): Promise<T> {
-  return requestJson<T>('hosted', method, path, body);
-}
-
 export async function uploadFile<T>(path: string, file: File): Promise<T> {
-  const base = await getLocalBaseUrl();
   const form = new FormData();
   form.append('file', file);
-
-  const doFetch = async (token: string | null): Promise<Response> => {
-    const headers: Record<string, string> = {};
-    if (token) headers.Authorization = `Bearer ${token}`;
-    return fetch(`${base}${path}`, {
-      method: 'POST',
-      credentials: 'include',
-      headers,
-      body: form,
-    });
-  };
-
-  let token = await getLocalToken();
-  let res = await doFetch(token);
-
-  if (res.status === 401) {
-    token = await refreshLocalToken();
-    if (token) res = await doFetch(token);
-  }
-
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({ error: res.statusText }));
-    const message = typeof err.message === 'string' && err.message
-      ? err.message
-      : typeof err.error === 'string' && err.error
-        ? err.error
-        : `HTTP ${res.status}`;
-    const code = typeof err.error === 'string' ? err.error : undefined;
-    throw new APIError(message, res.status, code, err);
-  }
-
+  const token = await getLocalToken();
+  const res = await fetch(`${await getLocalBaseUrl()}${path}`, {
+    method: 'POST',
+    headers: authHeaders(token),
+    body: form,
+  });
+  if (!res.ok) throw await toAPIError(res, token);
   return res.json();
 }

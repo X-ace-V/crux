@@ -1,8 +1,8 @@
 import { useState, useCallback, useRef, useEffect } from 'react';
-import { useAuth } from './context/AuthContext';
+import { usePairing } from './context/PairingContext';
 import { useChat } from './context/ChatContext';
 import { useTheme } from './context/ThemeContext';
-import AuthPage from './pages/AuthPage';
+import PairPage from './pages/PairPage';
 import TopBar from './components/TopBar';
 import WelcomeScreen from './components/WelcomeScreen';
 import ChatView from './components/ChatView';
@@ -13,7 +13,7 @@ import CruxLogoLoader from './components/CruxLogoLoader';
 import { fetchJSON } from './lib/api';
 
 function AppContent() {
-  const { isAuthenticated, isLoading: authLoading } = useAuth();
+  const { isPaired, isLoading: pairingLoading } = usePairing();
   const { messages, error, errorTone, clearError } = useChat();
   const { theme } = useTheme();
   const hasMsgs = messages.length > 0;
@@ -28,17 +28,17 @@ function AppContent() {
     return () => clearTimeout(errorTimerRef.current);
   }, [error, errorTone, clearError]);
 
-  // Pre-spawn OpenCode + Chrome MCP the moment we know the user is authenticated,
+  // Pre-spawn OpenCode + Chrome MCP the moment we know the extension is paired,
   // mirroring the desktop app's POST /api/start-session on mount. The backend
   // warms the user's most-recent session in the background so the first chat
   // message lands on an already-warm server instead of paying spawn cost.
   useEffect(() => {
-    if (authLoading || !isAuthenticated || warmupFiredRef.current) return;
+    if (pairingLoading || !isPaired || warmupFiredRef.current) return;
     warmupFiredRef.current = true;
     fetchJSON('POST', '/agent/start-session').catch(() => {
       // Warmup is best-effort — failures are logged server-side.
     });
-  }, [isAuthenticated, authLoading]);
+  }, [isPaired, pairingLoading]);
 
   // Drag-and-drop state (same pattern as desktop ChatPage.tsx)
   const [isDragging, setIsDragging] = useState(false);
@@ -84,9 +84,9 @@ function AppContent() {
     setDroppedFiles(null);
   }, []);
 
-  // Auth loading splash — the panel paints white before the theme is applied,
+  // Pairing-state loading splash — the panel paints white before the theme is applied,
   // so force a black logo loader for contrast.
-  if (authLoading) {
+  if (pairingLoading) {
     return (
       <div className="h-full flex items-center justify-center bg-light-bg">
         <CruxLogoLoader color="#000000" size={40} />
@@ -94,9 +94,9 @@ function AppContent() {
     );
   }
 
-  // Not authenticated — show auth page
-  if (!isAuthenticated) {
-    return <AuthPage />;
+  // Not paired with the desktop app yet
+  if (!isPaired) {
+    return <PairPage />;
   }
 
   // Authenticated — show chat UI

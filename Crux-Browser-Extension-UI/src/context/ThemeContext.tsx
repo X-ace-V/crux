@@ -21,16 +21,6 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     return stored === 'light' ? 'light' : 'dark';
   });
 
-  // Re-read theme when user identity becomes available
-  useEffect(() => {
-    const handleUserReady = () => {
-      const stored = userStorage.getItem(THEME_KEY);
-      setTheme(stored === 'light' ? 'light' : 'dark');
-    };
-    window.addEventListener('user-storage-ready', handleUserReady);
-    return () => window.removeEventListener('user-storage-ready', handleUserReady);
-  }, []);
-
   const toggleTheme = useCallback(() => {
     setTheme((prev) => {
       const next = prev === 'dark' ? 'light' : 'dark';
