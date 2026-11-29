@@ -120,6 +120,8 @@ export class LiveAssistClient {
   private sysWorklet: AudioWorkletNode | null = null;
   private stopped = true;
   private reconnectAttempts = 0;
+  /** Server sent a terminal error (e.g. NO_KEY): its close is final, reconnecting can't help. */
+  private terminalErrorSeen = false;
   private reconnectTimer: number | null = null;
 
   constructor(listener: LiveAssistListener) {
@@ -129,6 +131,7 @@ export class LiveAssistClient {
   async start(opts: StartOptions): Promise<void> {
     if (!this.stopped) return;
     this.stopped = false;
+    this.terminalErrorSeen = false;
     this.opts = opts;
     this.emit({ type: 'state', state: 'connecting' });
 
@@ -196,6 +199,8 @@ export class LiveAssistClient {
       await this.stop();
       return;
     }
+    // A terminal server error (e.g. NO_KEY) can stop us while audio was wiring up.
+    if (this.stopped) { this.teardownAudio(); return; }
 
     // Push the main-agent provider hint right after connect so the resolver
     // has it before the first trigger fires.
@@ -535,6 +540,7 @@ export class LiveAssistClient {
         this.emit({ type: 'cost', usdSession: Number(msg.usdSession || 0) });
         break;
       case 'error':
+        if (msg.terminal) this.terminalErrorSeen = true;
         // String() on a plain object yields "[object Object]" — guard against
         // mis-typed server payloads before propagating to the UI.
         this.emit({
@@ -551,6 +557,11 @@ export class LiveAssistClient {
   private handleClose(code: number, _reason: string): void {
     this.ws = null;
     if (this.stopped) return;
+    if (this.terminalErrorSeen) {
+      // The error frame already told the UI why; just stop.
+      void this.stop();
+      return;
+    }
     this.emit({ type: 'state', state: 'reconnecting' });
     if (code === 1008 || code === 4401) {
       // Auth failure — don't reconnect blindly

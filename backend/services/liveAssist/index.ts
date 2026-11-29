@@ -264,8 +264,9 @@ export class LiveAssistSession {
   }
 
   async start(): Promise<void> {
-    await this.bringUpStt();
     try {
+      // Inside the try so NO_KEY reaches the client as an error frame before the socket closes.
+      await this.bringUpStt();
       // Fresh session → turnsBaseline is 0 (nothing accumulated yet).
       this.turnsBaseline = 0;
       await this.reloadUserAbout();
@@ -276,7 +277,7 @@ export class LiveAssistSession {
     } catch (err) {
       const e = err instanceof LiveAssistError
         ? err
-        : makeError('INTERNAL', 'Live Assist failed to publish ready state.', { cause: err });
+        : makeError('INTERNAL', 'Live Assist failed to start.', { cause: err });
       this.sendError(e);
       throw e;
     }

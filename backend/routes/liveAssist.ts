@@ -19,6 +19,7 @@
 
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { LiveAssistSession, type LiveAssistOutbound } from '../services/liveAssist/index.js';
+import { LiveAssistError } from '../services/liveAssist/errors.js';
 import { createLogger } from '../utils/logger.js';
 
 const log = createLogger('LIVE-ASSIST-WS');
@@ -74,7 +75,7 @@ export const registerLiveAssistRoute = (fastify: FastifyInstance): void => {
 
     session.start().catch((err) => {
       log.error('session start failed', err);
-      try { socket.close(1011, 'start-failed'); } catch {}
+      try { socket.close(1011, err instanceof LiveAssistError ? err.code : 'start-failed'); } catch {}
     });
 
     socket.on('message', (raw: Buffer) => {
