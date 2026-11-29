@@ -2,12 +2,22 @@
 // Image proxy with SSRF protection — proxies remote images (e.g. web-search thumbnails).
 
 import type { FastifyRequest, FastifyReply } from 'fastify';
+import http from 'http';
+import https from 'https';
 import axios, { type AxiosResponse } from 'axios';
 import { log, IMAGE_PROXY_TIMEOUT_MS, IMAGE_CACHE_MAX_AGE_SECONDS } from './shared.js';
 import { errMsg } from '../../utils/logger.js';
-import { assertPublicHttpUrl, SsrfBlockedError } from '../../lib/ssrfGuard.js';
+import { assertPublicHttpUrl, publicOnlyLookup, SsrfBlockedError } from '../../lib/ssrfGuard.js';
 
 const MAX_PROXY_REDIRECTS = 5;
+const httpAgent = new http.Agent({ lookup: publicOnlyLookup });
+const httpsAgent = new https.Agent({ lookup: publicOnlyLookup });
+
+/** The upstream Content-Type if it is a single image/* type, else null (never pass HTML etc. through). */
+export const imageContentType = (raw: unknown): string | null => {
+  const type = String(raw ?? '').split(';')[0].trim().toLowerCase();
+  return /^image\/[a-z0-9.+-]+$/.test(type) ? type : null;
+};
 
 // GET /api/mcp/image-proxy
 export const mcpImageProxyRoute = async (
@@ -15,6 +25,11 @@ export const mcpImageProxyRoute = async (
   reply: FastifyReply,
 ) => {
   const { url } = req.query;
+  // The response is shown as an <img>; never let it run as a document if opened directly.
+  reply.header('X-Content-Type-Options', 'nosniff');
+  reply.header('Content-Security-Policy', 'sandbox');
+  // Required for Chrome extensions with cross_origin_embedder_policy: require-corp
+  reply.header('Cross-Origin-Resource-Policy', 'cross-origin');
   if (!url) {
     return reply.code(400).send({ error: 'url query parameter required' });
   }
@@ -50,6 +65,9 @@ export const mcpImageProxyRoute = async (
         validateStatus: () => true,
         timeout: IMAGE_PROXY_TIMEOUT_MS,
         maxRedirects: 0,
+        httpAgent,
+        httpsAgent,
+        proxy: false, // a proxy would do the DNS lookup itself, bypassing publicOnlyLookup
       });
       response = hopResponse;
 
@@ -65,18 +83,23 @@ export const mcpImageProxyRoute = async (
     }
 
     if (!response || response.status < 200 || response.status >= 300) {
+      response?.data?.destroy?.();
       return reply.code(response?.status ?? 502).send({ error: `Upstream returned ${response?.status ?? 'no response'}` });
     }
 
-    const contentType = (response.headers['content-type'] as string) || 'image/png';
+    const contentType = imageContentType(response.headers['content-type']);
+    if (!contentType) {
+      response.data?.destroy?.();
+      return reply.code(415).send({ error: 'Upstream is not an image' });
+    }
     reply.header('Content-Type', contentType);
     // Web search images rarely change — long cache is safe
     reply.header('Cache-Control', `public, max-age=${IMAGE_CACHE_MAX_AGE_SECONDS}`);
-    // Required for Chrome extensions with cross_origin_embedder_policy: require-corp
-    reply.header('Cross-Origin-Resource-Policy', 'cross-origin');
 
     return reply.send(response.data);
   } catch (err: unknown) {
+    const cause = (err as { cause?: unknown })?.cause;
+    if (cause instanceof SsrfBlockedError) err = cause;
     if (err instanceof SsrfBlockedError) {
       return reply.code(403).send({ error: err.message });
     }

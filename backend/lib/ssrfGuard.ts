@@ -9,6 +9,7 @@
 // every redirect hop, since a public URL can 3xx into internal space.
 
 import dns from 'dns/promises';
+import { lookup as dnsLookup, type LookupAddress } from 'dns';
 import net from 'net';
 
 export class SsrfBlockedError extends Error {
@@ -99,4 +100,18 @@ export const assertPublicHttpUrl = async (rawUrl: string): Promise<void> => {
   if (resolvedAddresses.length === 0 || resolvedAddresses.some(isPrivateIp)) {
     throw new SsrfBlockedError('Requests to internal addresses are not allowed');
   }
+};
+
+// dns.lookup for http(s).Agent({ lookup }): vets the IPs the socket will actually connect to,
+// closing the gap between assertPublicHttpUrl's own lookup and the fetch's (DNS rebinding).
+// Sockets to IP literals skip lookup; assertPublicHttpUrl already vets those.
+export const publicOnlyLookup: net.LookupFunction = (hostname, options, callback) => {
+  dnsLookup(hostname, { ...options, all: true }, (err, addresses: LookupAddress[]) => {
+    if (err) return callback(err, '', 4);
+    if (addresses.length === 0 || addresses.some((a) => isPrivateIp(a.address))) {
+      return callback(new SsrfBlockedError('Requests to internal addresses are not allowed'), '', 4);
+    }
+    if (options.all) return callback(null, addresses);
+    return callback(null, addresses[0].address, addresses[0].family);
+  });
 };
