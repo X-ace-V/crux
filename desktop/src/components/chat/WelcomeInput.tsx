@@ -82,7 +82,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
   // the box is pinned to the bottom (room above).
   const menuDropClass = isChatMode ? 'bottom-full mb-2' : 'top-full mt-2';
   const { user } = useUser();
-  const firstName = user?.name?.split(' ')[0] || 'there';
+  const greeting = user?.name ? `Welcome, ${user.name.split(' ')[0]}` : 'Welcome';
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -983,12 +983,12 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
         isMobile ? (
           <div className="flex-1 flex items-center justify-center">
             <h1 className="font-hand text-3xl text-light-text-primary dark:text-white transition-colors duration-200 text-center z-0">
-              Welcome, {firstName}
+              {greeting}
             </h1>
           </div>
         ) : (
           <h1 className="font-hand mb-8 text-4xl md:text-5xl text-light-text-primary dark:text-white transition-colors duration-200 text-center z-0">
-            Welcome, {firstName}
+            {greeting}
           </h1>
         )
       )}

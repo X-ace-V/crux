@@ -1,7 +1,9 @@
 /** Provides the single local user and broadcasts a storage-ready event for user-scoped contexts. */
 
-import { createContext, useContext, useEffect, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, type ReactNode } from 'react';
 import { setActiveUserId } from '../utils/userStorage';
+import { getSettingsProfile } from '../api/settingsProfileApi';
+import { useSettingsResource } from '../lib/settingsCache';
 
 /** No accounts: the id only scopes this install's localStorage prefs. */
 export interface LocalUser {
@@ -45,12 +47,17 @@ setActiveUserId(localUser.id);
 const UserContext = createContext<UserContextValue>({ user: localUser, authActive: true });
 
 export function UserProvider({ children }: { children: ReactNode }) {
+  // Name comes from Settings → General ("What should Crux call you?"); same cache key, so saves show up live.
+  const { data: profile } = useSettingsResource('settings:profile', getSettingsProfile, { persist: true });
+  const name = profile?.preferredName.trim() || null;
+  const user = useMemo(() => ({ ...localUser, name }), [name]);
+
   // Signal other contexts (Theme, Workspace) that user-scoped storage keys are ready.
   useEffect(() => {
     window.dispatchEvent(new Event('user-storage-ready'));
   }, []);
 
-  return <UserContext.Provider value={{ user: localUser, authActive: true }}>{children}</UserContext.Provider>;
+  return <UserContext.Provider value={{ user, authActive: true }}>{children}</UserContext.Provider>;
 }
 
 export function useUser() {
