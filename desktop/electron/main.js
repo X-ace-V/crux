@@ -1855,6 +1855,28 @@ const bootApp = async () => {
     });
   } catch (err) {
     backendStartError = err;
+    if (err?.code === 'ENCRYPTION_KEY_MISMATCH') {
+      // Restarting can't fix this, so say what happened and how to fix it instead of "contact support".
+      const keyCheckFile = path.join(process.env.CRUX_DATA_DIR, '.system', 'key-check');
+      const choice = dialog.showMessageBoxSync({
+        type: 'error',
+        title: 'Crux can\'t unlock your data',
+        message: 'The encryption key doesn\'t match this data folder',
+        detail:
+          'Crux\'s per-install encryption key (stored in .system/key.enc, protected by your OS keychain) ' +
+          'is not the key this data folder was set up with, so saved connector, channel and API key secrets ' +
+          'can\'t be read. Crux won\'t start rather than overwrite them.\n\n' +
+          'To fix: restore the original .system/key.enc (for example from a backup or the machine it came from) and reopen Crux.\n\n' +
+          'To start over instead: delete the key-check file below and reopen Crux. Secrets saved under the old key stay unreadable ' +
+          'and must be entered again.\n\n' + keyCheckFile,
+        buttons: ['Quit', 'Show key-check file'],
+        defaultId: 0,
+        cancelId: 0,
+      });
+      if (choice === 1) shell.showItemInFolder(keyCheckFile);
+      app.exit(1);
+      return;
+    }
     dialog.showErrorBox(
       'Could not start Crux backend',
       `${err?.message || err}\n\nPlease contact support.`,

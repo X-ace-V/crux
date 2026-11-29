@@ -37,6 +37,15 @@ let child = null;
 let restartTimestamps = [];
 let supervising = true;
 let chosenPort = null;
+// Set when the backend exits with a reason restarting can't fix (see FATAL_EXITS).
+let fatalExit = null;
+let startupDone = false;
+
+// Backend boot errors a restart can't fix: stderr marker -> error code main.js shows a dialog for.
+// The marker is the message thrown by backend/lib/encryption.ts verifyEncryptionKeyCheck.
+const FATAL_EXITS = [
+  { marker: 'ENCRYPTION_KEY does not match', code: 'ENCRYPTION_KEY_MISMATCH' },
+];
 
 const log = (...args) => {
   if (isPackaged()) return;
@@ -141,6 +150,10 @@ const waitForHealth = (port) => {
       req.setTimeout(2_000, () => req.destroy());
     };
     const scheduleNext = () => {
+      if (fatalExit) {
+        reject(fatalExit);
+        return;
+      }
       if (Date.now() >= deadline) {
         reject(new Error(`Backend did not become healthy on port ${port} within ${HEALTH_TIMEOUT_MS / 1000}s`));
         return;
@@ -231,7 +244,10 @@ const launchChild = (port, target) => {
     if (isPackaged()) return;
     try { process.stdout.write(chunk); } catch { /* parent stdout gone — ignore */ }
   });
+  // Keep the stderr tail so the supervisor can tell a known fatal boot error from a crash.
+  proc.stderrTail = '';
   proc.stderr.on('data', (chunk) => {
+    proc.stderrTail = (proc.stderrTail + chunk.toString('utf8')).slice(-8192);
     if (isPackaged()) return;
     try { process.stderr.write(chunk); } catch { /* parent stderr gone — ignore */ }
   });
@@ -250,6 +266,14 @@ const attachSupervisor = (proc, port, target, onCrashFatal) => {
   proc.once('exit', (code, signal) => {
     if (!supervising) {
       log(`backend exited (code=${code}, signal=${signal}). Shutdown requested, not restarting`);
+      return;
+    }
+    const fatal = FATAL_EXITS.find((f) => proc.stderrTail?.includes(f.marker));
+    if (fatal) {
+      const line = proc.stderrTail.split('\n').find((l) => l.includes(fatal.marker)) || fatal.marker;
+      fatalExit = Object.assign(new Error(line.replace(/^\s*\w*Error:\s*/, '').trim()), { code: fatal.code });
+      log(`backend exited with ${fatal.code}. Not restarting`);
+      if (startupDone) onCrashFatal?.(fatalExit);
       return;
     }
     const count = recordRestart();
@@ -298,6 +322,7 @@ export const startBackend = async ({ onCrashFatal, localToken, encryptionKey, op
   attachSupervisor(child, chosenPort, target, onCrashFatal);
 
   await waitForHealth(chosenPort);
+  startupDone = true;
   log('backend healthy');
   return chosenPort;
 };
