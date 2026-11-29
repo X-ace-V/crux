@@ -72,9 +72,10 @@ if (!isTest) {
   }
 }
 
-// Non-secret config the code reads from process.env, plus the provider API keys the agent
+// Non-secret config the code reads from process.env (CRUX_* named one by one: the per-spawn
+// ones like CRUX_SESSION_ID/CRUX_USERNAME must not come from a file), plus the provider API keys the agent
 // needs (same as keys saved in the UI, which opencode gets in its env anyway).
-const ENV_FILE_KEYS = /^(LOG_LEVEL|PORT|CORS_ORIGIN|CHROME_PATH|OPENCODE_SERVER_USERNAME|CRUX_[A-Z0-9_]+|(GEMINI|OPENAI|ANTHROPIC|XAI|OPENROUTER|OPENCODE|TAVILY)_API_KEY)$/;
+const ENV_FILE_KEYS = /^(LOG_LEVEL|PORT|CORS_ORIGIN|CHROME_PATH|OPENCODE_SERVER_USERNAME|CRUX_(DATA_DIR|BACKEND_PORT|APP_VERSION|IMAGE_MODEL|OPENCODE_PATH|OPENCODE_BASE_PORT|AGENT_OPENCODE_BASE_PORT|LOCAL_LLM_HOSTS|AX_HELPER_PATH)|(GEMINI|OPENAI|ANTHROPIC|XAI|OPENROUTER|OPENCODE|TAVILY)_API_KEY)$/;
 const ignoredFileKeys: string[] = [];
 for (const [key, value] of Object.entries(fileEnv)) {
   if ((BACKEND_ONLY_SECRETS as readonly string[]).includes(key)) continue;

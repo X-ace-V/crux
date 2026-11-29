@@ -17,7 +17,7 @@ try {
   fs.symlinkSync(path.join(root, 'node_modules'), path.join(dir, 'node_modules'));
   fs.writeFileSync(path.join(dir, '.env'), [
     'RANDOM_LEAKY_TOKEN=leak1', 'DATABASE_URL=leak2', 'ENCRYPTION_KEY=from-file',
-    'GEMINI_API_KEY=gem', 'CRUX_LOCAL_LLM_HOSTS=h', 'LOG_LEVEL=debug', 'CORS_ORIGIN=from-file',
+    'GEMINI_API_KEY=gem', 'CRUX_LOCAL_LLM_HOSTS=h', 'CRUX_SESSION_ID=spoof', 'LOG_LEVEL=debug', 'CORS_ORIGIN=from-file',
   ].join('\n'));
   fs.writeFileSync(path.join(dir, 'probe.ts'), `
 import { childProcessEnv, backendSecret } from './config/env.ts';
@@ -38,7 +38,8 @@ console.log(JSON.stringify({ c, p: { ...process.env }, enc: backendSecret('ENCRY
   }
   assert.equal(r.enc, 'from-file', 'secret from .env is readable via backendSecret');
   assert.equal(r.c.GEMINI_API_KEY, 'gem', 'provider key passes (dev fallback for the agent)');
-  assert.equal(r.c.CRUX_LOCAL_LLM_HOSTS, 'h', 'CRUX_* override passes');
+  assert.equal(r.c.CRUX_LOCAL_LLM_HOSTS, 'h', 'listed CRUX_* override passes');
+  assert.equal(r.c.CRUX_SESSION_ID, undefined, 'unlisted CRUX_* (per-spawn) is ignored');
   assert.equal(r.c.LOG_LEVEL, 'debug', 'LOG_LEVEL from .env is honoured');
   assert.equal(r.c.CORS_ORIGIN, 'from-shell', 'real env wins over .env');
   console.log('smoke-env-file: ok');
