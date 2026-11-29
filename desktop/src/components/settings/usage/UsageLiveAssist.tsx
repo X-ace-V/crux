@@ -1,6 +1,6 @@
 /**
  * Live Assist Usage tab. Lifetime totals for Live Assist hints — separate
- * from the regular agent's analytics. Live Assist only emits input + output
+ * from the regular agent's usage. Live Assist only emits input + output
  * tokens (no cache, no reasoning, no input sub-breakdown), so those slices
  * always render as zero. Layout mirrors the Per-Provider tab so per-model
  * drill-down works the same way.

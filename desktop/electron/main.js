@@ -145,7 +145,7 @@ const initLiveAssistLoopback = () => {
 };
 
 // Hosted base URL for hosted-only endpoints (auth, OAuth callbacks, channel
-// webhooks, analytics ingest). Dev: same machine on 3000. Prod: domain.
+// webhooks). Dev: same machine on 3000. Prod: domain.
 const HOSTED_URL = process.env.CRUX_HOSTED_URL
   || (app.isPackaged ? 'https://api.crux.org.in' : 'http://localhost:3000');
 
@@ -1907,7 +1907,6 @@ const bootApp = async () => {
       opencodeServerPassword,
       betterAuthSecret,
       onCrashFatal: (err) => {
-        // Errors are forwarded to the analytics dashboard via errorTracker.
         const detail = err?.message || String(err);
         dialog.showErrorBox(
           'Crux backend stopped responding',

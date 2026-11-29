@@ -31,8 +31,6 @@ const probeBackendPaths = () => [path.join(path.dirname(app.getAppPath()), 'back
 const isWindows = process.platform === 'win32';
 
 // In packaged builds we never write spawner output to disk or stdout.
-// Errors that matter flow to the analytics dashboard via the local backend's
-// errorTracker → forwarder → /api/analytics/errors.
 const isPackaged = () => app.isPackaged;
 
 let child = null;
