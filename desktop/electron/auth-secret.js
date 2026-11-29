@@ -28,7 +28,7 @@ const generateHexSecret = () => crypto.randomBytes(SECRET_BYTE_LENGTH).toString(
 
 const safeStorageReady = () => {
   if (safeStorage.isEncryptionAvailable()) return true;
-  console.warn('[auth-secret] safeStorage encryption is not available. Auth secret will be stored via a deterministic OS-level fallback (less secure)');
+  console.warn('[auth-secret] safeStorage encryption is not available. Secrets will be stored in cleartext (0600) inside the user-only userData dir');
   return false;
 };
 
