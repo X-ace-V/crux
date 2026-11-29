@@ -682,10 +682,9 @@ export const WorkspaceProvider = ({ children }: WorkspaceProviderProps) => {
           session.setSessionId(response.sessionId);
           session.setFolderPath(path);
           session.setFolderName(name);
-          // Pin folder + runtime for this session so a later instant tab-switch
+          // Pin the folder for this session so a later instant tab-switch
           // restore shows the right workspace instead of a leaked one.
           session.rememberFolder(response.sessionId, path, name);
-          session.rememberRuntime(response.sessionId, session.runtime);
 
           // Init store entry and immediately set active session ID
           store.initSession(response.sessionId);
@@ -731,7 +730,7 @@ export const WorkspaceProvider = ({ children }: WorkspaceProviderProps) => {
         session.setIsInitializing(false);
       }
     },
-    [session.navigate, session.runtime, sse.clearToolEvents, sse.clearFileDiffs, sse.clearThinkingSteps, isOverlayMode, store, selectedModel, showWorkspaceToast]
+    [session.navigate, sse.clearToolEvents, sse.clearFileDiffs, sse.clearThinkingSteps, isOverlayMode, store, selectedModel, showWorkspaceToast]
   );
 
   const disconnectFolder = useCallback(async () => {
@@ -780,18 +779,9 @@ export const WorkspaceProvider = ({ children }: WorkspaceProviderProps) => {
       // endpoints carry hasKey=true) — so a sub-backed provider (hasKey=false but
       // hasSubscription=true) must NOT be blocked here.
       // opencode Zen/Go (ids opencode / opencode-go / opencode-free) are always
-      // usable on LOCAL sessions: free models run keyless and paid models return a
+      // usable: free models run keyless and paid models return a
       // clear billing error at request time — so never block them on a key/subscription.
-      // The exception is cloud: opencode groups route through the local opencode
-      // runtime, which the hosted server doesn't provision. The picker hides them on
-      // cloud, but the persisted selection (workspace_selected_model) can still point
-      // at one from a prior local chat — so block it here with a clear message rather
-      // than letting the request silently never respond.
       const isOpencode = selectedModel.providerId.startsWith('opencode');
-      if (session.runtime === 'cloud' && isOpencode) {
-        session.setError("opencode models run on your device and aren't available in cloud chats. Pick a cloud provider model, or switch this chat to local.");
-        return;
-      }
       const providerStatus = availableProviders?.find((p) => p.id === selectedModel.providerId);
       if (!isOpencode && providerStatus && !providerStatus.hasKey && !providerStatus.hasSubscription) {
         showApiKeyError(`${providerStatus.name} isn't configured. Add a key or connect a subscription in Settings.`);
@@ -812,9 +802,6 @@ export const WorkspaceProvider = ({ children }: WorkspaceProviderProps) => {
         store.initSession(currentSessionId);
         store.setActiveSessionId(currentSessionId);
         store.setSessionModel(currentSessionId, selectedModel);
-        // Pin this new session's runtime so a tab-switch restore shows it correctly.
-        session.rememberRuntime(currentSessionId, session.runtime);
-
         if (!isOverlayMode) {
           session.navigate(`/c/${currentSessionId}`, { replace: true });
         }
@@ -868,7 +855,6 @@ export const WorkspaceProvider = ({ children }: WorkspaceProviderProps) => {
           mcpIds,
           selectedImageModel || undefined,
           variant,
-          session.runtime,
           bashMode,
           isOverlayMode ? 'overlay' : 'desktop'
         );
@@ -953,7 +939,7 @@ export const WorkspaceProvider = ({ children }: WorkspaceProviderProps) => {
         }
       }
     },
-    [session.sessionId, session.runtime, session.rememberRuntime, workspaceMode, selectedModel, selectedImageModel, session.navigate, isOverlayMode, store, availableProviders, showApiKeyError, bashMode]
+    [session.sessionId, workspaceMode, selectedModel, selectedImageModel, session.navigate, isOverlayMode, store, availableProviders, showApiKeyError, bashMode]
   );
 
   const cancelGeneration = useCallback(async () => {
@@ -1088,8 +1074,6 @@ export const WorkspaceProvider = ({ children }: WorkspaceProviderProps) => {
     setBashMode,
     bashApproval: sse.bashApproval,
     respondBashApproval,
-    runtime: session.runtime,
-    setRuntime: session.setRuntime,
     selectedMcpIds: selectedMcpIdsState,
     toggleSelectedMcp,
     clearSelectedMcps,
@@ -1125,7 +1109,6 @@ export const WorkspaceProvider = ({ children }: WorkspaceProviderProps) => {
     sse.fileDiffs, sse.contextUsage, sse.thinkingSteps, sse.clearToolEvents, sse.clearFileDiffs,
     sessionScopedIsAgentWorking, isCancelling, workspaceMode, setWorkspaceMode,
     bashMode, setBashMode, sse.bashApproval, respondBashApproval,
-    session.runtime, session.setRuntime,
     selectedMcpIdsState, toggleSelectedMcp, clearSelectedMcps,
     selectedModel, setSelectedModel, availableProviders, refreshProviders,
     selectedImageModel, setSelectedImageModel, connectFolder, disconnectFolder,

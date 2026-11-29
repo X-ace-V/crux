@@ -1,7 +1,6 @@
 import { useState, useRef, useEffect, memo} from 'react';
 import { useWorkspace } from '../../context/WorkspaceContext';
 import { useLiveAssistContextOptional } from '../../context/LiveAssistContext';
-import { useCloudStatus } from '../../hooks/useCloudStatus';
 import NewChatWhite from '../../assets/new-chat-white.svg';
 import TabIcon from '../../assets/tab.svg';
 import ChevronDownWhite from '../../assets/chevron-down-white.svg';
@@ -17,8 +16,6 @@ import PersonaIcon from '../../assets/persona.svg';
 import CursorIcon from '../../assets/cursor.svg';
 import EraseIcon from '../../assets/erase.svg';
 import SpeakerIcon from '../../assets/speak.svg';
-import LocalWhite from '../../assets/local-white.svg';
-import CloudWhite from '../../assets/cloud-white.svg';
 import OverlayConfirmDialog from './OverlayConfirmDialog';
 import OverlaySearchModal from './OverlaySearchModal';
 import OverlayOverflowMenu, { type OverlayOverflowSection } from './OverlayOverflowMenu';
@@ -63,9 +60,8 @@ const OverlaySettingsBar = ({
   position = 'below',
   onDialogChange,
 }: OverlaySettingsBarProps) => {
-  const { workspaceMode, setWorkspaceMode, isFolderConnected, folderName, connectFolder, disconnectFolder, isAgentWorking, runtime, setRuntime, messages, bashMode } = useWorkspace();
+  const { workspaceMode, setWorkspaceMode, isFolderConnected, folderName, connectFolder, disconnectFolder, isAgentWorking, bashMode } = useWorkspace();
   const liveAssist = useLiveAssistContextOptional();
-  const { cloudOnline } = useCloudStatus();
   const [showConfirm, setShowConfirm] = useState(false);
   const [isOverflowOpen, setIsOverflowOpen] = useState(false);
   const overflowBtnRef = useRef<HTMLButtonElement>(null);
@@ -75,10 +71,6 @@ const OverlaySettingsBar = ({
   useEffect(() => {
     onDialogChange?.(isOverflowOpen || showConfirm);
   }, [isOverflowOpen, showConfirm, onDialogChange]);
-
-  // Runtime (local/cloud) is selectable only while the chat is empty; once the
-  // session has messages it's pinned to its origin — switching needs a new chat.
-  const isSessionEmpty = (messages?.length ?? 0) === 0;
 
   const liveActive = liveAssist?.isLive ?? false;
 
@@ -121,18 +113,12 @@ const OverlaySettingsBar = ({
     }
   };
 
-  const handleRuntimeCycle = () => {
-    if (!isSessionEmpty || !cloudOnline) return;
-    setRuntime(runtime === 'cloud' ? 'local' : 'cloud');
-  };
-
   const handleTogglePersona = () => {
     if (!liveAssist) return;
     if (liveAssist.isEditingPersona) liveAssist.cancelEditingPersona();
     else liveAssist.startEditingPersona();
   };
 
-  const runtimeLockedTitle = `Running on ${runtime === 'cloud' ? 'Cloud' : 'Local'}, start a new chat to switch`;
   const overflowSections: OverlayOverflowSection[] = [
     {
       caption: 'Session',
@@ -158,17 +144,6 @@ const OverlaySettingsBar = ({
     {
       caption: 'Workspace',
       rows: [
-        {
-          id: 'runtime',
-          icon: rowIcon(runtime === 'cloud' ? CloudWhite : LocalWhite),
-          label: 'Runtime',
-          state: runtime === 'cloud' ? 'Cloud' : 'Local',
-          disabled: !isSessionEmpty || !cloudOnline,
-          title: !isSessionEmpty
-            ? runtimeLockedTitle
-            : (!cloudOnline ? 'Crux Cloud is offline' : 'Switch between this device and your Crux Cloud'),
-          onClick: handleRuntimeCycle,
-        },
         {
           id: 'mode',
           icon: rowIcon(workspaceMode === 'plan' ? PlanIcon : BuildIcon),

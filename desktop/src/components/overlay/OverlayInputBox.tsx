@@ -169,7 +169,6 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
     toggleSelectedMcp,
     sessionId,
     messages,
-    runtime,
     refreshProviders,
     bashMode,
     setBashMode,
@@ -504,8 +503,8 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
   // endpoints — built with the same shared helper as the main chat so the overlay
   // shows every selectable provider (subs + opencode used to be missing here).
   const { cloudProviderIds: availableProviderIds, cloudProviders, dynamicProviders: dynamicProvidersRaw } = useMemo(
-    () => buildModelMenuProviders(availableProviders, runtime),
-    [availableProviders, runtime],
+    () => buildModelMenuProviders(availableProviders),
+    [availableProviders],
   );
   // Featured cloud providers (catalog-enriched) render alongside the dynamic ones.
   const localProviders = useMemo(
@@ -1397,7 +1396,6 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
         isOpen={isPlusMenuOpen}
         onClose={handleClosePlusMenu}
         onUpload={handleUploadClick}
-        runtime={runtime}
         modelHasVision={modelHasVision}
         modelHasTools={modelHasTools}
         onSelectMcp={(mcpId) => {

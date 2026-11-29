@@ -4,12 +4,11 @@ import { fetchProjectFiles, fetchFileContent, fetchFileBlob } from '../api/works
 import type { FileEntry, FileSystemNode, FileType } from '../types/chat';
 import type { FileDiff } from '../types/workspace';
 
-// Size caps, mirrored from the backend (routes/files.ts). Local is a localhost
-// disk read so it's generous; cloud streams over the device relay so it's
-// bounded. Text uses the preview cap; images/PDFs use the larger stream cap.
+// Size caps, mirrored from the backend (routes/files.ts). Text uses the preview
+// cap; images/PDFs use the larger stream cap.
 const MB = 1024 * 1024;
-const PREVIEW_CAP = { local: 25 * MB, cloud: 12 * MB };
-const STREAM_CAP = { local: 50 * MB, cloud: 24 * MB };
+const PREVIEW_CAP = 25 * MB;
+const STREAM_CAP = 50 * MB;
 
 const determineFileType = (filename: string): FileType => {
   const ext = filename.split('.').pop()?.toLowerCase() || '';
@@ -42,8 +41,7 @@ const dropMedia = (key: string) => {
 };
 
 export const useProjectFiles = () => {
-  const { sessionId, fileDiffs, isAgentWorking, runtime } = useWorkspace();
-  const isCloud = runtime === 'cloud';
+  const { sessionId, fileDiffs, isAgentWorking } = useWorkspace();
 
   const [files, setFiles] = useState<FileEntry[]>(() => (sessionId ? treeCache.get(sessionId)?.files ?? [] : []));
   const [activeFile, setActiveFile] = useState<FileSystemNode | null>(null);
@@ -130,9 +128,7 @@ export const useProjectFiles = () => {
     }
 
     const isMedia = fileType === 'image' || fileType === 'pdf';
-    const cap = isMedia
-      ? (isCloud ? STREAM_CAP.cloud : STREAM_CAP.local)
-      : (isCloud ? PREVIEW_CAP.cloud : PREVIEW_CAP.local);
+    const cap = isMedia ? STREAM_CAP : PREVIEW_CAP;
 
     // Too big to preview: show a graceful panel instead of attempting (and
     // failing) the fetch. The tree already knows the size, so this is instant.
@@ -193,7 +189,7 @@ export const useProjectFiles = () => {
     } finally {
       setIsLoadingFile(false);
     }
-  }, [sessionId, isCloud]);
+  }, [sessionId]);
 
   // Ref so the session-switch effect can restore a file without depending on
   // loadFileContent's identity.
@@ -260,11 +256,9 @@ export const useProjectFiles = () => {
   // Agent-done: a single silent full reconcile per turn catches anything the
   // incremental patches missed (e.g. files the agent created without a diff).
   useEffect(() => {
-    // Agent activity proves the session exists. Cloud sessions 404 briefly right
-    // after the relay (the remote session is created a moment after the prompt
-    // is sent); without clearing this latch, that transient 404 would
-    // permanently stop file polling and the Computer panel would stay empty for
-    // the whole session even after files are created.
+    // Agent activity proves the session exists. Without clearing this latch, a
+    // transient 404 from a poll that ran before the session was created would
+    // permanently stop file polling and the Computer panel would stay empty.
     if (isAgentWorking) {
       sessionGoneRef.current = false;
     }

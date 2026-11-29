@@ -21,8 +21,6 @@ import FileAttachmentRow from '../uploads/FileAttachmentRow';
 import WhatsAppIcon from '../../assets/whatsapp.svg';
 import TelegramIcon from '../../assets/telegram.svg';
 import DiscordIcon from '../../assets/discord.svg';
-import LocalWhite from '../../assets/local-white.svg';
-import LocalBlack from '../../assets/local-black.svg';
 import OpencodeWhite from '../../assets/opencode-white.svg';
 import OpencodeBlack from '../../assets/opencode-black.svg';
 import { buildModelMenuProviders } from '../../lib/modelMenuProviders';
@@ -45,11 +43,8 @@ import ContextBlack from '../../assets/context-black.svg';
 import McpIdenticon from '../common/McpIdenticon';
 import { MCP_ICONS } from '../workspace/WorkspacePlusMenu';
 
-import CloudWhite from '../../assets/cloud-white.svg';
-import CloudBlack from '../../assets/cloud-black.svg';
 import WorkspaceWhite from '../../assets/workspace-white.svg';
 import { useWorkspace } from '../../context/WorkspaceContext';
-import { useCloudStatus } from '../../hooks/useCloudStatus';
 import { useUser } from '../../context/UserContext';
 import { uploadImage, fetchAvailableMCPs, connectMCP, disconnectMCP, fetchSkillProjects, compactSessionApi, fetchAllSkills, fetchCustomPlugins, type SkillInfo } from '../../api/workspaceApi';
 import SlashCommandMenu, { type SlashRow, type SlashItemRow } from './SlashCommandMenu';
@@ -83,7 +78,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
   const { theme } = useTheme();
   const isDark = theme === 'dark';
   const isMobile = useIsMobile();
-  // Strip menus (Local/Cloud, Workspace) open downward when the input box is
+  // Strip menus (Workspace) open downward when the input box is
   // centered on the welcome screen (room below) and upward in chat mode where
   // the box is pinned to the bottom (room above).
   const menuDropClass = isChatMode ? 'bottom-full mb-2' : 'top-full mt-2';
@@ -118,16 +113,11 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
   const respondBashApproval = workspaceContext?.respondBashApproval ?? (() => {});
   const pendingApproval = rawBashApproval;
 
-  // Local/Cloud execution selector. Only shown when a Crux Cloud is connected.
-  // Selectable while the chat is empty; locked once the first message is sent.
-  const runtime = workspaceContext?.runtime ?? 'local';
-  const setRuntime = workspaceContext?.setRuntime ?? (() => {});
   const isSessionEmpty = (workspaceContext?.messages?.length ?? 0) === 0;
   // Latest-turn context-window breakdown for THIS session (the store keys usage
   // by sessionId and only syncs the active session's snapshot, so switching
   // chats swaps this out — no cross-session bleed). Null until a turn completes.
   const contextUsage = workspaceContext?.contextUsage ?? null;
-  const { cloudOnline } = useCloudStatus();
 
   // Return focus after the assistant finishes so keyboard users can continue typing immediately.
   const wasAgentWorkingRef = useRef(false);
@@ -158,7 +148,6 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
   // the text-bearing pills to icon-only (with tooltips) below a threshold.
   const inputContainerRef = useRef<HTMLDivElement>(null);
   const [isStripCompact, setIsStripCompact] = useState(false);
-  const [isRuntimeMenuOpen, setIsRuntimeMenuOpen] = useState(false);
   // Workspace picker: a dropdown of folders the user has connected before
   // (derived from their past chats) for one-click reconnect without the OS
   // native folder dialog.
@@ -259,8 +248,8 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
   // endpoints are all built together (shared with the overlay) so the picker shows
   // every selectable provider — not just API-key ones.
   const { cloudProviderIds: availableProviderIds, cloudProviders, dynamicProviders: dynamicProvidersRaw } = useMemo(
-    () => buildModelMenuProviders(workspaceContext?.availableProviders, runtime),
-    [workspaceContext?.availableProviders, runtime],
+    () => buildModelMenuProviders(workspaceContext?.availableProviders),
+    [workspaceContext?.availableProviders],
   );
   // Featured cloud providers (catalog-enriched) render alongside the dynamic ones.
   const localProviders = useMemo(
@@ -307,14 +296,6 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
       console.error('[WelcomeInput] Failed to load plugins:', err);
     }
   }, []);
-
-  // Cloud chats can't run machine-bound connectors (Computer Use, Chrome) — they
-  // act on the desktop's physical machine. Hide them from the plus menu when the
-  // chat runtime is Cloud; everything else syncs and works there just like local.
-  const menuMcps = useMemo(
-    () => (runtime === 'cloud' ? availableMcps.filter((m) => !m.localOnly) : availableMcps),
-    [availableMcps, runtime],
-  );
 
   const loadChannelStatus = useCallback(async () => {
     // All three channels report PER-USER linked state. /channels/status returns
@@ -734,7 +715,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
 
     if (slashView === 'mcp') {
       const rows: SlashRow[] = [backRow];
-      const list = menuMcps.filter((m) => matches(m.name));
+      const list = availableMcps.filter((m) => matches(m.name));
       if (list.length === 0) {
         rows.push({ kind: 'item', id: '__none', label: 'No MCPs available', disabled: true, run: () => {} });
       } else {
@@ -853,7 +834,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
       // Compaction summarizes existing history — disabled until the chat has a message.
       { kind: 'item', id: 'compact', label: 'Compact', icon: img(isDark ? CompactWhite : CompactBlack), hint: 'summarize context', keywords: ['summarize', 'summary'], disabled: isSessionEmpty, run: () => { runCompact(); closeSlashMenu(); } },
       { kind: 'item', id: 'context', label: 'Context', icon: img(isDark ? ContextWhite : ContextBlack), hint: 'window breakdown', keywords: ['tokens', 'usage', 'window'], run: () => openSlashView('context') },
-      ...(menuMcps.length > 0
+      ...(availableMcps.length > 0
         ? [{ kind: 'item', id: 'mcp', label: 'MCP', icon: img(isDark ? ConnectorWhite : ConnectorBlack), hint: 'connect a tool', keywords: ['connector', 'tools'], run: () => openSlashView('mcp') } as SlashItemRow]
         : []),
       { kind: 'item', id: 'skills', label: 'Skills', icon: img(isDark ? SkillsWhite : SkillsBlack), hint: 'use a skill', keywords: ['skill', 'custom'], run: () => openSlashView('skills') },
@@ -864,7 +845,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
       { kind: 'item', id: 'build', label: 'Build mode', icon: img(BuildIcon, true), hint: 'act directly', keywords: ['agent'], run: () => { setWorkspaceMode('build'); closeSlashMenu(); } },
     ];
     return root.filter((r) => matches(r.label, r.keywords));
-  }, [slashQuery, slashView, slashModelProviders, selectedModel, menuMcps, selectedMcpIds, allSkills, customPlugins, contextUsage, isSessionEmpty, isDark, runCompact, setWorkspaceMode, openSlashView, slashBack, closeSlashMenu, handleSelectMcp, draftKey]);
+  }, [slashQuery, slashView, slashModelProviders, selectedModel, availableMcps, selectedMcpIds, allSkills, customPlugins, contextUsage, isSessionEmpty, isDark, runCompact, setWorkspaceMode, openSlashView, slashBack, closeSlashMenu, handleSelectMcp, draftKey]);
 
   const slashSelectableIds = useMemo(
     () => slashRows.filter((r): r is SlashItemRow => r.kind === 'item' && !r.disabled).map((r) => r.id),
@@ -1021,13 +1002,13 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
         )
       )}
 
-      <div ref={inputContainerRef} className={`relative w-full h-30 ${isMobile ? '' : 'max-w-200'} mt-8 ${(isWorkspaceMenuOpen || isRuntimeMenuOpen) ? 'z-30' : ''}`}>
+      <div ref={inputContainerRef} className={`relative w-full h-30 ${isMobile ? '' : 'max-w-200'} mt-8 ${isWorkspaceMenuOpen ? 'z-30' : ''}`}>
         <WorkspacePlusMenu
           isOpen={isWorkspacePlusMenuOpen}
           onClose={handleClosePlusMenu}
           onUpload={handlePlusMenuUpload}
           onSelectMcp={handleSelectMcp}
-          availableMcps={menuMcps}
+          availableMcps={availableMcps}
           selectedMcpIds={selectedMcpIds}
         />
 
@@ -1247,86 +1228,9 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
           </div>
           </div>
 
-          {/* Local/Cloud strip — sits on the less-rounded extension layer below
-              the curvy input box (same width, a touch lighter). Always present.
-              When a cloud is connected it's an interactive Local/Cloud selector
-              (locked once the chat has messages); otherwise it just shows Local. */}
+          {/* Strip — sits on the less-rounded extension layer below the curvy
+              input box (same width, a touch lighter). Always present. */}
           <div className="flex items-center gap-2.5 h-7 px-3.5 shrink-0 max-w-full">
-            <div className="relative shrink-0">
-              {cloudOnline ? (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => { if (isSessionEmpty) setIsRuntimeMenuOpen((o) => !o); }}
-                    disabled={!isSessionEmpty}
-                    title={isSessionEmpty
-                      ? 'Choose where this chat runs'
-                      : `Running on ${runtime === 'cloud' ? 'Cloud' : 'Local'}, locked for this chat`}
-                    className={`flex items-center gap-1.5 transition-opacity duration-200 ${
-                      isSessionEmpty ? 'cursor-pointer hover:opacity-70' : 'cursor-default opacity-90'
-                    }`}
-                  >
-                    <img
-                      src={runtime === 'cloud' ? (isDark ? CloudWhite : CloudBlack) : (isDark ? LocalWhite : LocalBlack)}
-                      alt={runtime === 'cloud' ? 'Cloud' : 'Local'}
-                      className="w-3.5 h-3.5"
-                    />
-                    {!isStripCompact && (
-                      <span className="text-xs font-family-satoshi text-light-text-primary dark:text-white capitalize">
-                        {runtime}
-                      </span>
-                    )}
-                    {isSessionEmpty && (
-                      <svg className="w-2.5 h-2.5 shrink-0 text-light-text-secondary dark:text-dark-text-secondary" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                        <path d="m6 9 6 6 6-6" />
-                      </svg>
-                    )}
-                  </button>
-
-                  {isRuntimeMenuOpen && isSessionEmpty && (
-                    <>
-                      <div className="fixed inset-0 z-40" onClick={() => setIsRuntimeMenuOpen(false)} />
-                      <div className={`absolute ${menuDropClass} left-0 z-50 min-w-36 rounded-xl py-1.5 px-1.5 shadow-lg border-[0.5px] bg-white dark:bg-dark-input border-light-sidebar-stroke/10 dark:border-dark-sidebar-stroke/10`}>
-                        {(['local', 'cloud'] as const).map((opt) => (
-                          <button
-                            key={opt}
-                            type="button"
-                            onClick={() => { setRuntime(opt); setIsRuntimeMenuOpen(false); }}
-                            className={`w-full px-2 py-1.5 rounded-lg flex items-center gap-2.5 transition-colors text-xs font-family-satoshi cursor-pointer text-light-text-primary dark:text-white hover:bg-accent-tint dark:hover:bg-accent-dark-tint ${
-                              runtime === opt ? 'bg-accent-tint dark:bg-accent-dark-surface' : ''
-                            }`}
-                          >
-                            <img
-                              src={opt === 'cloud' ? (isDark ? CloudWhite : CloudBlack) : (isDark ? LocalWhite : LocalBlack)}
-                              alt={opt}
-                              className="w-4 h-4"
-                            />
-                            <span className="capitalize flex-1 text-left">{opt}</span>
-                          </button>
-                        ))}
-                      </div>
-                    </>
-                  )}
-                </>
-              ) : (
-                <div
-                  className="flex items-center gap-1.5 cursor-default opacity-90"
-                  title="Running on Local"
-                >
-                  <img
-                    src={isDark ? LocalWhite : LocalBlack}
-                    alt="Local"
-                    className="w-3.5 h-3.5"
-                  />
-                  {!isStripCompact && (
-                    <span className="text-sm font-family-satoshi text-light-text-primary dark:text-white capitalize">
-                      local
-                    </span>
-                  )}
-                </div>
-              )}
-            </div>
-
             {/* Workspace folder selector — opens a dropdown of folders the user
                 has connected before for one-click reconnect (no OS dialog), plus
                 actions to pick a brand-new folder or disconnect the current one.
@@ -1336,17 +1240,15 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
               <button
                 type="button"
                 onClick={() => {
-                  if (workspaceContext?.isInitializing || runtime === 'cloud') return;
+                  if (workspaceContext?.isInitializing) return;
                   setIsWorkspaceMenuOpen((o) => !o);
                 }}
-                disabled={!!workspaceContext?.isInitializing || runtime === 'cloud'}
-                title={runtime === 'cloud'
-                  ? "Workspace folders aren't available in Cloud mode"
-                  : workspaceContext?.isInitializing
-                    ? 'Connecting…'
-                    : selectedFolder ? selectedFolder.name : 'Workspace'}
+                disabled={!!workspaceContext?.isInitializing}
+                title={workspaceContext?.isInitializing
+                  ? 'Connecting…'
+                  : selectedFolder ? selectedFolder.name : 'Workspace'}
                 className={`flex items-center gap-1.5 min-w-0 transition-opacity duration-200 ${
-                  (workspaceContext?.isInitializing || runtime === 'cloud') ? 'cursor-default opacity-40' : 'cursor-pointer hover:opacity-70'
+                  workspaceContext?.isInitializing ? 'cursor-default opacity-40' : 'cursor-pointer hover:opacity-70'
                 }`}
               >
                 <img

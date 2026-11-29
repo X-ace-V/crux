@@ -21,7 +21,6 @@ import ClosedEyeBlack from '../../assets/closed-eye.svg';
 import useIsMobile from '../../hooks/useIsMobile';
 import OpenInOfficePill, { detectOfficeVariant } from '../common/OpenInOfficePill';
 import CopyButton from '../common/CopyButton';
-import ZipIcon from '../../assets/file-icons/zip.svg';
 import AddFileWhite from '../../assets/add-file-white.svg';
 import AddFileBlack from '../../assets/add-file-black.svg';
 import AddFolderWhite from '../../assets/add-folder-white.svg';
@@ -29,7 +28,7 @@ import AddFolderBlack from '../../assets/add-folder-black.svg';
 import FileTreeCreateInput from './FileTreeCreateInput';
 import type { CreatingState } from './FileTreeItem';
 import FileTreeRowMenu, { type AnchorRect } from './FileTreeRowMenu';
-import { fetchFileNativePath, saveFileContent, downloadSessionFile, downloadSessionZip, createSessionFile, createSessionFolder, renameSessionEntry, deleteSessionEntry } from '../../api/workspaceApi';
+import { fetchFileNativePath, saveFileContent, downloadSessionFile, createSessionFile, createSessionFolder, renameSessionEntry, deleteSessionEntry } from '../../api/workspaceApi';
 
 const getLanguageFromFilename = (filename: string) => {
   const ext = filename.split('.').pop()?.toLowerCase();
@@ -86,7 +85,7 @@ const treeUiBySession = new Map<string, { expanded: string[]; selected: string |
 
 const CruxEnvironment = () => {
   const { theme } = useTheme();
-  const { sessionId, folderPath, folderName, runtime } = useWorkspace();
+  const { sessionId, folderPath, folderName } = useWorkspace();
   const {
     files,
     activeFile,
@@ -107,7 +106,6 @@ const CruxEnvironment = () => {
   const [isEditing, setIsEditing] = useState(false);
   const [draftContent, setDraftContent] = useState('');
   const [isSaving, setIsSaving] = useState(false);
-  const [isZipping, setIsZipping] = useState(false);
   // Explorer tree: lifted expansion + selection, and inline create state.
   // Seeded from the per-session store so a remount restores the tree.
   const [expandedIds, setExpandedIds] = useState<Set<string>>(
@@ -272,7 +270,6 @@ const CruxEnvironment = () => {
     typeof activeFile.content === 'string';
 
   const hasFiles = files.length > 0;
-  const fileCount = files.filter(f => !f.isDirectory).length;
 
   const headerTitle = isFolderMode && folderName ? folderName : 'CRUX Environment';
 
@@ -294,8 +291,6 @@ const CruxEnvironment = () => {
         absolutePath={null}
         variant={inlineOfficeVariant}
         size="sm"
-        downloadMode={runtime === 'cloud'}
-        onDownload={() => { if (sessionId && inlineOfficeRelPath) return downloadSessionFile(sessionId, inlineOfficeRelPath); }}
         onBeforeOpen={async () => {
           if (!sessionId || !inlineOfficeRelPath) return null;
           const { absolutePath } = await fetchFileNativePath(sessionId, inlineOfficeRelPath);
@@ -333,20 +328,6 @@ const CruxEnvironment = () => {
       console.error('[CruxEnvironment] Failed to save file:', err);
     } finally {
       setIsSaving(false);
-    }
-  };
-
-  // Cloud only: zip the whole workspace (everything the agent created on the
-  // cloud device) and download it so the user has a local copy.
-  const handleDownloadZip = async () => {
-    if (!sessionId || isZipping) return;
-    setIsZipping(true);
-    try {
-      await downloadSessionZip(sessionId);
-    } catch (err) {
-      console.error('[CruxEnvironment] Failed to download workspace zip:', err);
-    } finally {
-      setIsZipping(false);
     }
   };
 
@@ -768,8 +749,6 @@ const CruxEnvironment = () => {
               <OpenInOfficePill
                 absolutePath={null}
                 variant={variant}
-                downloadMode={runtime === 'cloud'}
-                onDownload={() => { if (sessionId && relPath) return downloadSessionFile(sessionId, relPath); }}
                 onBeforeOpen={async () => {
                   if (!sessionId || !relPath) return null;
                   const { absolutePath } = await fetchFileNativePath(sessionId, relPath);
@@ -900,19 +879,6 @@ const CruxEnvironment = () => {
           <span className={`text-xs ${colors.textColor} opacity-60`}>
             {hasFiles ? `${files.filter(f => !f.isDirectory).length} files` : ''}
           </span>
-          {runtime === 'cloud' && fileCount > 1 && (
-            <button
-              onClick={handleDownloadZip}
-              disabled={isZipping}
-              title="Download all files as a zip"
-              className="group flex items-center gap-1 cursor-pointer disabled:opacity-50"
-            >
-              <img src={ZipIcon} alt="Download zip" className="w-4 h-4 opacity-70 group-hover:opacity-100 transition-opacity" />
-              <span className={`text-xs ${colors.textColor} opacity-60 group-hover:opacity-100 transition-opacity`}>
-                {isZipping ? <span className="shimmer-muted">Zipping</span> : 'Download all'}
-              </span>
-            </button>
-          )}
         </div>
       </div>
     );
@@ -1017,19 +983,6 @@ const CruxEnvironment = () => {
         <span className={`text-xs ${colors.textColor} opacity-60`}>
           {hasFiles ? `${files.filter(f => !f.isDirectory).length} files` : ''}
         </span>
-        {runtime === 'cloud' && fileCount > 1 && (
-          <button
-            onClick={handleDownloadZip}
-            disabled={isZipping}
-            title="Download all files as a zip"
-            className="group flex items-center gap-1 cursor-pointer disabled:opacity-50"
-          >
-            <img src={ZipIcon} alt="Download zip" className="w-4 h-4 opacity-70 group-hover:opacity-100 transition-opacity" />
-            <span className={`text-xs ${colors.textColor} opacity-60 group-hover:opacity-100 transition-opacity`}>
-              {isZipping ? <span className="shimmer-muted">Zipping</span> : 'Download all'}
-            </span>
-          </button>
-        )}
       </div>
 
     </div>

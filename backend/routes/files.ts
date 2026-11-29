@@ -5,7 +5,6 @@ import path from 'path';
 import ignore from 'ignore';
 import { getSession } from '../services/session/sessionManager.js';
 import { getSession as getDbSession } from '../services/storage/database.js';
-import AdmZip from 'adm-zip';
 // Directories always excluded from listing — harness-owned dirs (.crux-*) are
 // kept here as a belt-and-braces guard in case legacy copies still exist in a
 // user's project from before skills moved to the bundled path.
@@ -477,8 +476,8 @@ export const fileNativePathRoute = async (
   return reply.send({ absolutePath: resolved });
 };
 
-// ── Raw download + zip ──
-// Download/stream cap (raw bytes — used for images, PDFs, binaries, zips).
+// ── Raw download ──
+// Download/stream cap (raw bytes — used for images, PDFs, binaries).
 export const DOWNLOAD_MAX_LOCAL = 50 * 1024 * 1024;
 
 const DOWNLOAD_MIME: Record<string, string> = {
@@ -497,7 +496,7 @@ const DOWNLOAD_MIME: Record<string, string> = {
 
 // Read one file as raw bytes (base64) for download — covers every type incl.
 // office/binary (unlike readSessionFileContent, which is preview-oriented and
-// reads non-binary types as utf-8). Shared by the HTTP route and the relay.
+// reads non-binary types as utf-8).
 export async function readSessionFileRaw(
   sessionId: string,
   filePath: string,
@@ -537,40 +536,6 @@ export async function readSessionFileRaw(
   };
 }
 
-// Zip every (non-directory) file in the session's roots, preserving structure.
-// Returns base64 of the zip. Capped so the proxied base64 fits the relay limit.
-export async function zipSessionFiles(
-  sessionId: string,
-  maxTotal: number = DOWNLOAD_MAX_LOCAL,
-): Promise<{ ok: true; base64: string; filename: string } | { ok: false; status: number; error: string }> {
-  const listed = await listSessionFileEntries(sessionId);
-  if (!listed) return { ok: false, status: 404, error: 'Session not found or no directory set' };
-  const fileEntries = listed.files.filter((f) => !f.isDirectory);
-  if (fileEntries.length === 0) return { ok: false, status: 404, error: 'No files to download' };
-
-  const roots = await resolveSessionRoots(sessionId);
-  const zip = new AdmZip();
-  let total = 0;
-  for (const entry of fileEntries) {
-    for (const root of roots) {
-      const normalizedRoot = path.resolve(root);
-      const candidate = path.resolve(root, entry.path);
-      const inside = candidate === normalizedRoot || candidate.startsWith(normalizedRoot + path.sep);
-      if (!inside || !fs.existsSync(candidate)) continue;
-      total += fs.statSync(candidate).size;
-      if (total > maxTotal) {
-        return { ok: false, status: 413, error: `Workspace too large to zip (>${mb(maxTotal)})` };
-      }
-      const dir = path.dirname(entry.path);
-      zip.addLocalFile(candidate, dir === '.' ? '' : dir);
-      break;
-    }
-  }
-
-  const buffer = zip.toBuffer();
-  return { ok: true, base64: buffer.toString('base64'), filename: `crux-workspace-${sessionId.slice(0, 8)}.zip` };
-}
-
 // ── GET /api/sessions/:sessionId/file/download?path= ── (raw bytes, attachment)
 export const downloadFileRoute = async (
   request: FastifyRequest<{ Params: { sessionId: string }; Querystring: { path?: string } }>,
@@ -597,31 +562,6 @@ export const downloadFileRoute = async (
   const raw = await readSessionFileRaw(sessionId, filePath);
   if (!raw.ok) return reply.status(raw.status).send({ error: raw.error });
   return sendBytes(raw.base64, raw.mimeType, raw.filename);
-};
-
-// ── GET /api/sessions/:sessionId/files/zip ── (whole workspace as a zip)
-export const zipFilesRoute = async (
-  request: FastifyRequest<{ Params: { sessionId: string } }>,
-  reply: FastifyReply,
-) => {
-  const { sessionId } = request.params;
-  const userSlug = (request as any).authUser?.slug;
-  const dbSession = await getDbSession(sessionId);
-
-  const sendZip = (base64: string, filename: string) =>
-    reply
-      .header('Content-Type', 'application/zip')
-      .header('Content-Disposition', `attachment; filename="${filename}"`)
-      .send(Buffer.from(base64, 'base64'));
-
-  const userCuid = (request as any).authUser?.id;
-  const fileOwnerMissing = !dbSession?.userId;
-  const fileUserMismatch = dbSession?.userId && userSlug && dbSession.userId !== userSlug && dbSession.userId !== userCuid;
-  if (fileOwnerMissing || fileUserMismatch) return reply.status(403).send({ error: 'Access denied' });
-
-  const zipped = await zipSessionFiles(sessionId);
-  if (!zipped.ok) return reply.status(zipped.status).send({ error: zipped.error });
-  return sendZip(zipped.base64, zipped.filename);
 };
 
 // ── Create file / folder (manual, from the Explorer) ──

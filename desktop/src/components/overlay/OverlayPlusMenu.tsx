@@ -40,15 +40,13 @@ interface OverlayPlusMenuProps {
   selectedMcpIds: string[];
   anchorRect: DOMRect | null;
   direction: 'above' | 'below';
-  // Chat runtime — Cloud chats hide machine-bound (localOnly) connectors.
-  runtime?: 'local' | 'cloud';
   // Local-model capability gates: file upload needs vision, MCPs need tools.
   // Default true so cloud models are unaffected.
   modelHasVision?: boolean;
   modelHasTools?: boolean;
 }
 
-const OverlayPlusMenu = ({ isOpen, onClose, onUpload, onSelectMcp, selectedMcpIds, anchorRect, direction, runtime = 'local', modelHasVision = true, modelHasTools = true }: OverlayPlusMenuProps) => {
+const OverlayPlusMenu = ({ isOpen, onClose, onUpload, onSelectMcp, selectedMcpIds, anchorRect, direction, modelHasVision = true, modelHasTools = true }: OverlayPlusMenuProps) => {
   const menuRef = useRef<HTMLDivElement>(null);
   const [availableMcps, setAvailableMcps] = useState<MCPInfo[]>([]);
 
@@ -122,9 +120,7 @@ const OverlayPlusMenu = ({ isOpen, onClose, onUpload, onSelectMcp, selectedMcpId
         <span>Upload files</span>
       </button>
 
-      {availableMcps
-        .filter((mcp) => runtime !== 'cloud' || !mcp.localOnly)
-        .map((mcp) => {
+      {availableMcps.map((mcp) => {
         const mcpConfig = MCP_ICONS[mcp.id];
         const icon = mcpConfig?.icon ?? null;
         // MCPs are tool calls — unusable on a local model without tool support.

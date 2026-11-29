@@ -12,20 +12,7 @@ interface OpenInOfficePillProps {
   size?: 'sm' | 'md';
   /** Called before the open attempt — use to resolve an absolutePath lazily. */
   onBeforeOpen?: () => Promise<string | null> | string | null;
-  /**
-   * Cloud mode: the file lives on the remote device, so there's no local path to
-   * open. Instead the pill downloads the file (and tells the user to open it from
-   * their machine). `onDownload` performs the actual download.
-   */
-  downloadMode?: boolean;
-  onDownload?: () => Promise<void> | void;
 }
-
-const APP_NAME: Record<OfficeVariant, string> = {
-  excel: 'Excel',
-  word: 'Word',
-  powerpoint: 'PowerPoint',
-};
 
 const VARIANT_STYLES: Record<OfficeVariant, {
   icon: string;
@@ -68,25 +55,11 @@ export const detectOfficeVariant = (filename: string): OfficeVariant | null => {
   return null;
 };
 
-const OpenInOfficePill = ({ absolutePath, variant, size = 'md', onBeforeOpen, downloadMode, onDownload }: OpenInOfficePillProps) => {
+const OpenInOfficePill = ({ absolutePath, variant, size = 'md', onBeforeOpen }: OpenInOfficePillProps) => {
   const [status, setStatus] = useState<'idle' | 'opening' | 'error'>('idle');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const style = VARIANT_STYLES[variant];
-
-  const handleDownload = useCallback(async () => {
-    if (status === 'opening' || !onDownload) return;
-    setStatus('opening');
-    setErrorMsg(null);
-    try {
-      await onDownload();
-      setStatus('idle');
-    } catch (e) {
-      setStatus('error');
-      setErrorMsg(e instanceof Error ? e.message : 'Download failed');
-      setTimeout(() => setStatus('idle'), 4000);
-    }
-  }, [onDownload, status]);
 
   const handleClick = useCallback(async () => {
     if (status === 'opening') return;
@@ -179,12 +152,12 @@ const OpenInOfficePill = ({ absolutePath, variant, size = 'md', onBeforeOpen, do
   const iconSize = size === 'sm' ? 'w-3.5 h-3.5' : 'w-4.5 h-4.5';
 
   const busy = status === 'opening';
-  const label = downloadMode ? 'Download to open' : style.label;
+  const label = style.label;
 
   return (
     <div className="inline-flex flex-col items-start gap-1">
       <button
-        onClick={downloadMode ? handleDownload : handleClick}
+        onClick={handleClick}
         disabled={busy}
         className={`
           inline-flex items-center rounded-lg border
@@ -194,15 +167,15 @@ const OpenInOfficePill = ({ absolutePath, variant, size = 'md', onBeforeOpen, do
           ${style.border} ${style.text} ${style.bgHover}
           ${busy ? 'opacity-60 cursor-wait' : ''}
         `}
-        title={downloadMode ? `Download to open in ${APP_NAME[variant]}` : (absolutePath || undefined)}
+        title={absolutePath || undefined}
       >
         <img src={style.icon} alt="" className={`${iconSize} shrink-0`} />
-        <span>{busy && downloadMode ? <span className="shimmer-muted">Downloading</span> : label}</span>
+        <span>{label}</span>
       </button>
       {status === 'error' && errorMsg && (
         <div className="flex items-center gap-2 text-[11px] text-light-text-tertiary dark:text-dark-text-tertiary font-family-satoshi">
           <span className="opacity-80">{errorMsg}</span>
-          {!downloadMode && absolutePath && (
+          {absolutePath && (
             <button
               onClick={handleReveal}
               className="underline underline-offset-2 opacity-80 hover:opacity-100 cursor-pointer"

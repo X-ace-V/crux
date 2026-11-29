@@ -968,7 +968,7 @@ html.glass .titlebar-shell {
 }
 
 /* Welcome input's extension tray — the strip below the curvy input pill that
-   holds the runtime + folder controls. In solid mode it's a flat #e4e4e4 /
+   holds the folder + mode controls. In solid mode it's a flat #e4e4e4 /
    #191919 layer; that hex never reaches the token normalizers, so under glass
    it would punch an opaque block beneath the frosted pill. Map it to the same
    translucent frost recipe as .glass-surface (a touch more transparent so it

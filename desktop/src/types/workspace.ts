@@ -273,7 +273,6 @@ export interface ChatRequest {
   mcpIds?: string[];
   imageModel?: string;
   variant?: string;
-  runtime?: 'local' | 'cloud';
   // Re-asserts this session's bash gate each turn so a re-spawned backend
   // session keeps the user's choice. Defaults to no_access server-side.
   bashMode?: BashMode;
@@ -354,7 +353,6 @@ export interface ChatSessionFull {
   isSandbox?: boolean;
   createdAt: string;
   updatedAt: string;
-  runtime?: 'local' | 'cloud';
   messages: StoredMessage[];
   // Latest context-window usage, if the backend handled a turn for this session
   // this run. Used to hydrate the meter on load; null after a cold start.
@@ -413,9 +411,6 @@ export interface MCPInfo {
   setupInstructions?: string;
   isCustom?: boolean;
   available?: boolean;
-  // Machine-bound connectors (computer-use, Chrome) that only work on the
-  // desktop — hidden from the plus menu when the chat runs on Cloud.
-  localOnly?: boolean;
 }
 
 /** Full MCP details for the connectors settings page (GET /api/mcp/all). */
@@ -438,8 +433,7 @@ export interface MCPFullInfo {
   requiresExtension?: boolean;
   setupInstructions?: string;
   isCustom?: boolean;
-  // Resolved reachability: true = machine-bound (stdio or loopback/private URL),
-  // hidden from the plus menu on Cloud chats and never synced to the cloud device.
+  // Resolved reachability: true = machine-bound (stdio or loopback/private URL).
   localOnly?: boolean;
   // BYOK-aware connectors (Google Workspace today): per-service capability
   // map populated by backend preflight after OAuth.

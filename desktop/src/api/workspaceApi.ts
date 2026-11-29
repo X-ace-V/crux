@@ -129,7 +129,6 @@ export const sendAgentMessage = async (
   mcpIds?: string[],
   imageModel?: string,
   variant?: string,
-  runtime?: 'local' | 'cloud',
   bashMode?: BashMode,
   surface?: 'overlay' | 'desktop'
 ): Promise<ChatResponse> => {
@@ -143,7 +142,6 @@ export const sendAgentMessage = async (
     mcpIds,
     imageModel,
     variant,
-    runtime,
     bashMode,
     surface,
   } as ChatRequest, {
@@ -695,8 +693,7 @@ const filenameFromDisposition = (cd: string | undefined, fallback: string): stri
 };
 
 // Save bytes to the user's machine via the browser's download mechanism (works
-// in the Electron renderer without any native IPC). Used for cloud files whose
-// bytes live on the cloud device — the backend route proxies them here.
+// in the Electron renderer without any native IPC).
 const triggerBrowserDownload = (data: ArrayBuffer, filename: string, mimeType: string): void => {
   const blob = new Blob([data], { type: mimeType || 'application/octet-stream' });
   const url = URL.createObjectURL(blob);
@@ -723,17 +720,6 @@ export const downloadSessionFile = async (sessionId: string, filePath: string): 
   );
 };
 
-/** Download the whole session workspace as a zip. */
-export const downloadSessionZip = async (sessionId: string): Promise<void> => {
-  const res = await api.get(`/sessions/${sessionId}/files/zip`, {
-    responseType: 'arraybuffer',
-  });
-  triggerBrowserDownload(
-    res.data,
-    filenameFromDisposition(res.headers['content-disposition'] as string | undefined, `crux-workspace-${sessionId.slice(0, 8)}.zip`),
-    'application/zip',
-  );
-};
 
 // Usage
 

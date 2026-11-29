@@ -56,13 +56,8 @@ interface SSEDeps {
   isOverlayMode: boolean;
 }
 
-// Per-session execution runtime ('local' | 'cloud'), cached module-side so it
-// survives instant tab switches restored from the in-memory store (which does
-// not carry it). Populated on DB load and when a new session is first sent.
-const sessionRuntimeMap = new Map<string, 'local' | 'cloud'>();
-
-// Per-session connected folder, cached module-side for the same reason as the
-// runtime map above: the in-memory session store carries messages/title/model
+// Per-session connected folder, cached module-side so it survives instant tab
+// switches: the in-memory session store carries messages/title/model
 // but NOT the folder, so a fast tab-switch restore had no folder to read and
 // the previous session's folder leaked across chats. Populated on DB load and
 // whenever a folder is connected or disconnected.
@@ -81,7 +76,6 @@ export const useWorkspaceSession = (sse: SSEDeps) => {
   const [messages, setMessages] = useState<Message[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [isResuming, setIsResuming] = useState(false);
-  const [runtime, setRuntime] = useState<'local' | 'cloud'>('local');
 
   const lastLoadedSessionRef = useRef<string | null>(null);
   // Which session id is mid-load (null = idle). Per-session, NOT a global
@@ -109,7 +103,6 @@ export const useWorkspaceSession = (sse: SSEDeps) => {
     setFolderPath(null);
     setFolderName(null);
     setMessages([]);
-    setRuntime('local');
     setError(null);
     setIsLoading(false);
     sse.clearToolEvents();
@@ -182,11 +175,6 @@ export const useWorkspaceSession = (sse: SSEDeps) => {
         setSessionId(id);
         setSessionTitle(session.title);
         setFolderPath(session.folderPath);
-
-        // Lock the input box to the session's stored runtime (immutable origin).
-        const loadedRuntime: 'local' | 'cloud' = session.runtime === 'cloud' ? 'cloud' : 'local';
-        setRuntime(loadedRuntime);
-        sessionRuntimeMap.set(id, loadedRuntime);
 
         // Dispatch title event so tabs update atomically (sessionId + title paired)
         if (session.title) {
@@ -628,7 +616,6 @@ export const useWorkspaceSession = (sse: SSEDeps) => {
     setSessionId(id);
     setSessionTitle(storeState.sessionTitle);
     setMessages(storeState.messages);
-    setRuntime(sessionRuntimeMap.get(id) ?? 'local');
     // Restore the connected folder for THIS session. Default to null when the
     // session has no cached folder so a folder-less chat never inherits the
     // previously displayed workspace.
@@ -666,14 +653,13 @@ export const useWorkspaceSession = (sse: SSEDeps) => {
   }, [loadSession, sse.store]);
 
   // Purge a deleted session from all in-memory state so it can't be re-restored
-  // (cached live state, runtime/folder caches) and so a wedged load for it is
+  // (cached live state, folder cache) and so a wedged load for it is
   // released. Only the per-session entries are touched — other tabs untouched.
   useEffect(() => {
     const handler = (e: Event) => {
       const sid = (e as CustomEvent).detail?.sessionId;
       if (!sid) return;
       sse.store.removeSession(sid);
-      sessionRuntimeMap.delete(sid);
       sessionFolderMap.delete(sid);
       if (loadingSessionIdRef.current === sid) {
         loadTokenRef.current++;
@@ -757,10 +743,6 @@ export const useWorkspaceSession = (sse: SSEDeps) => {
     return () => window.removeEventListener('workspace-new-chat', handleNewChat);
   }, [resetAllState]);
 
-  const rememberRuntime = useCallback((id: string, r: 'local' | 'cloud') => {
-    sessionRuntimeMap.set(id, r);
-  }, []);
-
   const rememberFolder = useCallback((id: string, path: string | null, name: string | null) => {
     sessionFolderMap.set(id, { folderPath: path, folderName: name });
   }, []);
@@ -782,9 +764,6 @@ export const useWorkspaceSession = (sse: SSEDeps) => {
     isLoading,
     setIsLoading,
     isResuming,
-    runtime,
-    setRuntime,
-    rememberRuntime,
     rememberFolder,
 
     error,

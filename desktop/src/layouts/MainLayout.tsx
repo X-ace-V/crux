@@ -29,12 +29,8 @@ export interface MainLayoutOutletContext {
 
 const MainLayout = () => {
   const { toggleFiles, toggleDiffs, isOpen, computerTab, setOverlayMode, isSidebarExpanded, setSidebarExpanded, setActiveSessionId: setEnvActiveSessionId } = useEnvironment();
-  const { sessionId, messages, runtime, fileDiffs, toolEvents, isAgentWorking } = useWorkspace();
+  const { sessionId, messages, fileDiffs, toolEvents, isAgentWorking } = useWorkspace();
   const { toggle: toggleTerminal, isOpen: isTerminalOpen } = useTerminal();
-
-  // The terminal spawns a shell on THIS machine, so it only makes sense for
-  // local chats. Cloud chats run in the remote sandbox — no local terminal.
-  const terminalAvailable = runtime === 'local';
 
   // Push the active sessionId into EnvironmentContext so panel state
   // (open/closed, files vs diffs, artifacts) is saved and restored per chat.
@@ -172,7 +168,7 @@ const MainLayout = () => {
 
             {/* Terminal toggle — only once the chat has actually started (a message
                 exists). Desktop only; the bottom panel needs the vertical room. */}
-            {!isSettingsPage && !isMobile && !isOpen && terminalAvailable && !!sessionId && messages.length > 0 && (
+            {!isSettingsPage && !isMobile && !isOpen && !!sessionId && messages.length > 0 && (
               <button
                 onClick={toggleTerminal}
                 className={`w-5 h-5 flex items-center justify-center cursor-pointer transition-all duration-200 ${
@@ -238,7 +234,7 @@ const MainLayout = () => {
           {/* Terminal slides up from the bottom of the content area (chat +
               computer panel), pushing them up. Sidebar is outside <main>, so it
               stays full height — matching the wireframe. */}
-          {!isSettingsPage && terminalAvailable && <TerminalPanel />}
+          {!isSettingsPage && <TerminalPanel />}
 
         </main>
       </div>

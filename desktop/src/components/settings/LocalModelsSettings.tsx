@@ -195,7 +195,7 @@ const LocalModelsSettings = () => {
         </div>
       </div>
 
-      {/* Saved endpoints — card chrome mirrors the Crux Cloud card in RemoteSettings:
+      {/* Saved endpoints — card chrome:
           icon tile, inline name + status, subtitle, right-aligned pill buttons. */}
       {endpoints.length > 0 && (
         <div className="flex flex-col gap-3">

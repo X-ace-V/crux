@@ -13,8 +13,6 @@ import discordIcon from '../../assets/discord.svg';
 import emailIcon from '../../assets/email-channel.svg';
 import gmailIcon from '../../assets/gmail.svg';
 import outlookIcon from '../../assets/outlook.svg';
-import cloudAgent from '../../assets/cloud-agent.svg';
-import { useCloudStatus } from '../../hooks/useCloudStatus';
 import useIsMobile from '../../hooks/useIsMobile';
 
 interface ChatSession {
@@ -25,7 +23,6 @@ interface ChatSession {
   createdAt?: string;
   updatedAt?: string;
   originChannel?: 'telegram' | 'whatsapp' | 'discord' | 'email' | null;
-  runtime?: 'local' | 'cloud';
 }
 
 const PAGE_SIZE = 20;
@@ -75,48 +72,38 @@ const resolveChannel = (
 interface SessionRowProps {
   session: ChatSession;
   isActive: boolean;
-  cloudOffline: boolean;
   emailProvider: EmailProvider | null;
   onSelect: (session: ChatSession) => void;
   onDelete: (e: React.MouseEvent, session: ChatSession) => void;
 }
 
-// Memoized so a list re-render (new chat, title patch, focus merge, cloud-status
-// change) only re-renders the rows whose props actually changed. The sidebar-row
+// Memoized so a list re-render (new chat, title patch, focus merge)
+// only re-renders the rows whose props actually changed. The sidebar-row
 // class adds content-visibility so the browser skips off-screen rows.
-const SessionRow = memo(({ session, isActive, cloudOffline, emailProvider, onSelect, onDelete }: SessionRowProps) => {
+const SessionRow = memo(({ session, isActive, emailProvider, onSelect, onDelete }: SessionRowProps) => {
   const channel = resolveChannel(session.originChannel, emailProvider);
-  const isCloud = session.runtime === 'cloud';
   return (
     <div
-      onClick={() => { if (!cloudOffline) onSelect(session); }}
-      title={cloudOffline ? 'Crux Cloud is offline. Start your cloud device to open this chat' : undefined}
+      onClick={() => onSelect(session)}
       className={`
         sidebar-row group flex items-center text-left text-sm px-2 py-2 rounded-lg transition-colors
-        ${cloudOffline
-          ? 'opacity-40 cursor-not-allowed text-gray-700 dark:text-gray-300'
-          : isActive
-            ? 'cursor-pointer bg-accent dark:bg-accent-dark-hover text-gray-900 dark:text-white'
-            : 'cursor-pointer text-gray-700 dark:text-gray-300 hover:bg-accent-hover dark:hover:bg-accent-dark-tint'
+        ${isActive
+          ? 'cursor-pointer bg-accent dark:bg-accent-dark-hover text-gray-900 dark:text-white'
+          : 'cursor-pointer text-gray-700 dark:text-gray-300 hover:bg-accent-hover dark:hover:bg-accent-dark-tint'
         }
       `}
     >
       <FadeClip className="flex-1 font-family-satoshi">{session.title || 'New conversation'}</FadeClip>
-      {isCloud && (
-        <img src={cloudAgent} alt="Cloud" title="Cloud chat" className="ml-1 shrink-0 w-4 h-4" />
-      )}
       {channel && (
         <img src={channel.src} alt={channel.label} title={`Started from ${channel.label}`} className="ml-1 shrink-0 w-4 h-4" />
       )}
-      {!cloudOffline && (
-        <button
-          onClick={(e) => onDelete(e, session)}
-          className="ml-1 shrink-0 p-0.5 rounded opacity-0 group-hover:opacity-100 transition-opacity hover:bg-black/10 dark:hover:bg-white/10 cursor-pointer"
-          title="Delete chat"
-        >
-          <img src={deleteIcon} alt="Delete" className="w-4 h-4" />
-        </button>
-      )}
+      <button
+        onClick={(e) => onDelete(e, session)}
+        className="ml-1 shrink-0 p-0.5 rounded opacity-0 group-hover:opacity-100 transition-opacity hover:bg-black/10 dark:hover:bg-white/10 cursor-pointer"
+        title="Delete chat"
+      >
+        <img src={deleteIcon} alt="Delete" className="w-4 h-4" />
+      </button>
     </div>
   );
 });
@@ -135,7 +122,6 @@ const ChatHistoryList = ({ isExpanded }: { isExpanded: boolean }) => {
   const [hasMore, setHasMore] = useState(false);
   const { sessionId: activeSessionId } = useParams<{ sessionId: string }>();
   const { tabs, switchTab, addTab, closeTab } = useTabs();
-  const { cloudOnline, loading: cloudStatusLoading } = useCloudStatus();
   const isMobile = useIsMobile();
   const hasFetchedRef = useRef(false);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
@@ -210,9 +196,9 @@ const ChatHistoryList = ({ isExpanded }: { isExpanded: boolean }) => {
   }, []);
 
   // Re-merge the first page when the app regains focus/visibility. Sessions
-  // started on the paired cloud device (remote channels: Telegram/WhatsApp/
-  // Discord/Email, or another device) only surface through the backend's cloud
-  // merge — without this they'd never appear until the app restarts. Merge by id
+  // started from remote channels (Telegram/WhatsApp/Discord/Email) don't emit
+  // new-chat-created here — without this they'd never appear until the app
+  // restarts. Merge by id
   // so scrolled-in pages and active rows aren't clobbered.
   useEffect(() => {
     if (!isExpanded) return;
@@ -229,8 +215,8 @@ const ChatHistoryList = ({ isExpanded }: { isExpanded: boolean }) => {
         setSessions(prev => {
           const prevIds = new Set(prev.map(s => s.id));
           const fresh = page.filter((s: ChatSession) => !prevIds.has(s.id));
-          // Enrich existing rows too — the cloud merge fills in originChannel /
-          // runtime / title that the local copy may be missing.
+          // Enrich existing rows too — the server copy may have originChannel /
+          // title that the local copy is missing.
           const updated = prev.map(s => {
             const match = page.find((p: ChatSession) => p.id === s.id);
             return match ? { ...s, ...match } : s;
@@ -392,9 +378,6 @@ const ChatHistoryList = ({ isExpanded }: { isExpanded: boolean }) => {
                   key={session.id}
                   session={session}
                   isActive={activeSessionId === session.id}
-                  // A cloud chat whose history lives on the now-offline cloud
-                  // can't be opened — grey it out until the cloud is back.
-                  cloudOffline={session.runtime === 'cloud' && !cloudStatusLoading && !cloudOnline}
                   emailProvider={emailProvider}
                   onSelect={handleSessionClick}
                   onDelete={handleDeleteClick}

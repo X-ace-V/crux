@@ -10,7 +10,7 @@
  *      user enters it here to finish connecting and start the IMAP listener.
  *
  * On success the modal closes itself — the Remote card flips to Connected and
- * a toast confirms. No success screen (same pattern as CloudAgentPairingModal).
+ * a toast confirms. No success screen.
  */
 
 import { useState, useEffect, useRef, memo } from "react";

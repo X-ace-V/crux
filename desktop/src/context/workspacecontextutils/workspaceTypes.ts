@@ -59,12 +59,6 @@ export interface WorkspaceContextType {
   bashApproval: BashApprovalPayload | null;
   respondBashApproval: (approvalId: string, decision: 'allow' | 'deny') => void;
 
-  // Execution runtime for the current chat: 'local' (this device) or 'cloud'
-  // (the user's paired VPS). Selectable only while the chat is empty; locked
-  // once the first message is sent (immutable per session).
-  runtime: 'local' | 'cloud';
-  setRuntime: (r: 'local' | 'cloud') => void;
-
   // The set of MCPs the user has selected for this session. Tools from each
   // travel with chat requests; unselected (but connected) MCPs cost zero
   // tokens. Persisted per-session in localStorage.
