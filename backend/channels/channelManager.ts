@@ -67,7 +67,19 @@ const startBounded = async (channel: ChannelType, svc: ChannelAdapter): Promise<
     cancelStarts.delete(channel);
   }
 };
-const cancelStart = (channel: ChannelType): void => cancelStarts.get(channel)?.();
+// Starts queued before a disconnect/stop are dropped too, not run after it (each could hang 30 s).
+const generation = new Map<ChannelType, number>();
+const queuedStart = (channel: ChannelType, fn: () => Promise<void>, quiet = false): Promise<void> => {
+  const gen = generation.get(channel) ?? 0;
+  return serialized(channel, async () => {
+    if ((generation.get(channel) ?? 0) === gen) return fn();
+    if (!quiet) throw new ChannelSetupError(`${label(channel)} was stopped while it was starting.`);
+  });
+};
+const cancelStart = (channel: ChannelType): void => {
+  generation.set(channel, (generation.get(channel) ?? 0) + 1);
+  cancelStarts.get(channel)?.();
+};
 const withTimeout = (p: Promise<unknown>, ms: number): Promise<unknown> =>
   Promise.race([p.catch((err) => log.warn(`channel stop failed: ${errMsg(err)}`)), new Promise((r) => setTimeout(r, ms).unref())]);
 
@@ -150,7 +162,7 @@ const startTelegram = async (botToken: string, pub: TelegramPub): Promise<Telegr
   return svc;
 };
 
-export const connectTelegram = (rawToken: unknown): Promise<void> => serialized('telegram', () => connectTelegramNow(rawToken));
+export const connectTelegram = (rawToken: unknown): Promise<void> => queuedStart('telegram', () => connectTelegramNow(rawToken));
 
 const connectTelegramNow = async (rawToken: unknown): Promise<void> => {
   const botToken = typeof rawToken === 'string' ? rawToken.trim() : '';
@@ -209,7 +221,7 @@ const startDiscord = async (botToken: string, pub: DiscordPub): Promise<DiscordS
   return svc;
 };
 
-export const connectDiscord = (rawToken: unknown): Promise<void> => serialized('discord', () => connectDiscordNow(rawToken));
+export const connectDiscord = (rawToken: unknown): Promise<void> => queuedStart('discord', () => connectDiscordNow(rawToken));
 
 const connectDiscordNow = async (rawToken: unknown): Promise<void> => {
   const botToken = typeof rawToken === 'string' ? rawToken.trim().replace(/^Bot\s+/i, '') : '';
@@ -286,7 +298,7 @@ const port = (v: unknown): number | null => {
   return typeof n === 'number' && Number.isInteger(n) && n > 0 && n < 65536 ? n : null;
 };
 
-export const connectEmail = (body: unknown): Promise<void> => serialized('email', () => connectEmailNow(body));
+export const connectEmail = (body: unknown): Promise<void> => queuedStart('email', () => connectEmailNow(body));
 
 const connectEmailNow = async (body: unknown): Promise<void> => {
   const b = (body ?? {}) as Record<string, unknown>;
@@ -352,7 +364,7 @@ const startWhatsApp = async (): Promise<WhatsAppService> => {
 };
 
 /** Starts the socket; the QR (when not linked yet) shows up in getWhatsAppQR(). */
-export const connectWhatsApp = (): Promise<void> => serialized('whatsapp', async () => {
+export const connectWhatsApp = (): Promise<void> => queuedStart('whatsapp', async () => {
   if (getOwnedAdapter(LOCAL_OWNER, 'whatsapp')?.isConnected()) return;
   await stopChannel('whatsapp');
   setState('whatsapp', 'connecting');
@@ -377,7 +389,7 @@ export const getWhatsAppQR = (): { status: 'disabled' | 'connected' | 'waiting' 
 
 // ── Lifecycle ──
 
-const startFromConfig = (channel: ChannelType): Promise<void> => serialized(channel, () => startFromConfigNow(channel));
+const startFromConfig = (channel: ChannelType): Promise<void> => queuedStart(channel, () => startFromConfigNow(channel), true);
 
 const startFromConfigNow = async (channel: ChannelType): Promise<void> => {
   retryTimers.delete(channel);

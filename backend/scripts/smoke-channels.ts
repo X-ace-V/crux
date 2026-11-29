@@ -485,6 +485,13 @@ const main = async () => {
   const hungDel = await call('DELETE', '/api/channels/telegram');
   const hungRes = await hungConnect;
   check('hung getMe: disconnect answers at once and cancels the start', hungDel.status === 200 && hungRes.status === 400 && Date.now() - tDel < 2000);
+  // A second connect queued behind the hung one is dropped too, not run (and hung) after the disconnect.
+  const hungPair = [call('POST', '/api/channels/telegram/connect', { botToken: GOOD_TOKEN }), call('POST', '/api/channels/telegram/connect', { botToken: GOOD_TOKEN })];
+  await sleep(200);
+  const tDel2 = Date.now();
+  const hungDel2 = await call('DELETE', '/api/channels/telegram');
+  const hungPairRes = await Promise.all(hungPair);
+  check('hung getMe: parallel connects + disconnect answer at once, both cancelled, no poller', hungDel2.status === 200 && Date.now() - tDel2 < 2000 && hungPairRes.every((r) => r.status === 400) && !router.getOwnedAdapter(router.LOCAL_OWNER, 'telegram') && await pollerStopped());
   const hungConnect2 = call('POST', '/api/channels/telegram/connect', { botToken: GOOD_TOKEN });
   await sleep(200);
   const tStop = Date.now();
