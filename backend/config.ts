@@ -20,10 +20,11 @@ export const IS_WINDOWS = PLATFORM === 'win32';
 //   2. The bundled fork binary under resources/opencode, so dev runs the EXACT
 //      version the installer ships instead of whatever opencode is on PATH.
 //   3. PATH lookup, then the bare name (no bundled binary for this platform).
-const bundledOpencodePath = (): string => {
+// Checked from backend/ (tsx dev) and backend/dist-local/ (standalone bundle run).
+const bundledOpencodePaths = (): string[] => {
   const here = path.dirname(fileURLToPath(import.meta.url));
-  const binaryName = IS_WINDOWS ? 'opencode.exe' : 'opencode';
-  return path.join(here, '..', 'resources', 'opencode', `${PLATFORM}-${process.arch}`, binaryName);
+  const rel = path.join('resources', 'opencode', `${PLATFORM}-${process.arch}`, IS_WINDOWS ? 'opencode.exe' : 'opencode');
+  return [path.join(here, '..', rel), path.join(here, '..', '..', rel)];
 };
 
 // `command -v`/`where` is the only reliable SYNC probe for PATH resolvability;
@@ -42,12 +43,13 @@ const resolveOpencodeCmd = (): string => {
   // Explicit override always wins.
   const explicit = process.env.CRUX_OPENCODE_PATH;
   if (explicit && fs.existsSync(explicit)) return explicit;
+  if (explicit) console.warn(`[config] CRUX_OPENCODE_PATH=${explicit} does not exist; falling back to the bundled/PATH opencode.`);
 
   // Prefer our version-pinned bundled binary over whatever opencode is on the
   // user's PATH. Crux must run its own pinned
-  // opencode (currently 1.17.11); a stale/newer global install must never win.
-  const bundled = bundledOpencodePath();
-  if (fs.existsSync(bundled)) return bundled;
+  // opencode (scripts/download-opencode.cjs); a stale/newer global install must never win.
+  const bundled = bundledOpencodePaths().find(p => fs.existsSync(p));
+  if (bundled) return bundled;
 
   // No bundled binary for this platform — fall back to PATH, then the bare name.
   if (isOpencodeOnPath()) return IS_WINDOWS ? 'opencode.cmd' : 'opencode';
