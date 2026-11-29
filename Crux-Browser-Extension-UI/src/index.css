@@ -43,7 +43,6 @@
 
 /* ── Theme Tokens ── */
 @theme {
-  --font-segoe: "Segoe Script", cursive;
   --font-satoshi: "Satoshi", sans-serif;
   --font-geist-mono: "GeistMono", monospace;
 
