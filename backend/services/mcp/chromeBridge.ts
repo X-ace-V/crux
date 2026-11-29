@@ -236,6 +236,12 @@ export const waitForBridge = async (
 };
 
 export const startChromeBridge = async (): Promise<void> => {
+  // Dev/test switch so a standalone backend leaves the owner's browsers and running bridge alone.
+  // Packaged builds (under Electron) ignore it: the app needs its host registered.
+  if (process.env.CRUX_SKIP_CHROME_BRIDGE === '1' && !process.versions.electron) {
+    log.info('chrome bridge disabled (CRUX_SKIP_CHROME_BRIDGE)');
+    return;
+  }
   await registerNativeHost();
   // Runs whether or not we just registered — patches both fresh manifests and
   // ones written by older builds that predate the store extension ID.

@@ -186,7 +186,8 @@ To run the backend alone (for API work or tests):
 A standalone backend also registers the Chrome native host and stops a
 running Crux bridge on port 12306 at boot (see
 [Browser extension](#browser-extension)). The installed app re-registers its
-own host the next time it starts.
+own host the next time it starts. Set `CRUX_SKIP_CHROME_BRIDGE=1` when testing
+so the dev backend doesn't touch your Chrome setup.
 
 Checks (the same ones CI runs):
 
