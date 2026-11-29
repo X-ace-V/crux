@@ -11,9 +11,10 @@
     "preview": "vite preview",
     "electron:dev": "concurrently \"vite\" \"wait-on http://localhost:5173 && electron .\"",
     "electron:prod": "concurrently \"vite\" \"wait-on http://localhost:5173 && NODE_ENV=production electron .\"",
-    "electron:build": "npm run prebuild:backend && npm run bytecode:backend && npm run bytecode:electron && npm run build && npm run rebuild:native && electron-builder && npm run rebuild:dev",
+    "electron:build": "npm run prebuild:backend && npm run build:ax-helper && npm run bytecode:backend && npm run bytecode:electron && npm run build && npm run rebuild:native && electron-builder && npm run rebuild:dev",
     "electron:preview": "npm run build && electron .",
     "prebuild:backend": "cd ../backend && npm run download:opencode && npm run build:local",
+    "build:ax-helper": "node scripts/build-ax-helper.cjs",
     "bytecode:backend": "node scripts/bytecode-backend.cjs",
     "bytecode:electron": "node scripts/bytecode-electron.cjs",
     "rebuild:native": "node scripts/rebuild-native.cjs",
@@ -186,6 +187,10 @@
         {
           "from": "../backend/node_modules/@esbuild/darwin-arm64",
           "to": "backend/node_modules/@esbuild/darwin-arm64"
+        },
+        {
+          "from": "../backend/dist-local/bin/crux-ax-snapshot",
+          "to": "bin/crux-ax-snapshot"
         },
         {
           "from": "../backend/node_modules/@qwen-code/open-computer-use/dist",

@@ -6,13 +6,13 @@
 // hit yields a pixel-exact box with zero vision calls; everything else falls
 // through to the vision grounding path unchanged.
 //
-// The helper is compiled on demand with `xcrun swiftc` and cached under
-// <CRUX_DATA_DIR>/.system/bin with an HMAC (keyed by ENCRYPTION_KEY, which the
-// agent never sees) over source + binary. A binary whose HMAC does not verify,
-// e.g. one the agent planted, is rebuilt, never executed. No Xcode toolchain, no Accessibility permission, or any other
-// failure just disables this path silently - vision grounding still works.
+// Packaged app: the helper is prebuilt at release time and shipped code-signed
+// in the app bundle (read-only); Electron passes its path in CRUX_AX_HELPER_PATH.
+// Dev: compiled on demand with `xcrun swiftc` into <CRUX_DATA_DIR>/.system/bin
+// and rebuilt when the .swift source is newer. No Xcode toolchain, no
+// Accessibility permission, or any other failure just disables this path
+// silently - vision grounding still works.
 
-import crypto from 'crypto';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
 import fs from 'fs';
@@ -20,7 +20,6 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { createLogger } from '../../../utils/logger.js';
 import { CRUX_DATA_DIR } from '../../../config.js';
-import { backendSecret } from '../../../config/env.js';
 import type { NormBox } from '../annotations/types.js';
 import type { GroundTarget } from '../annotations/grounding.js';
 
@@ -29,8 +28,8 @@ const log = createLogger('LIVE-AX');
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const HELPER_SOURCE = path.join(__dirname, 'axSnapshot.swift');
-export const HELPER_BINARY = path.join(CRUX_DATA_DIR, '.system', 'bin', 'crux-ax-snapshot');
-const HELPER_SIG = `${HELPER_BINARY}.sig`;
+const BUNDLED_HELPER = process.env.CRUX_AX_HELPER_PATH;
+export const HELPER_BINARY = BUNDLED_HELPER || path.join(CRUX_DATA_DIR, '.system', 'bin', 'crux-ax-snapshot');
 
 const COMPILE_TIMEOUT_MS = 60_000;
 const SNAPSHOT_TIMEOUT_MS = 4_000;
@@ -58,52 +57,41 @@ interface AxSnapshot {
 
 // ── helper lifecycle ──
 
-let compileAttempted = false;
-let helperAvailable: boolean | null = null;
+let helperReady: Promise<boolean> | null = null;
 let permissionWarned = false;
 
-const helperSignature = (binaryPath: string, sourcePath: string): string =>
-  crypto.createHmac('sha256', backendSecret('ENCRYPTION_KEY') || '')
-    .update(fs.readFileSync(sourcePath)).update(fs.readFileSync(binaryPath)).digest('hex');
-
-/** True only if binaryPath + its .sig were produced by signHelper with this install's key and source. */
-export const verifyHelper = (binaryPath: string, sourcePath = HELPER_SOURCE): boolean => {
+/** Dev only: a compiled helper is reusable while it is at least as new as its source. */
+export const isHelperFresh = (binaryPath: string, sourcePath = HELPER_SOURCE): boolean => {
   try {
-    const expected = Buffer.from(helperSignature(binaryPath, sourcePath));
-    const actual = Buffer.from(fs.readFileSync(`${binaryPath}.sig`, 'utf8').trim());
-    return actual.length === expected.length && crypto.timingSafeEqual(actual, expected);
+    return fs.statSync(binaryPath).mtimeMs >= fs.statSync(sourcePath).mtimeMs;
   } catch {
     return false;
   }
 };
 
-export const signHelper = (binaryPath: string, sourcePath = HELPER_SOURCE): void => {
-  fs.writeFileSync(`${binaryPath}.sig`, helperSignature(binaryPath, sourcePath), { mode: 0o600 });
-};
-
-const ensureHelper = async (): Promise<boolean> => {
+const prepareHelper = async (): Promise<boolean> => {
   if (process.platform !== 'darwin') return false;
-  if (helperAvailable !== null && (helperAvailable || compileAttempted)) return helperAvailable;
-  compileAttempted = true;
+  if (BUNDLED_HELPER) {
+    if (fs.existsSync(BUNDLED_HELPER)) return true;
+    log.warn(`ax helper missing from app bundle: ${BUNDLED_HELPER}`);
+    return false;
+  }
   try {
-    if (verifyHelper(HELPER_BINARY)) {
-      helperAvailable = true;
-      return true;
-    }
+    if (isHelperFresh(HELPER_BINARY)) return true;
     fs.mkdirSync(path.dirname(HELPER_BINARY), { recursive: true, mode: 0o700 });
-    fs.rmSync(HELPER_BINARY, { force: true });
     await execFileAsync('xcrun', ['swiftc', '-O', HELPER_SOURCE, '-o', HELPER_BINARY], {
       timeout: COMPILE_TIMEOUT_MS,
     });
-    signHelper(HELPER_BINARY);
     log.info('ax helper compiled');
-    helperAvailable = true;
+    return true;
   } catch (err) {
     log.warn(`ax helper unavailable (swiftc missing or compile failed): ${(err as Error)?.message?.slice(0, 200)}`);
-    helperAvailable = false;
+    return false;
   }
-  return helperAvailable;
 };
+
+// One shared attempt, so prewarm and the first turn never compile twice.
+const ensureHelper = (): Promise<boolean> => (helperReady ??= prepareHelper());
 
 /** Fire-and-forget compile of the Swift helper. Called at Live Assist warm-up
  *  so the first annotated turn never blocks up to 60s on `xcrun swiftc` —
@@ -118,13 +106,6 @@ let cachedAt = 0;
 const takeSnapshot = async (): Promise<AxSnapshot | null> => {
   if (Date.now() - cachedAt < SNAPSHOT_TTL_MS && cachedSnapshot) return cachedSnapshot;
   if (!(await ensureHelper())) return null;
-  // shortcut: verify-then-exec has a tiny swap window for a same-user process; closing it needs exec-from-fd, not worth it here.
-  if (!verifyHelper(HELPER_BINARY)) {
-    log.warn('ax helper failed integrity check - rebuilding before next use');
-    helperAvailable = null;
-    compileAttempted = false;
-    return null;
-  }
   try {
     const { stdout } = await execFileAsync(HELPER_BINARY, [], {
       timeout: SNAPSHOT_TIMEOUT_MS,

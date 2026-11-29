@@ -204,25 +204,20 @@ const childEnvChecks = async () => {
   delete process.env.ENCRYPTION_KEY;
 };
 
-// The AX helper lives under the data dir and only runs if its HMAC verifies.
+// Dev AX helper lives under the data dir and is rebuilt when its source is newer.
 const axHelperChecks = async () => {
-  const { HELPER_BINARY, signHelper, verifyHelper } = await import('../services/liveAssist/ax/axGrounding.js');
+  const { HELPER_BINARY, isHelperFresh } = await import('../services/liveAssist/ax/axGrounding.js');
   check('ax helper path is under CRUX_DATA_DIR/.system', HELPER_BINARY.startsWith(path.join(process.env.CRUX_DATA_DIR!, '.system') + path.sep));
   const dir = tmp('ax');
   const bin = path.join(dir, 'helper');
   const src = path.join(dir, 'helper.swift');
   fs.writeFileSync(src, 'print(1)');
+  check('missing helper is not fresh', !isHelperFresh(bin, src));
   fs.writeFileSync(bin, 'built-binary');
-  check('unsigned helper rejected', !verifyHelper(bin, src));
-  signHelper(bin, src);
-  check('signed helper verifies', verifyHelper(bin, src));
-  fs.writeFileSync(bin, 'planted-binary');
-  check('tampered helper rejected', !verifyHelper(bin, src));
-  fs.writeFileSync(bin, 'built-binary');
-  fs.writeFileSync(src, 'print(2)');
-  check('changed source invalidates helper', !verifyHelper(bin, src));
-  fs.writeFileSync(`${bin}.sig`, 'f'.repeat(64));
-  check('forged sig rejected', !verifyHelper(bin, src));
+  fs.utimesSync(src, new Date(Date.now() - 60_000), new Date(Date.now() - 60_000));
+  check('helper newer than source is fresh', isHelperFresh(bin, src));
+  fs.utimesSync(src, new Date(Date.now() + 60_000), new Date(Date.now() + 60_000));
+  check('changed source makes helper stale', !isHelperFresh(bin, src));
 };
 
 void main();

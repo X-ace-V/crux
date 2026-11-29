@@ -173,6 +173,11 @@ const launchChild = (port, target) => {
     // falls back to its PATH lookup (whatever the developer has installed
     // globally), which mirrors the pre-bundling behavior.
     ...(opencodePath ? { CRUX_OPENCODE_PATH: opencodePath } : {}),
+    // Live Assist AX helper: prebuilt + code-signed in the bundle (mac only,
+    // scripts/build-ax-helper.cjs). In dev the backend compiles it on demand.
+    ...(app.isPackaged && process.platform === 'darwin'
+      ? { CRUX_AX_HELPER_PATH: path.join(process.resourcesPath, 'bin', 'crux-ax-snapshot') }
+      : {}),
     // ELECTRON_RUN_AS_NODE makes process.execPath behave like plain node.
     // Required when we spawn the bundled .mjs via the Electron binary in
     // packaged installs (so we can ship one runtime instead of bundling node).
