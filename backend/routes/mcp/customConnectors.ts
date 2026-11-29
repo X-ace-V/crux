@@ -58,6 +58,19 @@ const parseHeaders = (headers: unknown): Record<string, string> | undefined | nu
   return size > MAX_HEADERS_BYTES ? null : out;
 };
 
+const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
+const MAX_ENV_VALUE = 8192;
+
+// undefined = absent, null = invalid.
+const parseEnv = (env: unknown): Record<string, string> | undefined | null => {
+  if (env === undefined) return undefined;
+  if (typeof env !== 'object' || env === null || Array.isArray(env)) return null;
+  for (const [name, value] of Object.entries(env)) {
+    if (!ENV_NAME.test(name) || typeof value !== 'string' || value.includes('\0') || value.length > MAX_ENV_VALUE) return null;
+  }
+  return env as Record<string, string>;
+};
+
 const isHttpUrl = (url: string): boolean => {
   try { return ['http:', 'https:'].includes(new URL(url).protocol); } catch { return false; }
 };
@@ -81,10 +94,11 @@ export const addCustomMCPRoute = async (
   const userId = (req as any).authUser?.id;
   const username = (req as any).authUser?.slug;
   if (!userId) return reply.code(401).send({ error: 'Authentication required' });
-  const { name, url, command, args, env } = req.body || {};
+  const { name, url, command, args } = req.body || {};
   const headers = parseHeaders(req.body?.headers);
+  const env = parseEnv(req.body?.env);
 
-  if (!name) {
+  if (typeof name !== 'string' || !name) {
     return reply.code(400).send({ error: 'name is required' });
   }
   if (!url && !command) {
@@ -96,8 +110,14 @@ export const addCustomMCPRoute = async (
   if (headers === null) {
     return reply.code(400).send({ error: 'Headers must be text name/value pairs (Latin-1, 8 KB in total; no Host, Content-Length, Connection, Upgrade or Proxy-* headers)' });
   }
+  if (env === null) {
+    return reply.code(400).send({ error: 'Environment variables must be NAME=value text pairs (letters, digits, _; values up to 8 KB)' });
+  }
 
   const id = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  if (!id) {
+    return reply.code(400).send({ error: 'Name must contain at least one letter or digit' });
+  }
   if (MCP_AUTH_CONFIGS[id]) {
     return reply.code(409).send({ error: `An MCP with id "${id}" already exists` });
   }
@@ -134,8 +154,9 @@ export const updateCustomMCPRoute = async (
   const userId = (req as any).authUser?.id;
   const username = (req as any).authUser?.slug;
   if (!userId) return reply.code(401).send({ error: 'Authentication required' });
-  const { name, url, command, args, env } = req.body || {};
+  const { name, url, command, args } = req.body || {};
   const headers = parseHeaders(req.body?.headers);
+  const env = parseEnv(req.body?.env);
 
   const existing = getCustomMCPs(username).find((m) => m.id === id);
   if (!existing) {
@@ -146,6 +167,9 @@ export const updateCustomMCPRoute = async (
   }
   if (headers === null) {
     return reply.code(400).send({ error: 'Headers must be text name/value pairs (Latin-1, 8 KB in total; no Host, Content-Length, Connection, Upgrade or Proxy-* headers)' });
+  }
+  if (env === null) {
+    return reply.code(400).send({ error: 'Environment variables must be NAME=value text pairs (letters, digits, _; values up to 8 KB)' });
   }
 
   const urlChanged = url !== undefined && url !== existing.url;

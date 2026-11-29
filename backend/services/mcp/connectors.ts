@@ -118,8 +118,14 @@ export const getConnector = async (_userId: string, id: string): Promise<Connect
   };
 };
 
+// An api_key connector counts as connected only with a saved key: a GitHub row
+// left by the old OAuth flow holds just an accessToken, so it shows as
+// disconnected and Connect asks for a PAT.
 export const isConnectorConnected = async (_userId: string, id: string): Promise<boolean> => {
-  return getMcpConnection(id)?.connected ?? false;
+  const row = getMcpConnection(id);
+  if (!row?.connected) return false;
+  if (getMCPAuthConfig(id)?.authType !== 'api_key') return true;
+  return !!safeDecrypt(row.authDataEnc ?? null)?.credentials?.apiKey;
 };
 
 export const markConnectorConnected = async (

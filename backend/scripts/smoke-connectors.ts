@@ -150,6 +150,7 @@ const main = async () => {
   app.get('/api/mcp/custom', getCustomMCPsRoute);
   app.post('/api/mcp/custom', addCustomMCPRoute as any);
   app.get('/api/mcp/all', getAllMCPsRoute);
+  app.get('/api/connectors/:service/status', (await import('../routes/oauth.js')).getStatusRoute as any);
   app.get('/api/mcp/available', getAvailableMCPsRoute);
   app.get('/api/mcp/google/oauth/callback', mcpOAuthCallbackRoute as any);
   app.get('/api/mcp/opencode-oauth/local-callback', opencodeOAuthCallbackRoute as any);
@@ -204,6 +205,7 @@ const main = async () => {
   });
   check('legacy github OAuth row lists as disconnected', (await listed('github'))?.connected === false);
   check('legacy github row not in the plus menu', !(await req('GET', '/api/mcp/available')).body.mcps.some((m: any) => m.id === 'github'));
+  check('legacy github row: /api/connectors/github/status not connected', (await req('GET', '/api/connectors/github/status')).body.connected === false);
 
   // ── GitHub: PAT via api_key ──
   check('github is api_key (no OAuth client)', getMCPAuthConfig('github')?.authType === 'api_key' && !(getMCPAuthConfig('github') as any)?.clientId);
@@ -253,6 +255,10 @@ const main = async () => {
   check('header value not plaintext anywhere in the data dir', !filesContain(dataDir, headerValue) && !filesContain(dataDir, 'custom-header-secret'));
   check('header-only custom MCP is connected', (await listed('hdr-mcp'))?.connected === true);
   check('bad header name -> 400', (await req('POST', '/api/mcp/custom', { name: 'Bad', url: `${fakeBase}/b`, headers: { 'Bad Name': 'v' } })).status === 400);
+  check('name that slugs to nothing -> 400', (await req('POST', '/api/mcp/custom', { name: '!!!', command: 'node' })).status === 400);
+  for (const [what, env] of [['NUL in value', { A: 'x\u0000y' }], ['non-string value', { A: 1 }], ['bad name', { 'A-B': 'x' }], ['huge value', { A: 'v'.repeat(9000) }]] as const) {
+    check(`env ${what} -> 400`, (await req('POST', '/api/mcp/custom', { name: `Env ${what}`, command: 'node', env })).status === 400);
+  }
   check('header value with CRLF -> 400', (await req('POST', '/api/mcp/custom', { name: 'Bad', url: `${fakeBase}/b`, headers: { X: 'a\r\nb' } })).status === 400);
   await runWithUserDb(slug, () => connectMcpIfNeeded(fakeSession, 'hdr-mcp'));
   const hdrCfg = added.find((b) => b.name === 'hdr-mcp')?.config;
