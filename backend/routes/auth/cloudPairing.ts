@@ -14,7 +14,7 @@
 //        JWT with device:'cloud' plus the encrypted payload.
 //
 //   POST /api/cloud/token/refresh — cloud JWT in, fresh cloud JWT out
-//        (paid claim re-read from the DB). The container refreshes on boot
+//        The container refreshes on boot
 //        and weekly so a long-running VPS never silently expires.
 //
 //   POST /api/cloud/config/push — desktop pushes the latest E2E-encrypted
@@ -91,14 +91,6 @@ const registerRoute = (req: FastifyRequest, reply: FastifyReply): void => {
   const claims = authenticateDevice(req, reply, 'desktop');
   if (!claims) return;
 
-  // Cloud agent is a Crux Pro feature. The JWT's paid claim is re-issued by
-  // the frontend after purchase, so this is current; the claim route below
-  // re-checks against the DB as the authoritative gate.
-  if (!claims.paid) {
-    reply.code(402).send({ error: 'Crux Pro required to pair a cloud agent' });
-    return;
-  }
-
   const body = req.body as { codeHash?: unknown; payloadCiphertext?: unknown } | undefined;
   const codeHash = typeof body?.codeHash === 'string' ? body.codeHash.toLowerCase() : '';
   const payloadCiphertext = typeof body?.payloadCiphertext === 'string' ? body.payloadCiphertext : '';
@@ -144,25 +136,8 @@ const claimRoute = async (req: FastifyRequest, reply: FastifyReply): Promise<voi
   pendingByCodeHash.delete(codeHash);
   if (pendingHashByUser.get(pending.userId) === codeHash) pendingHashByUser.delete(pending.userId);
 
-  let paid = false;
-  try {
-    const row = await prisma.user.findUnique({ where: { id: pending.userId }, select: { paidAt: true } });
-    paid = row?.paidAt != null;
-  } catch (err) {
-    log.error(`claim: paid lookup failed for ${pending.slug}: ${(err as Error)?.message}`);
-    reply.code(500).send({ error: 'could not complete pairing' });
-    return;
-  }
-
-  // Authoritative Pro gate (DB, not JWT) — covers refunds/disputes between
-  // code generation and the container redeeming it.
-  if (!paid) {
-    reply.code(402).send({ error: 'Crux Pro required to pair a cloud agent' });
-    return;
-  }
-
-  const token = signLocalToken({ userId: pending.userId, slug: pending.slug, paid, device: 'cloud' });
-  log.info(`cloud device paired for ${pending.slug} (paid=${paid})`);
+  const token = signLocalToken({ userId: pending.userId, slug: pending.slug, device: 'cloud' });
+  log.info(`cloud device paired for ${pending.slug}`);
   reply.send({
     token,
     userId: pending.userId,
@@ -175,17 +150,8 @@ const refreshRoute = async (req: FastifyRequest, reply: FastifyReply): Promise<v
   const claims = authenticateDevice(req, reply, 'cloud');
   if (!claims) return;
 
-  let paid = claims.paid;
-  try {
-    const row = await prisma.user.findUnique({ where: { id: claims.userId }, select: { paidAt: true } });
-    paid = row?.paidAt != null;
-  } catch (err) {
-    // Keep the old entitlement rather than downgrading on a transient DB blip.
-    log.warn(`refresh: paid lookup failed for ${claims.slug}, keeping paid=${paid}`);
-  }
-
-  const token = signLocalToken({ userId: claims.userId, slug: claims.slug, paid, device: 'cloud' });
-  log.info(`cloud token refreshed for ${claims.slug} (paid=${paid})`);
+  const token = signLocalToken({ userId: claims.userId, slug: claims.slug, device: 'cloud' });
+  log.info(`cloud token refreshed for ${claims.slug}`);
   reply.send({ token });
 };
 

@@ -23,7 +23,7 @@ export const sanitizeSession = (session: ChatSession) => {
 // sensitive column later added to the User model from auto-leaking through
 // /api/auth/me and the sign-in/sign-up responses. Covers both shapes passed
 // here: the full better-auth User row and the middleware `authUser` (which in
-// DB-degraded mode carries only { id, slug, paid }). Undefined fields are
+// DB-degraded mode carries only { id, slug }). Undefined fields are
 // dropped by JSON serialization, so listing the union is safe.
 export const sanitizeUser = (user: any) => {
   if (!user || typeof user !== 'object') return user;
@@ -36,8 +36,6 @@ export const sanitizeUser = (user: any) => {
     image,
     createdAt,
     updatedAt,
-    paidAt,
-    paid,
   } = user;
   return {
     id,
@@ -48,8 +46,6 @@ export const sanitizeUser = (user: any) => {
     image,
     createdAt,
     updatedAt,
-    paidAt,
-    paid,
   };
 };
 

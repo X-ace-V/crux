@@ -108,8 +108,7 @@ let localSlug: string | null = null;
 
 export const getLocalIdentity = () => {
   localSlug ??= resolveLocalSlug(CRUX_DATA_DIR);
-  // paid: T2 deletes the paid concept; until then nothing local is gated.
-  return { id: localSlug, slug: localSlug, device: 'desktop' as const, paid: true };
+  return { id: localSlug, slug: localSlug, device: 'desktop' as const };
 };
 
 /** Binds the request to the local identity without a token check (OAuth callbacks, which carry signed state). */

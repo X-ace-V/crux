@@ -82,26 +82,6 @@ const fastify = Fastify(LOCAL_SERVER_OPTIONS);
 
 const PORT = parseInt(process.env.CRUX_BACKEND_PORT || String(DEFAULT_LOCAL_PORT), 10);
 
-// Crux Pro gate — URLs that spawn opencode sessions or burn compute require
-// User.paidAt to be set. The `paid` claim on the JWT is the source of truth;
-// it's populated by the hosted backend at issue time (see issueLocalToken.ts)
-// and refreshed by the frontend after a successful purchase. Keep this list
-// narrow — listing sessions, viewing usage, editing settings etc. stay free
-// so the Billing tab itself is reachable for unpaid users.
-const PAID_GATED_PREFIXES: readonly string[] = [
-  '/api/chat',            // send message / cancel
-  '/api/start-session',   // create new working session
-  '/api/init',            // bootstrap a session
-];
-
-const isPaidGatedUrl = (requestUrl: string): boolean => {
-  // Also covers '/api/sessions/:id/resume' — that spins up opencode too.
-  if (/^\/api\/sessions\/[^/]+\/resume(?:$|\?)/.test(requestUrl)) return true;
-  return PAID_GATED_PREFIXES.some((prefix) => {
-    return requestUrl === prefix || requestUrl.startsWith(`${prefix}?`) || requestUrl.startsWith(`${prefix}/`);
-  });
-};
-
 const getRateLimitRetryAfterSeconds = (ttlMs?: number): number => {
   return Math.ceil((ttlMs || RATE_LIMIT_FALLBACK_TTL_MS) / 1000);
 };
@@ -171,19 +151,9 @@ await fastify.register(rateLimit, {
 fastify.addHook('onRequest', (req, reply, done) => {
   (async () => {
     if (!(await guardLocalRequest(req, reply, PORT))) return null;
-    const authUser = (req as any).authUser as { slug?: string; paid?: boolean } | undefined;
+    const authUser = (req as any).authUser as { slug?: string } | undefined;
     const slug = authUser?.slug;
     if (!slug) return null;
-    // Crux Pro gate — runs after auth so authUser.paid is populated. Unpaid
-    // users get 402 with a recognisable error code the frontend uses to show
-    // the "Upgrade to Crux Pro" toast + nav to /settings/billing.
-    if (isPaidGatedUrl(req.url) && authUser?.paid !== true) {
-      reply.code(402).send({
-        error: 'PAYMENT_REQUIRED',
-        message: 'Upgrade to Crux Pro to use this feature',
-      });
-      return null;
-    }
     await initDatabase(slug);
     markUserActive(slug);
     return slug;

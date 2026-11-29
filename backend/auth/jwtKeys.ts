@@ -27,11 +27,6 @@ const DEFAULT_EXPIRY: SignOptions['expiresIn'] = '90d';
 export interface LocalTokenClaims {
   userId: string;
   slug: string;
-  // Crux Pro entitlement — set from User.paidAt at issue time. The local
-  // Electron-bundled backend reads this to gate /api/chat etc. without
-  // needing a DB round-trip on every request. When a user pays, the
-  // frontend re-issues the JWT so this flips from false → true.
-  paid: boolean;
   // Which device this token was issued for. 'cloud' tokens come only from
   // the pairing-claim flow (routes/auth/cloudPairing.ts); everything issued
   // by /api/local-token/issue is a desktop token. Tokens minted before this
@@ -87,12 +82,10 @@ export const verifyLocalToken = (token: string): LocalTokenClaims | null => {
   try {
     const decoded = jwt.verify(token, getPublicKey(), { algorithms: ['RS256'] });
     if (typeof decoded !== 'object' || decoded === null) return null;
-    const { userId, slug, paid, device } = decoded as Record<string, unknown>;
+    const { userId, slug, device } = decoded as Record<string, unknown>;
     if (typeof userId !== 'string' || typeof slug !== 'string') return null;
-    // Older tokens (issued before the paid claim existed) default to false —
-    // users must re-login or re-issue to unlock. Safe default: deny.
-    // Older tokens also predate the device claim — those are all desktop.
-    return { userId, slug, paid: paid === true, device: device === 'cloud' ? 'cloud' : 'desktop' };
+    // Older tokens predate the device claim — those are all desktop.
+    return { userId, slug, device: device === 'cloud' ? 'cloud' : 'desktop' };
   } catch {
     return null;
   }

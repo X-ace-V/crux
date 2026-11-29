@@ -92,6 +92,7 @@ const guardChecks = async (token: string) => {
   const { default: cors } = await import('@fastify/cors');
   const { opencodeOAuthCallbackRoute, mcpOAuthCallbackRoute, pendingOAuthFlows } = await import('../routes/mcp/oauthFlows.js');
   const { buildCustomOAuthState } = await import('../services/mcp/mcpAuth.js');
+  const { chatRoute } = await import('../routes/sessions/chat.js');
   const port = 47561;
   const app = Fastify(LOCAL_SERVER_OPTIONS);
   await app.register(cors, { origin: (origin, cb) => cb(null, isAllowedCorsOrigin(origin)), credentials: true });
@@ -99,7 +100,8 @@ const guardChecks = async (token: string) => {
   app.addHook('onRequest', async (req, reply) => { await guardLocalRequest(req, reply, port); });
   const ok = async () => ({ ok: true });
   for (const r of ['/api/health', '/api/sessions', '/api/live-assist', '/api/internal/connectors', '/agent/sessions', '/api/mcp-proxy/:mcpId']) app.get(r, ok);
-  for (const r of ['/api/chat', '/api/chrome-mcp', '/api/internal/connectors/:id/activate']) app.post(r, ok);
+  app.post('/api/chat', chatRoute as any);
+  for (const r of ['/api/chrome-mcp', '/api/internal/connectors/:id/activate']) app.post(r, ok);
   app.get('/api/mcp/opencode-oauth/local-callback', opencodeOAuthCallbackRoute as any);
   app.get('/api/mcp/google/oauth/callback', mcpOAuthCallbackRoute as any);
 
@@ -126,6 +128,8 @@ const guardChecks = async (token: string) => {
   check('?token= on GET -> 200', (await hit(`/api/live-assist?token=${token}`)) === 200);
   check('/agent/* needs token', (await hit('/agent/sessions')) === 401 && (await hit('/agent/sessions', bearer)) === 200);
   check('health open', (await hit('/api/health')) === 200);
+  // Crux is free: no paywall in front of the real chat route (empty body -> 400 validation).
+  check('token + POST /api/chat -> 400, not 402', (await hit('/api/chat', bearer, 'POST')) === 400);
   check('mcp-proxy open (forwards upstream auth)', (await hit('/api/mcp-proxy/x')) === 200);
 
   // Host allowlist (DNS rebinding)

@@ -91,28 +91,24 @@ const completeRoute = async (
     return reply.code(401).send({ error: 'Authentication required' });
   }
 
-  // Look up display name/email + Crux Pro status in one query. The pairing
-  // token the extension receives carries the same `paid` claim the desktop's
-  // JWT does, so the extension-bound agent respects the same gate.
+  // Look up display name/email for the extension's WelcomeScreen.
   let userInfo: PairingRecord['user'];
-  let paid = false;
   try {
     const user = await prisma.user.findUnique({
       where: { id: authUser.id },
-      select: { id: true, email: true, name: true, paidAt: true },
+      select: { id: true, email: true, name: true },
     });
     if (user) {
       // Prisma types `name` as nullable; fall back to the email local part so
       // the extension's WelcomeScreen always has something to render.
       const displayName = user.name || user.email.split('@')[0] || '';
       userInfo = { id: user.id, email: user.email, name: displayName, slug: authUser.slug };
-      paid = user.paidAt != null;
     }
   } catch (err) {
     log.warn('failed to fetch user info during pairing:', (err as Error)?.message);
   }
 
-  const token = signLocalToken({ userId: authUser.id, slug: authUser.slug, paid });
+  const token = signLocalToken({ userId: authUser.id, slug: authUser.slug });
 
   rec.token = token;
   rec.user = userInfo;

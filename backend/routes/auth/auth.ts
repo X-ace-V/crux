@@ -470,8 +470,7 @@ fetch('/api/auth/sign-in/social', {
         }
       }
 
-      const row = await prisma.user.findUnique({ where: { id: session.user.id }, select: { paidAt: true } });
-      const jwtToken = signLocalToken({ userId: session.user.id, slug, paid: row?.paidAt != null });
+      const jwtToken = signLocalToken({ userId: session.user.id, slug });
 
       // Better-auth cookies (session + any csrf companions) are HttpOnly,
       // so we can't read them from JS — we relay the raw Cookie header

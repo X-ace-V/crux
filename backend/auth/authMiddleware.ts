@@ -33,7 +33,7 @@ const bearerClaims = (req: FastifyRequest) => {
 
 export type AuthResolution =
   | { kind: 'authenticated'; user: any; session: any }
-  | { kind: 'degraded'; user: { id: string; slug: string; paid: boolean } }
+  | { kind: 'degraded'; user: { id: string; slug: string } }
   | { kind: 'unauthenticated' }
   | { kind: 'unavailable' };
 
@@ -58,7 +58,7 @@ export const resolveAuth = async (req: FastifyRequest): Promise<AuthResolution> 
 
   const claims = bearerClaims(req);
   if (await isDbReachable()) return { kind: 'unauthenticated' };
-  if (claims) return { kind: 'degraded', user: { id: claims.userId, slug: claims.slug, paid: claims.paid } };
+  if (claims) return { kind: 'degraded', user: { id: claims.userId, slug: claims.slug } };
   return { kind: 'unavailable' };
 };
 

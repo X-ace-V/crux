@@ -40,23 +40,10 @@ const log = createLogger('EXT-ROUTES');
 export const registerBrowserExtensionRoutes = (fastify: FastifyInstance): void => {
   log.info('Registering browser extension /agent/* routes');
 
-  // Two gates run in order on every /agent/* request:
-  //   1. validateLocalToken — 401s if the JWT is missing / invalid / expired
-  //      and populates req.authUser = { id, slug, paid }.
-  //   2. Crux Pro check — 402s unless authUser.paid === true. The `paid` claim
-  //      is baked into the JWT from User.paidAt at issue time, so this needs no
-  //      DB / better-auth lookup (keeps the local bundle Postgres-free). After
-  //      a user upgrades, the extension re-issues / re-pairs to get a token
-  //      whose paid claim is true, which lifts the gate.
-  // Unpaid users get *nothing* on /agent/* — no chat, sessions, projects, or
-  // stream. The sidepanel mirrors this with a full-screen upgrade prompt.
+  // validateLocalToken 401s unless the request carries the install token.
   fastify.addHook('onRequest', async (req, reply) => {
     if (!req.routeOptions.url?.startsWith('/agent/')) return; // matched route, not raw (percent-encoded) URL
     await validateLocalToken(req, reply);
-    if (reply.sent) return; // validateLocalToken already 401'd
-    if ((req as any).authUser?.paid !== true) {
-      reply.code(402).send({ error: 'Crux Pro required', code: 'PAYMENT_REQUIRED' });
-    }
   });
 
   // ── Warmup ──

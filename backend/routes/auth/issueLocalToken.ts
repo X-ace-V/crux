@@ -13,14 +13,9 @@
 // The auth hook in server-hosted.ts already runs requireAuth on /api/* paths,
 // so by the time this handler runs, req.authUser is populated with
 // { id, slug } from the better-auth session. No additional auth check needed.
-//
-// The JWT carries a `paid` claim reflecting User.paidAt at issue time —
-// the Dodo webhook handler flips paidAt, then the frontend re-calls this
-// endpoint to get a fresh JWT that unlocks /api/chat on the local backend.
 
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import { signLocalToken } from '../../auth/jwtKeys.js';
-import { prisma } from '../../lib/prisma.js';
 import { createLogger } from '../../utils/logger.js';
 
 const log = createLogger('LOCAL-TOKEN');
@@ -36,14 +31,8 @@ export const issueLocalTokenRoute = async (
   }
 
   try {
-    const row = await prisma.user.findUnique({
-      where: { id: authUser.id },
-      select: { paidAt: true },
-    });
-    const paid = row?.paidAt != null;
-
-    const token = signLocalToken({ userId: authUser.id, slug: authUser.slug, paid });
-    log.info(`Issued local token for user ${authUser.slug} (paid=${paid})`);
+    const token = signLocalToken({ userId: authUser.id, slug: authUser.slug });
+    log.info(`Issued local token for user ${authUser.slug}`);
     reply.send({ token });
   } catch (err) {
     log.error('Failed to sign local token:', (err as Error)?.message || err);
