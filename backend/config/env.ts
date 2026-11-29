@@ -97,6 +97,17 @@ for (const key of BACKEND_ONLY_SECRETS) {
 
 export const backendSecret = (key: BackendSecret): string | undefined => backendSecrets.get(key);
 
+// Backend files are owner-only: server-local.ts calls restrictUmask() at boot. Agent children
+// (opencode, agent shell) create files in the user's own folders, so they get the launch umask.
+let launchUmask: number | null = null;
+export const restrictUmask = (): void => { launchUmask = process.umask(0o077); };
+/** Run a synchronous spawn/exec with the umask the app was launched with (the child inherits it). */
+export const withLaunchUmask = <T>(start: () => T): T => {
+  if (launchUmask === null) return start();
+  const prev = process.umask(launchUmask);
+  try { return start(); } finally { process.umask(prev); }
+};
+
 /** process.env minus BACKEND_ONLY_SECRETS (second layer, in case one was set again later). */
 export const childProcessEnv = (): NodeJS.ProcessEnv => {
   const env = { ...process.env };

@@ -28,7 +28,7 @@ import {
 } from './extensionDb.js';
 import { killBridgeProcess, waitForBridge, isBridgeAlive } from '../mcp/chromeBridge.js';
 import { createLogger, errMsg } from '../../utils/logger.js';
-import { INTERNAL_API_SECRET, backendSecret, childProcessEnv } from '../../config/env.js';
+import { INTERNAL_API_SECRET, backendSecret, childProcessEnv, withLaunchUmask } from '../../config/env.js';
 import { getDefaultModelForProvider } from '../../config/modelConfig.js';
 
 const log = createLogger('EXT-SESSION-MGR');
@@ -135,7 +135,7 @@ const startExtensionOpencodeServer = (
       if (envName) providerApiKeyEnv[envName] = apiKey;
     }
 
-    const serverProcess = spawn(OPENCODE_CMD, ['serve', '--port', port.toString()], {
+    const serverProcess = withLaunchUmask(() => spawn(OPENCODE_CMD, ['serve', '--port', port.toString()], {
       cwd: workingDirectory,
       shell: true,
       stdio: 'pipe',
@@ -154,7 +154,7 @@ const startExtensionOpencodeServer = (
         PYTHONDONTWRITEBYTECODE: '1',
         ...(backendSecret('OPENCODE_SERVER_PASSWORD') ? { OPENCODE_SERVER_PASSWORD: backendSecret('OPENCODE_SERVER_PASSWORD') } : {}),
       },
-    });
+    }));
 
     sessionState.serverProcess = serverProcess;
     let didResolve = false;

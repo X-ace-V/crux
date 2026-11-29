@@ -15,7 +15,7 @@ import { sendSSE } from '../sse.js';
 import { updateAssistantMessage } from '../storage/database.js';
 import { requestBashApproval } from '../../listeners/bashApproval.js';
 import { createLogger } from '../../utils/logger.js';
-import { childProcessEnv } from '../../config/env.js';
+import { childProcessEnv, withLaunchUmask } from '../../config/env.js';
 import type { SessionState } from '../../state.js';
 
 const log = createLogger('FENCED_LOOP');
@@ -82,7 +82,7 @@ const stripExecutedFences = (text: string): string =>
 
 const runShellCommand = (command: string, cwd: string): Promise<string> => {
   return new Promise((resolve) => {
-    exec(command, { cwd, env: childProcessEnv(), timeout: SHELL_TIMEOUT_MS, maxBuffer: 1024 * 1024 }, (error, stdout, stderr) => {
+    withLaunchUmask(() => exec(command, { cwd, env: childProcessEnv(), timeout: SHELL_TIMEOUT_MS, maxBuffer: 1024 * 1024 }, (error, stdout, stderr) => {
       let output = '';
       if (stdout) output += stdout;
       if (stderr) output += (output ? '\n' : '') + stderr;
@@ -92,7 +92,7 @@ const runShellCommand = (command: string, cwd: string): Promise<string> => {
       resolve(trimmed.length > SHELL_OUTPUT_CAP
         ? trimmed.slice(0, SHELL_OUTPUT_CAP) + '\n[output truncated]'
         : trimmed);
-    });
+    }));
   });
 };
 

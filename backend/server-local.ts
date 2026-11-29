@@ -5,7 +5,7 @@
 //   - Auth hook is localRequestGuard + localTokenValidator (per-install token from Electron)
 //   - Port from CRUX_BACKEND_PORT (Electron assigns 47561-47570 per install)
 
-import { NODE_ENV, LOG_LEVEL, APP_VERSION } from './config/env.js';
+import { NODE_ENV, LOG_LEVEL, APP_VERSION, restrictUmask } from './config/env.js';
 import './utils/silenceNoisyLogs.js'; // strip libsignal's per-message session-dump noise
 
 import Fastify from 'fastify';
@@ -42,6 +42,9 @@ import { createLogger } from './utils/logger.js';
 import { GLOBAL_RATE_LIMIT, rateLimitKeyGenerator } from './middleware/rateLimit.js';
 import { startSSEHeartbeat, stopSSEHeartbeat } from './services/sse.js';
 import { startConfiguredChannels, stopAllChannels } from './channels/channelManager.js';
+
+// Before anything writes: every file/dir the backend creates from here on is owner-only.
+restrictUmask();
 
 const log = createLogger('SERVER-LOCAL');
 const httpLog = createLogger('HTTP');

@@ -33,6 +33,20 @@ fs.writeFileSync(legacyFile, JSON.stringify({
   legacy: { id: 'legacy', name: 'Legacy', type: 'local', authType: 'custom_oauth', command: ['node', 'x.js'], env: { API_KEY: legacyEnvValue }, clientId: 'cid', clientSecret: legacyClientSecret, isCustom: true, addedAt: '2026-01-01T00:00:00.000Z' },
 }), { mode: 0o644 });
 fs.chmodSync(legacyFile, 0o644);
+// Deeper legacy entries: nested dirs/files, an executable, a symlink out of the data dir, node_modules.
+const deepFile = path.join(legacyDir, 'deep', 'a', 'note.md');
+fs.mkdirSync(path.dirname(deepFile), { recursive: true, mode: 0o755 });
+fs.writeFileSync(deepFile, 'x', { mode: 0o644 });
+const legacyBin = path.join(dataDir, '.system', 'bin', 'tool');
+fs.mkdirSync(path.dirname(legacyBin), { recursive: true, mode: 0o755 });
+fs.writeFileSync(legacyBin, '#!/bin/sh', { mode: 0o755 });
+const outsideFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'crux-smoke-outside-')), 'shared.txt');
+fs.writeFileSync(outsideFile, 'x', { mode: 0o644 });
+fs.symlinkSync(outsideFile, path.join(legacyDir, 'link'));
+const nmFile = path.join(legacyDir, 'node_modules', 'pkg', 'x.js');
+fs.mkdirSync(path.dirname(nmFile), { recursive: true, mode: 0o755 });
+fs.writeFileSync(nmFile, 'x', { mode: 0o644 });
+for (const p of [deepFile, legacyBin, outsideFile, nmFile]) fs.chmodSync(p, fs.statSync(p).mode & 0o777);
 const mode = (p: string) => fs.statSync(p).mode & 0o777;
 
 let failed = 0;
@@ -61,7 +75,10 @@ const main = async () => {
   const { connectMcpIfNeeded } = await import('../services/mcp/sessionMcp.js');
   const { getLocalIdentity } = await import('../auth/localTokenValidator.js');
   const { initDatabase, runDbContextSync, runWithUserDb } = await import('../services/storage/database.js');
-  ensureCruxRootDir(); // boot
+  const { restrictUmask, withLaunchUmask } = await import('../config/env.js');
+  const launchUmask = process.umask(0o022); process.umask(launchUmask);
+  restrictUmask(); // boot, as server-local.ts
+  ensureCruxRootDir();
   loadMCPAuthConfigs();
   const { id: userId, slug } = getLocalIdentity();
   await initDatabase(slug);
@@ -71,6 +88,28 @@ const main = async () => {
   check('boot: user dir 0700', mode(legacyDir) === 0o700);
   check('boot: legacy custom-mcps.json 0600', mode(legacyFile) === 0o600);
   check('crux.db 0600', mode(path.join(legacyDir, 'crux.db')) === 0o600);
+  check('boot: nested legacy dirs 0700 / file 0600', mode(path.join(legacyDir, 'deep')) === 0o700 && mode(path.dirname(deepFile)) === 0o700 && mode(deepFile) === 0o600);
+  check('boot: executable keeps owner exec (0700)', mode(legacyBin) === 0o700);
+  check('boot: symlink target outside the data dir untouched', mode(outsideFile) === 0o644);
+  check('boot: node_modules dir 0700, its contents skipped', mode(path.join(legacyDir, 'node_modules')) === 0o700 && mode(nmFile) === 0o644);
+  const { ensureMarkdownMemoryFiles, getSoulPath } = await import('../services/memory/markdownMemory.js');
+  ensureMarkdownMemoryFiles(slug);
+  check('memory files created after boot 0600 in a 0700 dir', mode(getSoulPath(slug)) === 0o600 && mode(path.dirname(getSoulPath(slug))) === 0o700);
+  const { addCustomSkill } = await import('../services/skills/customSkills.js');
+  addCustomSkill({ scope: 'global', userId: slug, files: { 'SKILL.md': Buffer.from('---\nname: perm-test\ndescription: d\n---\nbody') } });
+  const skillMd = (function find(dir: string): string | null {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      const p = path.join(dir, e.name);
+      if (e.isDirectory()) { const f = find(p); if (f) return f; } else if (e.name === 'SKILL.md' && p.includes('perm-test')) return p;
+    }
+    return null;
+  })(dataDir);
+  check('skill file created after boot 0600 in a 0700 dir', !!skillMd && mode(skillMd) === 0o600 && mode(path.dirname(skillMd)) === 0o700);
+  const { execSync } = await import('child_process');
+  const childFile = path.join(path.dirname(outsideFile), 'from-child.txt');
+  withLaunchUmask(() => execSync(`touch ${JSON.stringify(childFile)}`));
+  check('agent children get the launch umask', mode(childFile) === (0o666 & ~launchUmask));
+  check('backend umask restored after a child spawn', (() => { const f = path.join(dataDir, 'after-child'); fs.writeFileSync(f, ''); return mode(f) === 0o600; })());
   initCustomMCPs(slug);
   const legacyRaw = fs.readFileSync(legacyFile, 'utf-8');
   check('legacy env + clientSecret no longer plaintext on disk', !legacyRaw.includes(legacyEnvValue) && !legacyRaw.includes(legacyClientSecret) && !legacyRaw.includes('clientId'));

@@ -17,7 +17,7 @@ import { catalogEnvVar } from '../providers/opencodeCatalog.js';
 import { getConnectedSubscriptionIds } from '../storage/subscriptions.js';
 import { buildAgentConfig } from '../../config/agentRegistry.js';
 import { createLogger } from '../../utils/logger.js';
-import { backendSecret, PROJECT_ROOT, isDev, INTERNAL_API_SECRET, childProcessEnv } from '../../config/env.js';
+import { backendSecret, PROJECT_ROOT, isDev, INTERNAL_API_SECRET, childProcessEnv, withLaunchUmask } from '../../config/env.js';
 import { runWithUserDb, markInFlightAssistantInterrupted } from '../storage/database.js';
 import { Agent as UndiciAgent } from 'undici';
 
@@ -242,12 +242,12 @@ export const startOpencodeServer = async (sessionState: SessionState, cwd: strin
     // Authorization header (free models resolve; paid models 402 cleanly).
     if (!childEnv.OPENCODE_API_KEY) delete childEnv.OPENCODE_API_KEY;
 
-    const serverProcess = spawn(OPENCODE_CMD, ['serve', '--port', port.toString()], {
+    const serverProcess = withLaunchUmask(() => spawn(OPENCODE_CMD, ['serve', '--port', port.toString()], {
       cwd,
       shell: true,
       stdio: 'pipe',
       env: childEnv,
-    });
+    }));
 
     sessionState.serverProcess = serverProcess;
 

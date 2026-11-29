@@ -34,23 +34,35 @@ export const ensureCruxRootDir = (): void => {
   restrictDataDirPermissions(CRUX_DATA_DIR);
 };
 
-// Older builds left the data root, user folders and their files (crux.db,
-// custom-mcps.json, ...) at the umask default (0755/0644): readable by other
-// local accounts. Owner-only from now on: dirs 0700, top-level files 0600.
+// Older builds left the data dir at the umask default (0755/0644): readable by other local
+// accounts. Strip group/other bits from everything under it (owner bits, incl. exec, kept).
+// shortcut: bounded walk (depth 8, 50k entries, skips node_modules/.git, never follows
+// symlinks); anything past the bound stays as is but sits behind 0700 dirs.
+const PERMS_SKIP_DIRS = new Set(['node_modules', '.git']);
 export const restrictDataDirPermissions = (root: string): void => {
-  const chmod = (p: string, mode: number) => {
-    try { fs.chmodSync(p, mode); } catch (err) { log.warn(`chmod ${mode.toString(8)} failed for ${path.basename(p)}:`, err); }
+  let budget = 50_000;
+  const restrict = (p: string) => {
+    try {
+      const mode = fs.lstatSync(p).mode & 0o777;
+      if (mode & 0o077) fs.chmodSync(p, mode & 0o700);
+    } catch (err) { log.warn(`chmod failed for ${path.basename(p)}:`, err); }
   };
-  chmod(root, 0o700);
-  for (const top of fs.readdirSync(root, { withFileTypes: true })) {
-    const topPath = path.join(root, top.name);
-    if (top.isFile()) { chmod(topPath, 0o600); continue; }
-    if (!top.isDirectory()) continue;
-    chmod(topPath, 0o700);
-    for (const entry of fs.readdirSync(topPath, { withFileTypes: true })) {
-      if (entry.isFile()) chmod(path.join(topPath, entry.name), 0o600);
+  const walk = (dir: string, depth: number) => {
+    let entries: fs.Dirent[];
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const entry of entries) {
+      if (budget-- <= 0) return;
+      const p = path.join(dir, entry.name);
+      if (entry.isFile()) restrict(p);
+      else if (entry.isDirectory()) {
+        restrict(p);
+        if (depth < 8 && !PERMS_SKIP_DIRS.has(entry.name)) walk(p, depth + 1);
+      }
     }
-  }
+  };
+  restrict(root);
+  walk(root, 1);
+  if (budget <= 0) log.warn('Data dir permission fix stopped at its entry limit');
 };
 
 /**
