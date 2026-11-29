@@ -46,7 +46,8 @@ const retryTimers = new Map<ChannelType, NodeJS.Timeout>();
 let telegramApiRoot: string | undefined;
 export const setTelegramApiRootForTests = (root: string | undefined): void => { telegramApiRoot = root; };
 let discordRestApi: string | undefined;
-export const setDiscordRestApiForTests = (api: string | undefined): void => { discordRestApi = api; };
+let discordReadyTimeoutMs: number | undefined;
+export const setDiscordRestApiForTests = (api: string | undefined, readyTimeoutMs?: number): void => { discordRestApi = api; discordReadyTimeoutMs = readyTimeoutMs; };
 let emailTls: { rejectUnauthorized: boolean } | undefined;
 export const setEmailTlsForTests = (tls: { rejectUnauthorized: boolean } | undefined): void => { emailTls = tls; };
 
@@ -159,6 +160,7 @@ const startDiscord = async (botToken: string, pub: DiscordPub): Promise<DiscordS
   const svc = new DiscordService(botToken, LOCAL_OWNER, {
     pairedUserId: pub.pairedUserId,
     restApi: discordRestApi,
+    readyTimeoutMs: discordReadyTimeoutMs,
     onPaired: (pairedUserId, pairedName, pairedHandle) => {
       updateChannelPub<DiscordPub>('discord', { pairedUserId, pairedName, pairedHandle });
       clearPairingCode('discord');

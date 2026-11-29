@@ -127,6 +127,9 @@ const fakeDiscord = http.createServer((req, res) => {
     const url = req.url ?? '';
     if (url.startsWith('/api/v10/gateway/bot')) {
       const port = (fakeDiscord.address() as any).port;
+      const delay = dGatewayDelayOnce;
+      dGatewayDelayOnce = 0;
+      if (delay) return void setTimeout(() => reply(200, { url: `ws://127.0.0.1:${port}`, shards: 1, session_start_limit: { total: 1000, remaining: 1000, reset_after: 0, max_concurrency: 1 } }), delay);
       return reply(200, { url: `ws://127.0.0.1:${port}`, shards: 1, session_start_limit: { total: 1000, remaining: 1000, reset_after: 0, max_concurrency: 1 } });
     }
     const ch = /^\/api\/v10\/channels\/(\d+)(\/messages)?/.exec(url);
@@ -149,12 +152,21 @@ dGateway.on('connection', (sock) => {
     if (m.op === 2) {
       // Identify: a real gateway closes 4014 when a privileged intent is off.
       if (dDisallowIntents) return sock.close(4014, 'Disallowed intent(s).');
+      dIdentifies++;
+      if (dNoReady) return;
       dSocket = sock as unknown as WebSocket;
+      dReadySockets.add(sock);
+      sock.on('close', () => dReadySockets.delete(sock));
       sock.send(JSON.stringify({ op: 0, t: 'READY', s: dSeq++, d: { v: 10, user: D_BOT, guilds: [], session_id: 's1', resume_gateway_url: `ws://127.0.0.1:${(fakeDiscord.address() as any).port}`, application: { id: '900', flags: 0 } } }));
     }
   });
 });
 let dDisallowIntents = false;
+let dNoReady = false;
+let dIdentifies = 0;
+let dGatewayDelayOnce = 0;
+// Like Discord: every live session of the bot gets each event.
+const dReadySockets = new Set<any>();
 const dPush = (authorId: string, content: string, guildId?: string) => {
   const d = {
     id: String(dMsgId++), channel_id: guildId ? '7000' : `5${authorId}`,
@@ -163,7 +175,8 @@ const dPush = (authorId: string, content: string, guildId?: string) => {
     mentions: [], mention_roles: [], attachments: [], embeds: [], pinned: false, type: 0,
     ...(guildId ? { guild_id: guildId, channel_type: 0 } : { channel_type: 1 }),
   };
-  (dSocket as any)?.send(JSON.stringify({ op: 0, t: 'MESSAGE_CREATE', s: dSeq++, d }));
+  const ev = JSON.stringify({ op: 0, t: 'MESSAGE_CREATE', s: dSeq++, d });
+  for (const sock of dReadySockets) sock.send(ev);
 };
 const dSentTo = (authorId: string) => dSent.filter((s) => s.channel === `5${authorId}`);
 
@@ -364,7 +377,7 @@ const main = async () => {
   // ── Telegram end to end through the HTTP routes ──
   const manager = await import('../channels/channelManager.js');
   manager.setTelegramApiRootForTests(apiRoot);
-  manager.setDiscordRestApiForTests(`http://127.0.0.1:${(fakeDiscord.address() as any).port}/api`);
+  manager.setDiscordRestApiForTests(`http://127.0.0.1:${(fakeDiscord.address() as any).port}/api`, 1500);
   const { default: Fastify } = await import('fastify');
   const { guardLocalRequest, LOCAL_SERVER_OPTIONS } = await import('../auth/localRequestGuard.js');
   const { registerChannelRoutes } = await import('../routes/channels.js');
@@ -525,6 +538,30 @@ const main = async () => {
   check('discord: restart keeps the pairing', !!dRestarted?.isConnected() && dRestarted.isAuthorizedSender('222') && !dRestarted.isAuthorizedSender('111'));
   await call('DELETE', '/api/channels/discord');
   check('discord: disconnect forgets token + pairing', !router.getOwnedAdapter(router.LOCAL_OWNER, 'discord') && !fs.readFileSync(dCfgPath, 'utf8').includes('secretsEnc'));
+
+  // ── Discord: a timed-out connect never leaves a live client behind ──
+  // /gateway/bot answers after the READY timeout: the old code's login() went on to connect anyway.
+  dGatewayDelayOnce = 2500;
+  const dSlow = await call('POST', '/api/channels/discord/connect', { botToken: D_GOOD });
+  check('discord: connect timeout -> 400, nothing saved', dSlow.status === 400 && !(await call('GET', '/api/channels/status')).body.discord.configured);
+  check('discord: reconnect after a timeout -> connected', (await call('POST', '/api/channels/discord/connect', { botToken: D_GOOD })).status === 200);
+  const dCode2 = (await call('POST', '/api/channels/discord/pairing-code')).body.code;
+  await sleep(3000); // the stale login's gateway answer has arrived by now
+  check('discord: only the current client holds a gateway session', dReadySockets.size === 1);
+  dPush('555', `/pair ${dCode2}`);
+  check('discord: the stale client does not eat the pairing code', await waitFor(() => dSentTo('555').some((x) => /^Paired with Crux/.test(x.content))) && !dSentTo('555').some((x) => /wrong or expired/.test(x.content)));
+  await manager.stopAllChannels();
+  check('discord: shutdown closes every gateway session', await waitFor(() => dReadySockets.size === 0 && dGateway.clients.size === 0));
+  await call('DELETE', '/api/channels/discord');
+  // Gateway that never sends READY: the stopped attempt is closed once @discordjs/ws gives
+  // up waiting (its fixed 15 s ready timeout) and reconnects; it never identifies again.
+  dNoReady = true;
+  const dHung = await call('POST', '/api/channels/discord/connect', { botToken: D_GOOD });
+  const idAfter = dIdentifies;
+  check('discord: never-READY connect -> 400, then the socket closes', dHung.status === 400 && await waitFor(() => dGateway.clients.size === 0, 25_000));
+  await sleep(2000);
+  check('discord: never-READY attempt never re-identifies or reopens', dIdentifies === idAfter && dGateway.clients.size === 0);
+  dNoReady = false;
 
   // ── Email: spoof rule (unit; the Sent-mailbox half is tested end to end below) ──
   const { authVerdict, topAuthResults } = await import('../channels/email/emailParse.js');

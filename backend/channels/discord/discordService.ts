@@ -12,6 +12,7 @@ import {
   ButtonStyle,
   ChannelType as DiscordChannelType,
   Events,
+  DefaultWebSocketManagerOptions,
 } from 'discord.js';
 import type { Message, Interaction } from 'discord.js';
 import axios from 'axios';
@@ -52,6 +53,8 @@ export interface DiscordServiceOptions {
   onStatus?: (status: 'connected' | 'error', error?: string) => void;
   // Tests point REST (and through /gateway/bot, the gateway) at a fake on loopback.
   restApi?: string;
+  // Tests shorten the wait for READY.
+  readyTimeoutMs?: number;
 }
 
 /** Login failure carrying the gateway close code (or discord.js error code). */
@@ -71,6 +74,9 @@ export class DiscordService implements ChannelAdapter {
   private client: Client;
   private botToken: string;
   private connected = false;
+  // Each connect attempt is its own DiscordService (the manager makes a new one), so
+  // this flag is the attempt's generation: once set, nothing it receives is handled.
+  private stopped = false;
   // True after the bot has reached a healthy state at least once. Gates
   // transient client-error toasts so startup hiccups don't surface to users
   // before the bot has even finished its first successful login.
@@ -99,6 +105,21 @@ export class DiscordService implements ChannelAdapter {
       // DM channels arrive uncached; partials let discord.js emit them.
       partials: [Partials.Channel, Partials.Message, Partials.User],
       ...(options.restApi ? { rest: { api: options.restApi } } : {}),
+      ws: {
+        // A stopped attempt never logs in: its identify is held (no session, no events)
+        // and the client destroyed; the socket's close aborts the hold quietly.
+        buildIdentifyThrottler: async (manager) => {
+          const inner = await DefaultWebSocketManagerOptions.buildIdentifyThrottler(manager);
+          return {
+            waitForIdentify: (shardId: number, signal: AbortSignal) => {
+              if (!this.stopped) return inner.waitForIdentify(shardId, signal);
+              const held = new Promise<void>((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
+              void this.kill();
+              return held;
+            },
+          };
+        },
+      },
     });
   }
 
@@ -121,11 +142,13 @@ export class DiscordService implements ChannelAdapter {
   /** Resolves once the gateway is ready; a bad token or missing intent rejects with DiscordLoginError. */
   async initialize(): Promise<void> {
     this.setupEventHandlers();
+    // A timed-out attempt's login() keeps going: if it still reaches READY, end it there.
+    this.client.on(Events.ClientReady, () => { if (this.stopped) void this.kill(); });
 
     let timer: ReturnType<typeof setTimeout> | undefined;
     let onClose: ((ev: { code: number }) => void) | undefined;
     const ready = new Promise<void>((resolve, reject) => {
-      timer = setTimeout(() => reject(new Error('Discord did not answer in time')), READY_TIMEOUT_MS);
+      timer = setTimeout(() => reject(new Error('Discord did not answer in time')), this.options.readyTimeoutMs ?? READY_TIMEOUT_MS);
       this.client.once(Events.ClientReady, () => resolve());
       // discord.js emits ShardDisconnect only for unrecoverable close codes (bad token, intents).
       onClose = (ev) => reject(new DiscordLoginError(ev.code));
@@ -133,20 +156,23 @@ export class DiscordService implements ChannelAdapter {
     });
     ready.catch(() => {}); // observed below; avoid an unhandled rejection if login throws first
 
+    let login: Promise<unknown> | undefined;
     try {
-      const login = this.client.login(this.botToken).catch((err) => {
+      login = this.client.login(this.botToken).catch((err) => {
         throw new DiscordLoginError((err as { code?: string }).code ?? errMsg(err));
       });
       // login() can stay pending after the gateway closes, so race both.
       await Promise.race([login.then(() => ready), ready]);
     } catch (err) {
-      this.client.destroy().catch(() => {});
+      this.stopped = true; // see shutdown(): destroyed at the next safe point
+      login?.then(() => this.kill(), () => this.kill());
       throw err;
     } finally {
       clearTimeout(timer);
       if (onClose) this.client.off(Events.ShardDisconnect, onClose);
     }
 
+    if (this.stopped) throw new Error('Discord connect was cancelled');
     const user = this.client.user!;
     this.botUsername = user.username;
     this.botId = user.id;
@@ -158,7 +184,7 @@ export class DiscordService implements ChannelAdapter {
 
   /** The gate in front of everything: DMs only, pairing handled here, else only the paired user. */
   private async handleMessage(message: Message): Promise<void> {
-    if (message.author.bot) return;
+    if (this.stopped || message.author.bot) return;
     if (message.channel.type !== DiscordChannelType.DM) return; // servers ignored, no reply
     const userId = message.author.id;
     const displayName = message.author.globalName || message.author.username;
@@ -242,7 +268,7 @@ export class DiscordService implements ChannelAdapter {
     });
 
     this.client.on(Events.InteractionCreate, async (interaction: Interaction) => {
-      if (!interaction.isButton() || interaction.inGuild()) return;
+      if (this.stopped || !interaction.isButton() || interaction.inGuild()) return;
       if (!this.isAuthorizedSender(interaction.user.id) || !this.onButtonPress) return;
       try {
         await interaction.deferUpdate();
@@ -251,13 +277,14 @@ export class DiscordService implements ChannelAdapter {
     });
 
     this.client.on(Events.ShardDisconnect, (ev) => {
-      if (!this.hasConnectedSuccessfully) return; // initialize() reports it
+      if (this.stopped || !this.hasConnectedSuccessfully) return; // initialize() reports it
       log.warn(`Bot disconnected (${ev.code})`);
       this.connected = false;
       this.options.onStatus?.('error', `Discord closed the connection (${ev.code})`);
     });
 
     this.client.on(Events.ShardResume, () => {
+      if (this.stopped) return;
       log.info('Bot reconnected');
       this.connected = true;
       this.options.onStatus?.('connected');
@@ -275,6 +302,7 @@ export class DiscordService implements ChannelAdapter {
     });
 
     this.client.on(Events.Error, (err) => {
+      if (this.stopped) return;
       log.error('Client error:', err.message);
       // Suppress transient errors before the bot has been healthy at least
       // once — startup hiccups would otherwise toast users immediately.
@@ -284,12 +312,27 @@ export class DiscordService implements ChannelAdapter {
     });
   }
 
+  // Before READY, a destroy() can't stop this attempt: during /gateway/bot it is skipped
+  // and the socket opens anyway, and while the shard waits for HELLO or READY @discordjs/ws
+  // treats the abort as a failure and reconnects on an orphaned shard. So a pending
+  // attempt is only marked stopped; it is destroyed at the next safe point: READY, its
+  // (held) identify, or login() settling. Never waits more than a few seconds.
   async shutdown(): Promise<void> {
     log.info('Shutting down bot...');
-    try {
-      await this.client.destroy();
-    } catch { /* ignore */ }
+    this.stopped = true;
+    if (this.connected || this.client.isReady()) await this.kill();
+  }
+
+  private killed = false;
+  private kill(): Promise<void> {
+    this.stopped = true;
     this.connected = false;
+    if (this.killed) return Promise.resolve();
+    this.killed = true;
+    return Promise.race([
+      this.client.destroy().catch(() => {}),
+      new Promise<void>((r) => setTimeout(r, 3_000).unref()),
+    ]);
   }
 
   private async getReplyChannel(userId: string): Promise<string> {
