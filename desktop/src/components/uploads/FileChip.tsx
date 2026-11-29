@@ -8,6 +8,7 @@ import type { Attachment } from '../../types/chat';
 import AudioIcon from '../../assets/audio.svg';
 import PdfIcon from '../../assets/pdf-in.svg';
 import DocsIcon from '../../assets/docs-in.svg';
+import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 
 interface FileChipProps {
   attachment: Attachment;
@@ -71,7 +72,7 @@ const PdfPreview = ({ attachment }: { attachment: Attachment }) => {
     const render = async () => {
       try {
         const pdfjsLib = await import('pdfjs-dist');
-        pdfjsLib.GlobalWorkerOptions.workerSrc = '';
+        pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
         let data: ArrayBuffer;
         if (attachment.file) {
