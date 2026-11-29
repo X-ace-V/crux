@@ -37,7 +37,7 @@ import { loadMCPAuthConfigs } from './services/mcp/mcpAuth.js';
 
 
 import { ensureEncryptionKey, verifyEncryptionKeyCheck } from './lib/encryption.js';
-import { guardLocalRequest, isAllowedCorsOrigin, LOCAL_SERVER_OPTIONS } from './auth/localRequestGuard.js';
+import { guardLocalRequest, isAllowedCorsOrigin, LOCAL_SERVER_OPTIONS, localErrorHandler } from './auth/localRequestGuard.js';
 import { createLogger } from './utils/logger.js';
 import { GLOBAL_RATE_LIMIT, rateLimitKeyGenerator } from './middleware/rateLimit.js';
 import { startSSEHeartbeat, stopSSEHeartbeat } from './services/sse.js';
@@ -143,11 +143,7 @@ fastify.addHook('onResponse', async (req, reply) => {
   logHttpResponse(req.method, req.url, reply.statusCode, duration);
 });
 
-fastify.setErrorHandler((err, req, reply) => {
-  const errMsg = err instanceof Error ? err.message : (typeof err === 'string' ? err : JSON.stringify(err));
-  log.error(`Route handler error on ${req.method} ${req.url.split('?')[0]}: ${errMsg}`, err);
-  reply.send(err);
-});
+fastify.setErrorHandler(localErrorHandler);
 
 fastify.get('/api/health', { config: { rateLimit: false } }, healthRoute);
 registerLocalRoutes(fastify);

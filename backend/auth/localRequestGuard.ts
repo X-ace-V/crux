@@ -8,7 +8,8 @@
 //      "install token required"; exemptions are listed by exact pattern.
 
 import crypto from 'crypto';
-import type { FastifyRequest, FastifyReply } from 'fastify';
+import type { FastifyRequest, FastifyReply, FastifyError } from 'fastify';
+import { createLogger } from '../utils/logger.js';
 import { INTERNAL_API_SECRET } from '../config/env.js';
 import { isAllowedExtensionOrigin } from '../config.js';
 import { validateLocalToken, attachLocalIdentity } from './localTokenValidator.js';
@@ -50,6 +51,20 @@ const isInternalSecretRoute = (route: string): boolean =>
 // Shared by server-local.ts and the smoke test. No proxy sits in front of a loopback
 // server, so req.ip must be the socket peer and X-Forwarded-For must be ignored.
 export const LOCAL_SERVER_OPTIONS = { logger: false, trustProxy: false } as const;
+
+const errorLog = createLogger('SERVER-LOCAL');
+/** fastify.setErrorHandler for the local server (shared with the smoke test). Thrown plain
+ *  objects (the rate limiter's 429 body) would otherwise go out as HTTP 200. */
+export const localErrorHandler = (err: FastifyError | Record<string, unknown>, req: FastifyRequest, reply: FastifyReply): void => {
+  const status = Number((err as { statusCode?: unknown }).statusCode);
+  if (status >= 400 && status < 600) reply.code(status);
+  else if (!(err instanceof Error)) reply.code(500);
+  if (status !== 429) {
+    const errMsg = err instanceof Error ? err.message : JSON.stringify(err);
+    errorLog.error(`Route handler error on ${req.method} ${req.url.split('?')[0]}: ${errMsg}`, err);
+  }
+  reply.send(err);
+};
 
 export const isAllowedCorsOrigin = (origin?: string): boolean => {
   if (!origin) return true;

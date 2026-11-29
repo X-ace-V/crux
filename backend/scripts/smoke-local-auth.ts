@@ -78,6 +78,7 @@ const main = async () => {
   await guardChecks(token);
   await childEnvChecks();
   await axHelperChecks();
+  await errorStatusChecks();
 
   if (failed > 0) {
     console.error(`\n${failed} check(s) failed`);
@@ -85,6 +86,23 @@ const main = async () => {
   }
   console.log('\nall local-auth checks passed');
   process.exit(0); // route imports leave timers running
+};
+
+// The server-local error handler keeps the real status of thrown plain objects (rate limiter).
+const errorStatusChecks = async () => {
+  const { default: Fastify } = await import('fastify');
+  const { default: rateLimit } = await import('@fastify/rate-limit');
+  const { LOCAL_SERVER_OPTIONS, localErrorHandler } = await import('../auth/localRequestGuard.js');
+  const app = Fastify(LOCAL_SERVER_OPTIONS);
+  await app.register(rateLimit, { max: 1, timeWindow: '1 minute', errorResponseBuilder: () => ({ statusCode: 429, error: 'Too Many Requests' }) });
+  app.setErrorHandler(localErrorHandler);
+  app.get('/x', async () => ({ ok: true }));
+  app.get('/boom', { config: { rateLimit: false } }, async () => { throw new Error('boom'); });
+  check('first request -> 200', (await app.inject({ url: '/x' })).statusCode === 200);
+  const limited = await app.inject({ url: '/x' });
+  check('rate-limited request -> HTTP 429', limited.statusCode === 429 && limited.json().statusCode === 429);
+  check('thrown Error -> 500', (await app.inject({ url: '/boom' })).statusCode === 500);
+  await app.close();
 };
 
 // Real Fastify router + the server-local onRequest guard, driven with inject().
