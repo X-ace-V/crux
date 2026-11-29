@@ -110,6 +110,13 @@ const friendlyError = (channel: ChannelType, err: unknown): { message: string; r
   return { message: `Couldn't reach ${label(channel)}: ${msg}`, retry: true };
 };
 
+// A failed Connect with nothing saved leaves the channel off (the 400 carries the message);
+// a saved channel shows the error.
+const connectFailed = (channel: ChannelType, message: string): void => {
+  if (loadChannelConfig(channel)) setState(channel, 'error', message);
+  else setState(channel, 'off');
+};
+
 const label = (channel: ChannelType): string => channel[0].toUpperCase() + channel.slice(1);
 
 // ── Telegram ──
@@ -163,7 +170,7 @@ const connectTelegramNow = async (rawToken: unknown): Promise<void> => {
     });
   } catch (err) {
     const { message } = friendlyError('telegram', err);
-    setState('telegram', 'error', message);
+    connectFailed('telegram', message);
     throw new ChannelSetupError(message);
   }
 };
@@ -221,7 +228,7 @@ const connectDiscordNow = async (rawToken: unknown): Promise<void> => {
     });
   } catch (err) {
     const { message } = friendlyError('discord', err);
-    setState('discord', 'error', message);
+    connectFailed('discord', message);
     throw new ChannelSetupError(message);
   }
 };
@@ -308,7 +315,7 @@ const connectEmailNow = async (body: unknown): Promise<void> => {
   } catch (err) {
     await stopChannel('email');
     const { message } = friendlyError('email', err);
-    setState('email', 'error', message);
+    connectFailed('email', message);
     throw new ChannelSetupError(message);
   }
 };

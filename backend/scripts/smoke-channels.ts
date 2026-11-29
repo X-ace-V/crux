@@ -621,6 +621,7 @@ const main = async () => {
   const eDownI = await call('POST', '/api/channels/email/connect', eBody({ imapPort: closedPort }));
   check('email: unreachable IMAP -> clean 400', eDownI.status === 400 && /IMAP server refused/.test(eDownI.body.error));
   const eBadPw = await call('POST', '/api/channels/email/connect', eBody({ password: 'wrong' }));
+  check('email: failed connect with nothing saved leaves the channel off', (await call('GET', '/api/channels/status')).body.email?.state === 'off');
   check('email: wrong password -> 400 "rejected the login", nothing saved', eBadPw.status === 400 && /rejected the login/.test(eBadPw.body.error) && (!fs.existsSync(eCfgPath) || !fs.readFileSync(eCfgPath, 'utf8').includes('secretsEnc')));
   const eOk = await call('POST', '/api/channels/email/connect', eBody({ allowlist: [] }));
   check('email: connect -> 200 connected, allowlist defaults to the address', eOk.status === 200 && eOk.body.state === 'connected' && eOk.body.address === E_OWNER && eOk.body.allowlist?.join() === E_OWNER);
