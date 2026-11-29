@@ -1827,7 +1827,7 @@ const bootApp = async () => {
   // Generated on first launch, same safeStorage pattern as the encryption key.
   const opencodeServerPassword = getOrCreateOpencodeServerPassword();
 
-  // Per-install better-auth secret — signs the MCP custom-OAuth state JWT so
+  // Per-install OAuth state secret — signs the MCP custom-OAuth state JWT so
   // OAuth connectors like Google Workspace work in the packaged app. Same
   // safeStorage pattern as the encryption key.
   const oauthStateSecret = getOrCreateOAuthStateSecret();

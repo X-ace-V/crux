@@ -33,7 +33,7 @@ const safeStorageReady = () => {
 };
 
 /**
- * Returns the per-install better-auth secret (32-byte hex string, 64 chars).
+ * Returns the per-install OAuth state secret (32-byte hex string, 64 chars).
  * Generates + persists on first call; reads + decrypts on subsequent calls.
  *
  * Regenerating the secret invalidates any in-flight OAuth `state` JWTs, which

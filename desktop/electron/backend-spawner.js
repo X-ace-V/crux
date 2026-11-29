@@ -192,7 +192,7 @@ const launchChild = (port, target) => {
     // process.env, so they agree without coordination. Default username is
     // 'opencode' — backend's services/session/opencode.ts already handles that.
     ...(startupOpencodeServerPassword ? { OPENCODE_SERVER_PASSWORD: startupOpencodeServerPassword } : {}),
-    // Per-install better-auth secret from main-process safeStorage. The bundled
+    // Per-install OAuth state secret from main-process safeStorage. The bundled
     // backend signs the MCP custom-OAuth state JWT with it (services/mcp/
     // mcpAuth.ts). Local runtime treats it as optional at boot, so without this
     // the Google Workspace OAuth connector fails demanding a 32+ char secret.

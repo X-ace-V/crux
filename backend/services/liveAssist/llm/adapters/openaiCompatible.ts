@@ -45,7 +45,7 @@ const VARIANTS: Record<OpenAICompatVariant, VariantConfig> = {
     // OpenRouter recommends these for free-tier ranking + analytics; harmless
     // on paid tier. URL is a public marker, not a secret.
     extraHeaders: () => ({
-      'HTTP-Referer': 'https://crux.org.in',
+      'HTTP-Referer': 'https://github.com/X-ace-V/crux',
       'X-Title': 'Crux Live Assist',
     }),
   },
