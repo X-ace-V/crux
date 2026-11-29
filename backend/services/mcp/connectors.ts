@@ -18,8 +18,7 @@ import type { ConnectorInfo } from '../../types/mcp.js';
 
 export type { ConnectorInfo };
 
-// Preserved from the original Prisma-backed impl so call sites that destructure
-// authData.credentials.accessToken / .apiKey / .mcpUrl still typecheck.
+// Shape call sites destructure: authData.credentials.accessToken / .apiKey / .mcpUrl.
 export type StoredConnectorAuthData = {
   oauthKeys?: Record<string, unknown>;
   credentials?: {

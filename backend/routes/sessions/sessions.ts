@@ -51,7 +51,7 @@ export const listSessionsRoute = async (
   reply: FastifyReply
 ) => {
   try {
-    // DB context is set by the global onRequest hook (server.ts) once auth resolves.
+    // DB context is set by the global onRequest hook (server-local.ts) once auth resolves.
     const username = (req as any).authUser?.slug;
     if (!username) {
       return { sessions: [], nextCursor: null, hasMore: false };

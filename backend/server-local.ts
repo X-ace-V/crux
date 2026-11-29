@@ -25,17 +25,6 @@ import { markUserActive, onUserActivated } from './services/storage/activeUsers.
 import { stopAllSessions, sweepStaleOpencodePorts, startPortReconciler, stopPortReconciler } from './services/session/sessionManager.js';
 import { startMemoryMaintenance, stopMemoryMaintenance } from './services/ai/memoryMaintenance.js';
 import { loadMCPAuthConfigs } from './services/mcp/mcpAuth.js';
-
-
-
-
-
-
-
-
-
-
-
 import { ensureEncryptionKey, verifyEncryptionKeyCheck } from './lib/encryption.js';
 import { guardLocalRequest, isAllowedCorsOrigin, LOCAL_SERVER_OPTIONS, localErrorHandler } from './auth/localRequestGuard.js';
 import { createLogger } from './utils/logger.js';

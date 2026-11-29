@@ -4,7 +4,7 @@
 //
 //   1. Resolving PROJECT_ROOT — the single source of truth for runtime resource paths
 //      (.agents/, custom-plugin/, google-workspace/, skills/, node_modules/). Works
-//      identically in dev (tsx) and prod (node dist/server.js) so resource lookups
+//      identically in dev (tsx) and the bundle (dist-local/server.cjs) so resource lookups
 //      don't break when the build output directory changes.
 //   2. Reading the right .env file based on NODE_ENV (.env.development | .env.production)
 //      with .env as a fallback; only allowlisted keys reach process.env (see step 3)

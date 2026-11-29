@@ -374,7 +374,7 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
   if (chatSlug) {
     ensureUserDataDir(chatSlug);
     ensureMarkdownMemoryFiles(chatSlug);
-    // DB context is already bound by the global onRequest hook (server.ts).
+    // DB context is already bound by the global onRequest hook (server-local.ts).
   }
 
   // Local endpoints (Ollama/LM Studio) run on the user's own machine — if the
