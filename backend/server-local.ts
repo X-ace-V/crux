@@ -214,6 +214,8 @@ const printStartupBanner = (): void => {
   log.startup(` Version:   ${APP_VERSION}`);
   log.startup(` Port:      ${PORT}`);
   log.startup(` Data dir:  ${CRUX_DATA_DIR}`);
+  // Electron always passes it; a standalone run (npm run dev) without it shares the app's real data.
+  if (!process.env.CRUX_DATA_DIR) log.warn(`CRUX_DATA_DIR is not set: using the app's real data folder at ${CRUX_DATA_DIR}`);
   log.startup(` opencode:  ${getOpencodeVersion()}`);
   log.startup(` oc binary: ${OPENCODE_CMD}`);
   log.startup('────────────────────────────────────');
