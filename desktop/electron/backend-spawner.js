@@ -159,10 +159,9 @@ const launchChild = (port, target) => {
     NODE_ENV: process.env.NODE_ENV || (app.isPackaged ? 'production' : 'development'),
     CRUX_BACKEND_PORT: String(port),
     CRUX_APP_VERSION: app.getVersion(),
-    // CRUX_DATA_DIR is set by electron/main.js to the single shared Crux root
-    // (identical in dev and packaged) and already inherited above via
-    // ...process.env. Forward it explicitly so the backend never falls back to
-    // its own resolver — dev and packaged can't diverge.
+    // CRUX_DATA_DIR is set by electron/main.js to the Crux root (a dev-only
+    // CRUX_DATA_DIR override included). Forward it explicitly so the backend
+    // never falls back to its own resolver.
     ...(process.env.CRUX_DATA_DIR ? { CRUX_DATA_DIR: process.env.CRUX_DATA_DIR } : {}),
     // CRUX_OPENCODE_PATH is set in packaged installs only — points at the
     // platform-specific binary shipped via extraResources. In dev the backend

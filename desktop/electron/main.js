@@ -64,12 +64,17 @@ const resolveCruxRoot = () => {
 // data folder — identical on-disk layout everywhere. CRUX_DATA_DIR points at the
 // root (inherited by the backend via process.env) so `<root>/<username>/` sits
 // at the top. Must run before any app.getPath('userData') call.
+// Dev only: CRUX_DATA_DIR=<dir> moves the whole root (Electron + backend) to a
+// scratch folder for test runs. Packaged builds ignore it.
 {
-  const cruxRoot = resolveCruxRoot();
+  const cruxRoot = (!app.isPackaged && process.env.CRUX_DATA_DIR)
+    ? path.resolve(process.env.CRUX_DATA_DIR)
+    : resolveCruxRoot();
   const systemDir = path.join(cruxRoot, '.system');
   try { fs.mkdirSync(systemDir, { recursive: true }); } catch {}
   app.setPath('userData', systemDir);
-  process.env.CRUX_DATA_DIR = process.env.CRUX_DATA_DIR || cruxRoot;
+  app.setPath('sessionData', systemDir);
+  process.env.CRUX_DATA_DIR = cruxRoot;
   if (process.platform === 'darwin') {
     // dot-prefix already hides from Finder; `chflags hidden` makes it stick
     // even with "Show Hidden Files" toggled.
