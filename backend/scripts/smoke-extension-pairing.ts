@@ -12,6 +12,9 @@ process.env.CRUX_LOCAL_TOKEN = 'a'.repeat(64);
 process.env.INTERNAL_API_SECRET = 'i'.repeat(64);
 process.env.OAUTH_STATE_SECRET = 's'.repeat(64);
 process.env.ENCRYPTION_KEY = 'e'.repeat(64);
+// A corrupt token-hash file left on disk must not count as paired.
+fs.mkdirSync(path.join(process.env.CRUX_DATA_DIR, '.system'));
+fs.writeFileSync(path.join(process.env.CRUX_DATA_DIR, '.system', 'extension-token.sha256'), 'not-a-hash\n');
 
 let failed = 0;
 const check = (name: string, cond: boolean) => {
@@ -44,7 +47,7 @@ const main = async () => {
   const approve = (id: string, headers: Record<string, string> = install) => req('POST', '/api/extension/pair/approve', headers, { id });
 
   const id = 'f'.repeat(64);
-  check('not paired at start', (await req('GET', '/api/extension/pair', install)).body.paired === false);
+  check('not paired at start (corrupt hash file)', (await req('GET', '/api/extension/pair', install)).body.paired === false);
   check('claim before approval -> 404, no token', (await claim(id)).status === 404);
   check('approve without install token -> 401', (await approve(id, {})).status === 401);
   check('approve with short id -> 400', (await approve('short')).status === 400);

@@ -25,7 +25,9 @@ const sha256 = (value: string): string => crypto.createHash('sha256').update(val
 
 const storedHash = (): string | null => {
   if (tokenHash === undefined) {
-    try { tokenHash = fs.readFileSync(TOKEN_FILE, 'utf8').trim() || null; } catch { tokenHash = null; }
+    // A corrupt/empty file counts as not paired (only a sha256 hex digest is valid).
+    try { tokenHash = fs.readFileSync(TOKEN_FILE, 'utf8').trim(); } catch { tokenHash = null; }
+    if (tokenHash !== null && !/^[0-9a-f]{64}$/.test(tokenHash)) tokenHash = null;
   }
   return tokenHash;
 };
