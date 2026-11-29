@@ -24,7 +24,7 @@ import { revokeUpstreamAuth } from '../../services/mcp/revokeUpstream.js';
 import { applyMcpSchemaProxy } from '../../services/mcp/mcpSchemaProxy.js';
 import { isBridgeAlive, waitForBridge } from '../../services/mcp/chromeBridge.js';
 import { releaseBrowserControl } from '../../services/mcp/browserControlLock.js';
-import { assertPublicHttpUrl } from '../../lib/ssrfGuard.js';
+import { assertPublicHttpUrl, publicHttpAgent, publicHttpsAgent } from '../../lib/ssrfGuard.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -257,6 +257,9 @@ export const connectMCPRoute = async (
               headers: { Accept: 'text/event-stream, application/json' },
               validateStatus: () => true,
               maxRedirects: 0,
+              httpAgent: publicHttpAgent,
+              httpsAgent: publicHttpsAgent,
+              proxy: false,
             });
             const contentType = (probe.headers['content-type'] as string) || '';
             log.debug(`URL probe for ${id}: status=${probe.status}, content-type=${contentType}`);

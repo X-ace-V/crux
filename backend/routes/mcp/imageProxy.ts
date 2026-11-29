@@ -2,16 +2,18 @@
 // Image proxy with SSRF protection — proxies remote images (e.g. web-search thumbnails).
 
 import type { FastifyRequest, FastifyReply } from 'fastify';
-import http from 'http';
-import https from 'https';
 import axios, { type AxiosResponse } from 'axios';
 import { log, IMAGE_PROXY_TIMEOUT_MS, IMAGE_CACHE_MAX_AGE_SECONDS } from './shared.js';
 import { errMsg } from '../../utils/logger.js';
-import { assertPublicHttpUrl, publicOnlyLookup, SsrfBlockedError } from '../../lib/ssrfGuard.js';
+import { assertPublicHttpUrl, publicHttpAgent as httpAgent, publicHttpsAgent as httpsAgent } from '../../lib/ssrfGuard.js';
 
 const MAX_PROXY_REDIRECTS = 5;
-const httpAgent = new http.Agent({ lookup: publicOnlyLookup });
-const httpsAgent = new https.Agent({ lookup: publicOnlyLookup });
+// One answer for every failure (blocked, unreachable, upstream error, not an image), so the
+// proxy can't be used as an oracle for which internal hosts/ports exist.
+const unavailable = (reply: FastifyReply, why: string) => {
+  log.debug(`Image proxy refused: ${why}`);
+  return reply.code(502).send({ error: 'Image unavailable' });
+};
 
 /** The upstream Content-Type if it is a single image/* type, else null (never pass HTML etc. through). */
 export const imageContentType = (raw: unknown): string | null => {
@@ -77,20 +79,20 @@ export const mcpImageProxyRoute = async (
 
       hopResponse.data?.destroy?.(); // release the redirect response socket before the next hop
       if (hop === MAX_PROXY_REDIRECTS) {
-        return reply.code(502).send({ error: 'Too many redirects' });
+        return unavailable(reply, 'too many redirects');
       }
       currentUrl = new URL(location, currentUrl).toString();
     }
 
     if (!response || response.status < 200 || response.status >= 300) {
       response?.data?.destroy?.();
-      return reply.code(response?.status ?? 502).send({ error: `Upstream returned ${response?.status ?? 'no response'}` });
+      return unavailable(reply, `upstream status ${response?.status ?? 'none'}`);
     }
 
     const contentType = imageContentType(response.headers['content-type']);
     if (!contentType) {
       response.data?.destroy?.();
-      return reply.code(415).send({ error: 'Upstream is not an image' });
+      return unavailable(reply, 'upstream is not an image');
     }
     reply.header('Content-Type', contentType);
     // Web search images rarely change — long cache is safe
@@ -98,12 +100,6 @@ export const mcpImageProxyRoute = async (
 
     return reply.send(response.data);
   } catch (err: unknown) {
-    const cause = (err as { cause?: unknown })?.cause;
-    if (cause instanceof SsrfBlockedError) err = cause;
-    if (err instanceof SsrfBlockedError) {
-      return reply.code(403).send({ error: err.message });
-    }
-    log.error(`Image proxy error: ${errMsg(err)}`);
-    return reply.code(500).send({ error: 'Failed to proxy image' });
+    return unavailable(reply, errMsg(err));
   }
 };
