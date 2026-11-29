@@ -113,7 +113,14 @@ let liveAssistLoopbackReady = false;
 const initLiveAssistLoopback = () => {
   if (liveAssistLoopbackReady) return;
   try {
-    session.defaultSession.setDisplayMediaRequestHandler((_request, callback) => {
+    session.defaultSession.setDisplayMediaRequestHandler((request, callback) => {
+      // Only the app's own top-level page may capture; sub-frames and the OAuth window may not.
+      const frame = request.frame;
+      if (!frame || frame.parent || !isAppOrigin(frame.url)) {
+        console.warn('[LiveAssist] display-media request denied for untrusted frame');
+        callback({});
+        return;
+      }
       desktopCapturer.getSources({ types: ['screen'] })
         .then((sources) => {
           if (sources.length === 0) {
@@ -1323,7 +1330,18 @@ ipc.on('set-glass-mode', (_, enabled) => {
 });
 
 // Open OAuth in a popup window (returns when auth completes or window closes)
+// External OAuth page: it may move between http(s) pages (provider, loopback
+// callback) but never to file:, custom schemes, the app itself, or new windows.
+const isOauthNavAllowed = (targetUrl) => {
+  try {
+    return ['http:', 'https:'].includes(new URL(targetUrl).protocol) && !isAppOrigin(targetUrl);
+  } catch {
+    return false;
+  }
+};
+
 ipc.handle('open-oauth-window', async (_, url) => {
+  if (!isOauthNavAllowed(url)) return { success: false, reason: 'invalid-url' };
   return new Promise((resolve) => {
     const authWindow = new BrowserWindow({
       width: 600,
@@ -1338,10 +1356,22 @@ ipc.handle('open-oauth-window', async (_, url) => {
       },
     });
 
+    authWindow.webContents.on('will-frame-navigate', (event) => {
+      if (!isOauthNavAllowed(event.url)) event.preventDefault();
+    });
+    authWindow.webContents.setWindowOpenHandler(({ url: openUrl }) => {
+      if (/^https?:\/\//i.test(openUrl)) shell.openExternal(openUrl);
+      return { action: 'deny' };
+    });
+
     authWindow.loadURL(url);
 
     // Listen for redirect to callback URL
     authWindow.webContents.on('will-redirect', (event, redirectUrl) => {
+      if (!isOauthNavAllowed(redirectUrl)) {
+        event.preventDefault();
+        return;
+      }
       if (redirectUrl.includes('/api/oauth/callback')) {
         setTimeout(() => {
           if (!authWindow.isDestroyed()) {
