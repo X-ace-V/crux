@@ -67,7 +67,7 @@ export type LiveAssistListener = (ev: LiveAssistEvent) => void;
 
 interface StartOptions {
   wsUrl: string;
-  /** JWT token. Passed as a query param because browser WS can't set headers. */
+  /** Local install token. Passed as a query param because browser WS can't set headers. */
   token: string;
   /** Whether to also attempt system-audio loopback capture. */
   captureSystemAudio: boolean;
@@ -167,7 +167,7 @@ export class LiveAssistClient {
       }
     }
 
-    // 3. Open WebSocket. URL params carry the JWT because browser WS has no headers.
+    // 3. Open WebSocket. URL params carry the install token because browser WS has no headers.
     const url = new URL(opts.wsUrl);
     url.searchParams.set('token', opts.token);
     try {

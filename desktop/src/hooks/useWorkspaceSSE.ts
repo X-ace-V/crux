@@ -159,7 +159,7 @@ export const useWorkspaceSSE = (options: UseWorkspaceSSEOptions): UseWorkspaceSS
   // --- SSE Connection ---
 
   const connect = useCallback(async (_isRetry = false) => {
-    // Parked (signed out): every entry point funnels through here — mount,
+    // Parked (disabled): every entry point funnels through here — mount,
     // retry timer, online listener, manualReconnect — so one guard stops the
     // whole loop from dialing with revoked credentials.
     if (!enabled) return;

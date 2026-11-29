@@ -607,7 +607,13 @@ let screenStreamInterval = null; // interval ID for continuous screen capture
 // their own bundled content is what stops a stray navigation (dropped link,
 // redirect, window.open) from handing that surface to a remote origin.
 function isAppOrigin(targetUrl) {
-  return isDev ? targetUrl.startsWith('http://localhost:5173') : targetUrl.startsWith('file://');
+  try {
+    // Exact origin, not a prefix: `http://localhost:5173.evil.com` must not pass.
+    const { protocol, origin } = new URL(targetUrl);
+    return isDev ? origin === 'http://localhost:5173' : protocol === 'file:';
+  } catch {
+    return false;
+  }
 }
 
 function applyNavigationGuards(win) {
@@ -1192,7 +1198,8 @@ ipcMain.on('bash-approval-pending', (_evt, approvalId) => {
 });
 
 // Local install token — the renderer attaches it to every backend request.
-ipcMain.handle('local-token-get', () => getLocalToken());
+// Only our own windows/frames get the token, never a remote page or iframe that got a preload.
+ipcMain.handle('local-token-get', (event) => (isAppOrigin(event.senderFrame?.url ?? '') ? getLocalToken() : null));
 
 // Launch-at-login — Settings UI reads/writes this. openAsHidden only matters
 // on macOS (tray-only launch); ignored elsewhere.

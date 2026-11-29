@@ -32,8 +32,7 @@ export const useCloudStatus = (): CloudStatus => {
     }
   }, []);
 
-  // Signed out (overlay window outlives logout) → don't poll with revoked
-  // credentials; report offline so cloud-gated UI hides.
+  // authActive is always true locally; kept so cloud-gated UI can report offline.
   useEffect(() => {
     if (!authActive) {
       setCloudOnline(false);

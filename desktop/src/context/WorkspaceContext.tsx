@@ -97,7 +97,7 @@ export const WorkspaceProvider = ({ children }: WorkspaceProviderProps) => {
   }, []);
 
   // Boot the backend session (creates user dirs + sandbox) — non-blocking.
-  // Gated on user so the overlay window (no AuthGuard) doesn't fire before login.
+  // Waits for the local user so it runs once per window.
   const [, setBackendReady] = useState(false);
   useEffect(() => {
     if (!user) return;
@@ -163,7 +163,6 @@ export const WorkspaceProvider = ({ children }: WorkspaceProviderProps) => {
 
   const store = useSessionStore();
 
-  // Signed out (overlay window persists past logout) → no SSE connect/retry.
   const sse = useWorkspaceSSE({
     enabled: authActive,
     store,
