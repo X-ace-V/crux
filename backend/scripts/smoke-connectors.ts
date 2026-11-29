@@ -8,6 +8,7 @@ import fs from 'fs';
 import http from 'http';
 import os from 'os';
 import path from 'path';
+import crypto from 'crypto';
 import type { AddressInfo } from 'net';
 
 const port = 47561;
@@ -19,6 +20,20 @@ process.env.OAUTH_STATE_SECRET = 's'.repeat(64);
 process.env.ENCRYPTION_KEY = 'e'.repeat(64);
 // A leftover platform client in the env must never be used as a fallback.
 process.env.GOOGLE_CLIENT_ID = 'platform-id.apps.googleusercontent.com';
+
+// A legacy install: world-readable dirs/files and plaintext custom MCP secrets.
+const dataDir = process.env.CRUX_DATA_DIR;
+const legacyDir = path.join(dataDir, 'local');
+const legacyFile = path.join(legacyDir, 'custom-mcps.json');
+fs.mkdirSync(legacyDir, { mode: 0o755 });
+fs.chmodSync(dataDir, 0o755);
+const legacyEnvValue = 'legacy-env-secret-value';
+const legacyClientSecret = 'legacy-client-secret-value';
+fs.writeFileSync(legacyFile, JSON.stringify({
+  legacy: { id: 'legacy', name: 'Legacy', type: 'local', authType: 'custom_oauth', command: ['node', 'x.js'], env: { API_KEY: legacyEnvValue }, clientId: 'cid', clientSecret: legacyClientSecret, isCustom: true, addedAt: '2026-01-01T00:00:00.000Z' },
+}), { mode: 0o644 });
+fs.chmodSync(legacyFile, 0o644);
+const mode = (p: string) => fs.statSync(p).mode & 0o777;
 
 let failed = 0;
 const check = (name: string, cond: boolean) => {
@@ -35,15 +50,32 @@ const filesContain = (dir: string, needle: string): boolean =>
 const main = async () => {
   const { default: Fastify } = await import('fastify');
   const { guardLocalRequest, LOCAL_SERVER_OPTIONS } = await import('../auth/localRequestGuard.js');
-  const { loadMCPAuthConfigs, MCP_AUTH_CONFIGS, getMCPAuthConfig, generateCustomOAuthUrl } = await import('../services/mcp/mcpAuth.js');
+  const { loadMCPAuthConfigs, MCP_AUTH_CONFIGS, getMCPAuthConfig, generateCustomOAuthUrl, initCustomMCPs } = await import('../services/mcp/mcpAuth.js');
   const { saveGoogleByokRoute, googleOauthStartRoute } = await import('../routes/mcp/googleByok.js');
   const { connectMCPRoute } = await import('../routes/mcp/connectorLifecycle.js');
+  const { addCustomMCPRoute, getCustomMCPsRoute } = await import('../routes/mcp/customConnectors.js');
+  const { getAllMCPsRoute, getAvailableMCPsRoute } = await import('../routes/mcp/connectorStatus.js');
+  const { mcpOAuthCallbackRoute, opencodeOAuthCallbackRoute } = await import('../routes/mcp/oauthFlows.js');
+  const { saveConnectorAuthData, markConnectorConnected } = await import('../services/mcp/connectors.js');
+  const { ensureCruxRootDir } = await import('../services/storage/storage.js');
   const { connectMcpIfNeeded } = await import('../services/mcp/sessionMcp.js');
   const { getLocalIdentity } = await import('../auth/localTokenValidator.js');
   const { initDatabase, runDbContextSync, runWithUserDb } = await import('../services/storage/database.js');
+  ensureCruxRootDir(); // boot
   loadMCPAuthConfigs();
   const { id: userId, slug } = getLocalIdentity();
   await initDatabase(slug);
+
+  // ── Boot: owner-only perms, legacy plaintext secrets encrypted ──
+  check('boot: data root 0700', mode(dataDir) === 0o700);
+  check('boot: user dir 0700', mode(legacyDir) === 0o700);
+  check('boot: legacy custom-mcps.json 0600', mode(legacyFile) === 0o600);
+  check('crux.db 0600', mode(path.join(legacyDir, 'crux.db')) === 0o600);
+  initCustomMCPs(slug);
+  const legacyRaw = fs.readFileSync(legacyFile, 'utf-8');
+  check('legacy env + clientSecret no longer plaintext on disk', !legacyRaw.includes(legacyEnvValue) && !legacyRaw.includes(legacyClientSecret) && !legacyRaw.includes('clientId'));
+  check('legacy env still decrypts for the runtime', getMCPAuthConfig('legacy')?.env?.API_KEY === legacyEnvValue && getMCPAuthConfig('legacy')?.authType === 'none');
+  check('rewritten custom-mcps.json still 0600', mode(legacyFile) === 0o600);
 
   // Fake MCP authorization server for the DCR flow.
   const fake = http.createServer((req, res) => {
@@ -55,6 +87,14 @@ const main = async () => {
       let body = '';
       req.on('data', (c) => { body += c; });
       req.on('end', () => { (fake as any).lastRegistration = JSON.parse(body); res.end(JSON.stringify({ client_id: 'dcr-client' })); });
+    } else if (req.url === '/token' || req.url === '/gtoken') {
+      let body = '';
+      req.on('data', (c) => { body += c; });
+      req.on('end', () => {
+        (fake as any).tokenBodies = [...((fake as any).tokenBodies || []), { url: req.url, body: new URLSearchParams(body) }];
+        // Google token exchange fails on purpose (a success would start preflight against real Google).
+        res.end(JSON.stringify(req.url === '/token' ? { access_token: 'oauth-access-token', token_type: 'Bearer' } : { error: 'invalid_grant', error_description: 'bad code' }));
+      });
     } else { res.statusCode = 404; res.end('{}'); }
   });
   await new Promise<void>((r) => fake.listen(0, '127.0.0.1', r));
@@ -68,12 +108,23 @@ const main = async () => {
   app.post('/api/mcp/google/credentials', saveGoogleByokRoute);
   app.get('/api/mcp/google/oauth/start', googleOauthStartRoute);
   app.post('/api/mcp/:id/connect', connectMCPRoute as any);
+  app.get('/api/mcp/custom', getCustomMCPsRoute);
+  app.post('/api/mcp/custom', addCustomMCPRoute as any);
+  app.get('/api/mcp/all', getAllMCPsRoute);
+  app.get('/api/mcp/available', getAvailableMCPsRoute);
+  app.get('/api/mcp/google/oauth/callback', mcpOAuthCallbackRoute as any);
+  app.get('/api/mcp/opencode-oauth/local-callback', opencodeOAuthCallbackRoute as any);
 
   const headers = { host: `127.0.0.1:${port}`, authorization: `Bearer ${'a'.repeat(64)}` };
   const req = async (method: 'GET' | 'POST', url: string, payload?: unknown) => {
     const res = await app.inject({ method, url, headers, ...(payload ? { payload: payload as any } : {}) });
-    return { status: res.statusCode, body: res.body ? JSON.parse(res.body) : {} };
+    let body: any = {};
+    try { body = res.body ? JSON.parse(res.body) : {}; } catch { body = { raw: res.body }; }
+    return { status: res.statusCode, body, raw: res.body };
   };
+  // Callbacks come from the system browser: no token.
+  const browserGet = async (url: string) => (await app.inject({ method: 'GET', url, headers: { host: `localhost:${port}` } })).statusCode;
+  const listed = async (id: string) => (await req('GET', '/api/mcp/all')).body.mcps.find((m: any) => m.id === id);
   const localCallback = `http://localhost:${port}/api/mcp/google/oauth/callback`;
 
   // ── Google: no user creds -> clear error, no platform fallback ──
@@ -92,9 +143,30 @@ const main = async () => {
   check('google start uses the user client_id', authUrl.searchParams.get('client_id') === userClientId);
   check('google start uses the local redirect_uri', authUrl.searchParams.get('redirect_uri') === localCallback && start.body.redirectUri === localCallback);
   check('google start carries a signed state', !!authUrl.searchParams.get('state'));
+  const challenge = authUrl.searchParams.get('code_challenge');
+  check('google start has S256 PKCE challenge', authUrl.searchParams.get('code_challenge_method') === 'S256' && /^[A-Za-z0-9_-]{43}$/.test(challenge || ''));
+  (getMCPAuthConfig('gmail') as any).tokenUrl = `${fakeBase}/gtoken`;
+  const gState = encodeURIComponent(authUrl.searchParams.get('state')!);
+  check('google callback with a bad code -> 400', (await browserGet(`/api/mcp/google/oauth/callback?code=c0de&state=${gState}`)) === 400);
+  const gBody = (fake as any).tokenBodies?.find((t: any) => t.url === '/gtoken')?.body as URLSearchParams | undefined;
+  const verifier = gBody?.get('code_verifier') || '';
+  check('google token exchange sends the PKCE verifier', !!verifier && crypto.createHash('sha256').update(verifier).digest('base64url') === challenge);
+  check('google token failure surfaces as authError', (await listed('gmail'))?.authError === 'bad code');
+  const start2 = new URL((await req('GET', '/api/mcp/google/oauth/start')).body.authUrl);
+  check('a new google sign-in clears the error', !(await listed('gmail'))?.authError);
+  check('google ?error= with its state -> authError', (await browserGet(`/api/mcp/google/oauth/callback?error=access_denied&state=${encodeURIComponent(start2.searchParams.get('state')!)}`)) === 400
+    && (await listed('gmail'))?.authError === 'access_denied');
+
+  // ── Legacy GitHub OAuth row: shows disconnected, Connect asks for a PAT ──
+  await runWithUserDb(slug, async () => {
+    await saveConnectorAuthData(userId, 'github', { credentials: { accessToken: 'gho_legacyOAuthToken' } });
+    await markConnectorConnected(userId, 'github');
+  });
+  check('legacy github OAuth row lists as disconnected', (await listed('github'))?.connected === false);
+  check('legacy github row not in the plus menu', !(await req('GET', '/api/mcp/available')).body.mcps.some((m: any) => m.id === 'github'));
 
   // ── GitHub: PAT via api_key ──
-  check('github is api_key (no OAuth client)', getMCPAuthConfig('github')?.authType === 'api_key' && !getMCPAuthConfig('github')?.clientId);
+  check('github is api_key (no OAuth client)', getMCPAuthConfig('github')?.authType === 'api_key' && !(getMCPAuthConfig('github') as any)?.clientId);
   const noPat = await req('POST', '/api/mcp/github/connect', {});
   check('github connect without PAT -> 400 api_key_required', noPat.status === 400 && noPat.body.error === 'api_key_required');
   const pat = 'ghp_smokeTestToken1234567890';
@@ -122,6 +194,43 @@ const main = async () => {
   check('DCR connect -> auth_required with authorize URL', dcr.status === 400 && dcr.body.error === 'auth_required' && dcrUrl?.origin + dcrUrl!.pathname === `${fakeBase}/authorize`);
   check('DCR authorize URL uses the local callback', dcrUrl?.searchParams.get('redirect_uri') === dcrCallback);
   check('DCR registration uses the local callback', JSON.stringify((fake as any).lastRegistration?.redirect_uris) === JSON.stringify([dcrCallback]));
+  check('DCR ?error= with its state -> authError', (await browserGet(`/api/mcp/opencode-oauth/local-callback?error=access_denied&state=${encodeURIComponent(dcrUrl!.searchParams.get('state')!)}`)) === 400
+    && (await listed('fake-dcr'))?.authError === 'access_denied');
+  const forged = Buffer.from(JSON.stringify({ mcp: 'notion', nonce: 'x' })).toString('base64');
+  check('?error= with an unknown state flags nothing', (await browserGet(`/api/mcp/opencode-oauth/local-callback?error=boom&state=${encodeURIComponent(forged)}`)) === 400
+    && !(await listed('notion'))?.authError);
+
+  // ── Custom MCP with a header: encrypted at rest, never returned, sent on registration ──
+  const headerValue = 'Bearer custom-header-secret-1234';
+  const addHdr = await req('POST', '/api/mcp/custom', { name: 'Hdr MCP', url: `${fakeBase}/hdr`, headers: { Authorization: headerValue } });
+  check('add custom MCP with header -> 200, no auth step', addHdr.status === 200 && addHdr.body.authRequired === false);
+  check('header value not in the add response', !addHdr.raw.includes(headerValue));
+  const customList = await req('GET', '/api/mcp/custom');
+  const hdrRow = customList.body.mcps.find((m: any) => m.id === 'hdr-mcp');
+  check('GET custom MCPs: header name + set flag, no value', !customList.raw.includes(headerValue) && JSON.stringify(hdrRow?.headers) === JSON.stringify([{ name: 'Authorization', set: true }]));
+  check('GET custom MCPs: legacy env value not returned', !customList.raw.includes(legacyEnvValue));
+  check('header value not in /mcp/all', !(await req('GET', '/api/mcp/all')).raw.includes(headerValue));
+  check('header value not plaintext anywhere in the data dir', !filesContain(dataDir, headerValue) && !filesContain(dataDir, 'custom-header-secret'));
+  check('header-only custom MCP is connected', (await listed('hdr-mcp'))?.connected === true);
+  check('bad header name -> 400', (await req('POST', '/api/mcp/custom', { name: 'Bad', url: `${fakeBase}/b`, headers: { 'Bad Name': 'v' } })).status === 400);
+  check('header value with CRLF -> 400', (await req('POST', '/api/mcp/custom', { name: 'Bad', url: `${fakeBase}/b`, headers: { X: 'a\r\nb' } })).status === 400);
+  await runWithUserDb(slug, () => connectMcpIfNeeded(fakeSession, 'hdr-mcp'));
+  const hdrCfg = added.find((b) => b.name === 'hdr-mcp')?.config;
+  check('custom header reaches the opencode MCP registration', hdrCfg?.type === 'remote' && hdrCfg?.oauth === false && hdrCfg?.headers?.Authorization === headerValue);
+
+  // ── Custom MCP on a server with OAuth metadata: DCR + local callback, connected only after sign-in ──
+  const addOauth = await req('POST', '/api/mcp/custom', { name: 'OAuth MCP', url: `${fakeBase}/mcp2` });
+  check('add custom MCP on an OAuth server -> authRequired', addOauth.status === 200 && addOauth.body.authRequired === true);
+  check('OAuth custom MCP not connected before sign-in', (await listed('oauth-mcp'))?.connected === false && (await listed('oauth-mcp'))?.authType === 'oauth');
+  const oc = await req('POST', '/api/mcp/oauth-mcp/connect', {});
+  const ocUrl = oc.body.authUrl ? new URL(oc.body.authUrl) : null;
+  check('OAuth custom MCP connect -> DCR authorize URL on the local callback', oc.body.error === 'auth_required' && ocUrl?.origin + ocUrl!.pathname === `${fakeBase}/authorize` && ocUrl?.searchParams.get('redirect_uri') === dcrCallback && ocUrl?.searchParams.get('code_challenge_method') === 'S256');
+  check('OAuth callback -> 200', (await browserGet(`/api/mcp/opencode-oauth/local-callback?code=abc&state=${encodeURIComponent(ocUrl!.searchParams.get('state')!)}`)) === 200);
+  check('token request carried the PKCE verifier', !!(fake as any).tokenBodies?.find((t: any) => t.url === '/token')?.body.get('code_verifier'));
+  check('OAuth custom MCP connected after sign-in', (await listed('oauth-mcp'))?.connected === true);
+  await runWithUserDb(slug, () => connectMcpIfNeeded(fakeSession, 'oauth-mcp'));
+  check('OAuth custom MCP registration sends the access token', added.find((b) => b.name === 'oauth-mcp')?.config?.headers?.Authorization === 'Bearer oauth-access-token');
+  check('custom-mcps.json 0600 after writes', mode(legacyFile) === 0o600);
 
   await app.close();
   fake.close();

@@ -10,9 +10,10 @@ import { saveConnectorAuthData, hasConnectorAuthData, getConnectorAuthData } fro
 import { getUserPaths, getUserDataDir } from '../../config.js';
 import { getLocalIdentity } from '../../auth/localTokenValidator.js';
 import { getActiveUsername } from '../storage/database.js';
-import { safeReadJSON, safeWriteJSON } from '../storage/storage.js';
+import { safeReadJSON, writeJSONAtomic } from '../storage/storage.js';
+import { encrypt, decrypt } from '../../lib/encryption.js';
 import { getAnySessionWithClient } from '../session/sessionManager.js';
-import { createLogger } from '../../utils/logger.js';
+import { createLogger, errMsg } from '../../utils/logger.js';
 import { backendSecret, PROJECT_ROOT } from '../../config/env.js';
 import { resolveOpenComputerUseBinary } from './openComputerUseBinary.js';
 import type { GoogleCapabilityMap } from './googlePreflight.js';
@@ -182,13 +183,14 @@ const getCustomOAuthStateSecret = (): string => {
 
 // Outstanding state ids (jti -> expiry ms). A state is accepted once: verify deletes it.
 const CUSTOM_OAUTH_STATE_TTL_MS = 10 * 60 * 1000;
-const pendingCustomOAuthStates = new Map<string, number>();
+// The PKCE verifier stays here, server-side; only its S256 challenge goes out.
+const pendingCustomOAuthStates = new Map<string, { exp: number; codeVerifier?: string }>();
 
-export const buildCustomOAuthState = (mcpId: string, userId?: string): string => {
+export const buildCustomOAuthState = (mcpId: string, userId?: string, codeVerifier?: string): string => {
   const now = Date.now();
-  for (const [id, exp] of pendingCustomOAuthStates) if (exp < now) pendingCustomOAuthStates.delete(id);
+  for (const [id, { exp }] of pendingCustomOAuthStates) if (exp < now) pendingCustomOAuthStates.delete(id);
   const jti = crypto.randomUUID();
-  pendingCustomOAuthStates.set(jti, now + CUSTOM_OAUTH_STATE_TTL_MS);
+  pendingCustomOAuthStates.set(jti, { exp: now + CUSTOM_OAUTH_STATE_TTL_MS, codeVerifier });
   const claims = { kind: CUSTOM_OAUTH_STATE_KIND, mcp: mcpId, userId, jti };
   const options: SignOptions = { algorithm: 'HS256', expiresIn: CUSTOM_OAUTH_STATE_EXPIRY };
   return jwt.sign(claims, getCustomOAuthStateSecret(), options);
@@ -197,15 +199,16 @@ export const buildCustomOAuthState = (mcpId: string, userId?: string): string =>
 // Returns { mcp, userId } from a valid signed state, or null if the state is
 // forged, tampered, expired, or already used (one-time). userId is undefined when the flow initiator had
 // no session (callback then falls back to the browser cookie).
-export const verifyCustomOAuthState = (state: string): { mcp: string; userId?: string } | null => {
+export const verifyCustomOAuthState = (state: string): { mcp: string; userId?: string; codeVerifier?: string } | null => {
   try {
     const decoded = jwt.verify(state, getCustomOAuthStateSecret(), { algorithms: ['HS256'] });
     if (typeof decoded !== 'object' || decoded === null) return null;
     const claims = decoded as Record<string, unknown>;
     if (claims.kind !== CUSTOM_OAUTH_STATE_KIND) return null;
     if (typeof claims.mcp !== 'string') return null;
-    if (typeof claims.jti !== 'string' || !pendingCustomOAuthStates.delete(claims.jti)) return null;
-    return { mcp: claims.mcp, userId: typeof claims.userId === 'string' ? claims.userId : undefined };
+    const pending = typeof claims.jti === 'string' ? pendingCustomOAuthStates.get(claims.jti) : undefined;
+    if (!pending || !pendingCustomOAuthStates.delete(claims.jti as string)) return null;
+    return { mcp: claims.mcp, userId: typeof claims.userId === 'string' ? claims.userId : undefined, codeVerifier: pending.codeVerifier };
   } catch {
     return null;
   }
@@ -226,14 +229,52 @@ const getGoogleWorkspaceTempPaths = (username: string): { oauthKeysPath: string;
   };
 };
 
+// On disk a row's env + header values live in one AES-GCM blob (`secrets`).
+// Older files kept `env` and a never-working OAuth `clientId`/`clientSecret` in plaintext.
+type StoredCustomMCP = Omit<CustomMCPConfig, 'env' | 'headers'> & {
+  secrets?: string;
+  env?: Record<string, string>;
+  clientId?: string;
+  clientSecret?: string;
+};
+
 const loadStoredCustomMCPs = (username: string): Record<string, CustomMCPConfig> => {
   const userPaths = getUserPaths(username);
-  return safeReadJSON<Record<string, CustomMCPConfig>>(userPaths.customMcpsPath, {});
+  const stored = safeReadJSON<Record<string, StoredCustomMCP>>(userPaths.customMcpsPath, {});
+  const configs: Record<string, CustomMCPConfig> = {};
+  let hasPlaintext = false;
+  for (const [id, row] of Object.entries(stored)) {
+    const { secrets, env, clientId, clientSecret, ...rest } = row;
+    if (env || clientId || clientSecret || rest.authType === 'custom_oauth') hasPlaintext = true;
+    let decrypted: { env?: Record<string, string>; headers?: Record<string, string> } = {};
+    if (secrets) {
+      try { decrypted = JSON.parse(decrypt(secrets)); } catch { log.warn(`Could not decrypt secrets of custom MCP ${id}`); }
+    }
+    configs[id] = {
+      ...rest,
+      authType: rest.authType === 'custom_oauth' ? 'none' : rest.authType,
+      ...(decrypted.env || env ? { env: decrypted.env || env } : {}),
+      ...(decrypted.headers ? { headers: decrypted.headers } : {}),
+    };
+  }
+  if (hasPlaintext) {
+    try {
+      saveStoredCustomMCPs(username, configs);
+      log.info('Encrypted plaintext custom MCP secrets');
+    } catch (err) {
+      log.error('Could not rewrite custom MCPs encrypted:', errMsg(err));
+    }
+  }
+  return configs;
 };
 
 const saveStoredCustomMCPs = (username: string, customMcpConfigs: Record<string, CustomMCPConfig>): void => {
   const userPaths = getUserPaths(username);
-  safeWriteJSON(userPaths.customMcpsPath, customMcpConfigs);
+  const rows: Record<string, StoredCustomMCP> = {};
+  for (const [id, { env, headers, ...rest }] of Object.entries(customMcpConfigs)) {
+    rows[id] = env || headers ? { ...rest, secrets: encrypt(JSON.stringify({ env, headers })) } : rest;
+  }
+  writeJSONAtomic(userPaths.customMcpsPath, rows, 0o600);
 };
 
 const toRuntimeMcpAuthConfig = (customMcpConfig: CustomMCPConfig): MCPAuthConfig => {
@@ -243,10 +284,10 @@ const toRuntimeMcpAuthConfig = (customMcpConfig: CustomMCPConfig): MCPAuthConfig
     url: customMcpConfig.url,
     type: customMcpConfig.type,
     authType: customMcpConfig.authType,
-    clientId: customMcpConfig.clientId,
-    clientSecret: customMcpConfig.clientSecret,
     command: customMcpConfig.command,
     env: customMcpConfig.env,
+    headers: customMcpConfig.headers,
+    isCustom: true,
   };
 };
 
@@ -283,43 +324,49 @@ export const getMCPAuthConfig = (mcpId: string): MCPAuthConfig | null => {
 
 export const getAllMCPConfigs = (): Record<string, MCPAuthConfig> => runtimeMcpAuthConfigs;
 
-export const requiresCustomOAuth = (mcpId: string): boolean => {
-  return runtimeMcpAuthConfigs[mcpId]?.authType === 'custom_oauth';
-};
-
 export const requiresAuth = (mcpId: string): boolean => {
   const authType = runtimeMcpAuthConfigs[mcpId]?.authType;
   return authType !== 'none' && authType !== 'mcp_url';
 };
 
-// Bearer header for a remote MCP from what the user saved: the API key / PAT
-// (api_key, e.g. GitHub) or the OAuth access token (custom_oauth / opencode_oauth).
+// Headers for a remote MCP: a custom connector's own headers, plus a Bearer
+// from what the user saved: the API key / PAT (api_key, e.g. GitHub) or the
+// OAuth access token (opencode_oauth).
 export const remoteMcpAuthHeaders = async (
   userId: string,
   config: MCPAuthConfig,
 ): Promise<Record<string, string> | undefined> => {
-  const creds = (await getConnectorAuthData(userId, config.id))?.credentials;
-  const token = config.authType === 'api_key' ? creds?.apiKey : creds?.accessToken;
-  return token ? { Authorization: `Bearer ${token}` } : undefined;
+  const headers: Record<string, string> = { ...config.headers };
+  if (config.authType === 'api_key' || config.authType === 'opencode_oauth') {
+    const creds = (await getConnectorAuthData(userId, config.id))?.credentials;
+    const token = config.authType === 'api_key' ? creds?.apiKey : creds?.accessToken;
+    if (token) headers.Authorization = `Bearer ${token}`;
+  }
+  return Object.keys(headers).length ? headers : undefined;
 };
 
-// Every OAuth client is the user's own: Google Workspace uses the BYOK keys
-// saved for it, custom MCPs carry the Client ID/Secret the user entered.
+// The only custom_oauth connector is Google Workspace, on the user's own (BYOK) client.
 const resolveOAuthCredentials = async (
   mcpId: string,
   userId?: string,
 ): Promise<{ clientId?: string; clientSecret?: string }> => {
-  const config = runtimeMcpAuthConfigs[mcpId];
-  if (!config) return {};
-
-  if (mcpId === GOOGLE_CONNECTOR_ID) {
-    if (!userId) return {};
-    const stored = await getConnectorAuthData(userId, GOOGLE_CONNECTOR_ID);
-    return { clientId: stored?.byok?.clientId, clientSecret: stored?.byok?.clientSecret };
-  }
-
-  return { clientId: config.clientId, clientSecret: config.clientSecret };
+  if (mcpId !== GOOGLE_CONNECTOR_ID || !userId) return {};
+  const stored = await getConnectorAuthData(userId, GOOGLE_CONNECTOR_ID);
+  return { clientId: stored?.byok?.clientId, clientSecret: stored?.byok?.clientSecret };
 };
+
+export function generatePKCE(): { codeVerifier: string; codeChallenge: string } {
+  const codeVerifier = crypto.randomBytes(32).toString('base64url');
+  const codeChallenge = crypto.createHash('sha256').update(codeVerifier).digest('base64url');
+  return { codeVerifier, codeChallenge };
+}
+
+// Last OAuth failure per connector, read by the desktop's connect poll.
+// In memory: a restart drops it, and with it any pending flow.
+const connectorAuthErrors = new Map<string, string>();
+export const setConnectorAuthError = (mcpId: string, message: string): void => { connectorAuthErrors.set(mcpId, message); };
+export const clearConnectorAuthError = (mcpId: string): void => { connectorAuthErrors.delete(mcpId); };
+export const getConnectorAuthError = (mcpId: string): string | undefined => connectorAuthErrors.get(mcpId);
 
 export const generateCustomOAuthUrl = async (mcpId: string, callbackUrl: string, userId?: string): Promise<string | null> => {
   const config = runtimeMcpAuthConfigs[mcpId];
@@ -336,10 +383,14 @@ export const generateCustomOAuthUrl = async (mcpId: string, callbackUrl: string,
     return null;
   }
 
+  const { codeVerifier, codeChallenge } = generatePKCE();
+  clearConnectorAuthError(mcpId);
   const url = new URL(config.authorizationUrl);
   url.searchParams.set('client_id', clientId);
   url.searchParams.set('redirect_uri', callbackUrl);
-  url.searchParams.set('state', buildCustomOAuthState(mcpId, userId));
+  url.searchParams.set('state', buildCustomOAuthState(mcpId, userId, codeVerifier));
+  url.searchParams.set('code_challenge', codeChallenge);
+  url.searchParams.set('code_challenge_method', 'S256');
 
   if (config.scopes?.length) {
     url.searchParams.set('scope', config.scopes.join(' '));
@@ -367,6 +418,7 @@ export const exchangeCodeForToken = async (
   code: string,
   callbackUrl: string,
   userId?: string,
+  codeVerifier?: string,
 ): Promise<{ accessToken: string; refreshToken?: string; tokenType?: string; scope?: string; expiresIn?: number; errorCode?: string; errorDescription?: string } | null> => {
   const config = runtimeMcpAuthConfigs[mcpId];
 
@@ -385,6 +437,7 @@ export const exchangeCodeForToken = async (
       code,
       redirect_uri: callbackUrl,
       grant_type: 'authorization_code',
+      ...(codeVerifier ? { code_verifier: codeVerifier } : {}),
     };
 
     const useFormEncoding = config.tokenContentType === 'form';
@@ -489,12 +542,8 @@ export const getGoogleWorkspaceCredentialPaths = async (userId: string): Promise
   const slug = getActiveUsername() ?? getLocalIdentity().slug;
   const { oauthKeysPath, credentialsPath } = getGoogleWorkspaceTempPaths(slug);
 
-  if (authData?.oauthKeys) {
-    fs.writeFileSync(oauthKeysPath, JSON.stringify(authData.oauthKeys, null, 2));
-  }
-  if (authData?.credentials) {
-    fs.writeFileSync(credentialsPath, JSON.stringify(authData.credentials, null, 2));
-  }
+  if (authData?.oauthKeys) writeJSONAtomic(oauthKeysPath, authData.oauthKeys);
+  if (authData?.credentials) writeJSONAtomic(credentialsPath, authData.credentials);
 
   return { oauthKeysPath, credentialsPath };
 };
@@ -565,11 +614,10 @@ export const addCustomMCP = (username: string, options: {
   command?: string;
   args?: string[];
   env?: Record<string, string>;
-  clientId?: string;
-  clientSecret?: string;
+  headers?: Record<string, string>;
+  authType: MCPAuthType;
 }): CustomMCPConfig => {
   const customMcpId = slugify(options.name);
-  const authType: MCPAuthType = options.clientId && options.clientSecret ? 'custom_oauth' : 'none';
   const isLocal = !!options.command;
   const type: 'local' | 'remote' = isLocal ? 'local' : 'remote';
   const command = isLocal ? [options.command!, ...(options.args || [])] : undefined;
@@ -579,11 +627,10 @@ export const addCustomMCP = (username: string, options: {
     name: options.name,
     url: options.url,
     type,
-    authType,
-    clientId: options.clientId,
-    clientSecret: options.clientSecret,
+    authType: options.authType,
     command,
     env: options.env,
+    headers: options.headers,
     isCustom: true,
     addedAt: new Date().toISOString(),
   };
@@ -600,7 +647,7 @@ export const addCustomMCP = (username: string, options: {
 
 export const updateCustomMCP = (username: string, id: string, updates: {
   name?: string; url?: string; command?: string; args?: string[];
-  env?: Record<string, string>; clientId?: string; clientSecret?: string;
+  env?: Record<string, string>; headers?: Record<string, string>; authType?: MCPAuthType;
 }): CustomMCPConfig | null => {
   const storedCustomMcpConfigs = loadStoredCustomMCPs(username);
   if (!storedCustomMcpConfigs[id]) return null;
@@ -608,16 +655,15 @@ export const updateCustomMCP = (username: string, id: string, updates: {
   const existingConfig = storedCustomMcpConfigs[id];
   if (updates.name !== undefined) existingConfig.name = updates.name;
   if (updates.url !== undefined) existingConfig.url = updates.url;
-  if (updates.clientId !== undefined) existingConfig.clientId = updates.clientId;
-  if (updates.clientSecret !== undefined) existingConfig.clientSecret = updates.clientSecret;
   if (updates.command !== undefined) {
     existingConfig.command = [updates.command, ...(updates.args || [])];
   } else if (updates.args !== undefined && existingConfig.command?.length) {
     existingConfig.command = [existingConfig.command[0], ...updates.args];
   }
   if (updates.env !== undefined) existingConfig.env = updates.env;
+  if (updates.headers !== undefined) existingConfig.headers = updates.headers;
+  if (updates.authType !== undefined) existingConfig.authType = updates.authType;
 
-  existingConfig.authType = existingConfig.clientId && existingConfig.clientSecret ? 'custom_oauth' : 'none';
   existingConfig.type = existingConfig.command?.length ? 'local' : 'remote';
 
   storedCustomMcpConfigs[id] = existingConfig;

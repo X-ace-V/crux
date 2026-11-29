@@ -2,8 +2,10 @@
 // Custom MCP CRUD routes (add, list, update, delete user-defined connectors).
 
 import type { FastifyRequest, FastifyReply } from 'fastify';
-import { markConnectorConnected, disconnectConnector } from '../../services/mcp/connectors.js';
-import { getMCPAuthConfig, MCP_AUTH_CONFIGS, isCustomMCP, addCustomMCP, getCustomMCPs, updateCustomMCP, removeCustomMCP } from '../../services/mcp/mcpAuth.js';
+import { markConnectorConnected, disconnectConnector, isConnectorConnected } from '../../services/mcp/connectors.js';
+import { MCP_AUTH_CONFIGS, isCustomMCP, addCustomMCP, getCustomMCPs, updateCustomMCP, removeCustomMCP } from '../../services/mcp/mcpAuth.js';
+import type { MCPAuthType } from '../../services/mcp/mcpAuth.js';
+import { fetchOAuthMetadata } from './oauthFlows.js';
 import { log, getActiveClient } from './shared.js';
 import type { MCPParams } from '../../types/routes.js';
 
@@ -13,8 +15,7 @@ interface AddCustomMCPBody {
   command?: string;
   args?: string[];
   env?: Record<string, string>;
-  clientId?: string;
-  clientSecret?: string;
+  headers?: Record<string, string>;
 }
 
 interface UpdateCustomMCPBody {
@@ -23,14 +24,46 @@ interface UpdateCustomMCPBody {
   command?: string;
   args?: string[];
   env?: Record<string, string>;
-  clientId?: string;
-  clientSecret?: string;
+  headers?: Record<string, string>;
 }
 
-// Strip clientSecret/command from API responses — internal-only fields
+// Env and header values never leave the backend: only their names, and whether a value is set.
+const namesOnly = (values?: Record<string, string>) =>
+  Object.entries(values || {}).map(([name, value]) => ({ name, set: !!value }));
+
 const sanitizeCustomMCP = (mcp: any) => {
-  const { clientSecret, command, ...rest } = mcp;
-  return rest;
+  const { command, env, headers, ...rest } = mcp;
+  return { ...rest, env: namesOnly(env), headers: namesOnly(headers) };
+};
+
+const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
+
+// undefined = absent, null = invalid.
+const parseHeaders = (headers: unknown): Record<string, string> | undefined | null => {
+  if (headers === undefined) return undefined;
+  if (typeof headers !== 'object' || headers === null || Array.isArray(headers)) return null;
+  const out: Record<string, string> = {};
+  for (const [name, value] of Object.entries(headers)) {
+    if (!HEADER_NAME.test(name) || typeof value !== 'string' || /[\r\n\0]/.test(value)) return null;
+    out[name] = value;
+  }
+  return out;
+};
+
+const isHttpUrl = (url: string): boolean => {
+  try { return ['http:', 'https:'].includes(new URL(url).protocol); } catch { return false; }
+};
+
+// A remote server without headers gets OAuth (DCR + PKCE, like Notion/Canva)
+// when it advertises the metadata; otherwise it needs no auth.
+const detectAuthType = async (url: string | undefined, headers: Record<string, string> | undefined): Promise<MCPAuthType> => {
+  if (!url || (headers && Object.keys(headers).length)) return 'none';
+  try {
+    const m = await fetchOAuthMetadata(url);
+    return m?.authorization_endpoint && m?.token_endpoint && m?.registration_endpoint ? 'opencode_oauth' : 'none';
+  } catch {
+    return 'none';
+  }
 };
 
 export const addCustomMCPRoute = async (
@@ -40,13 +73,20 @@ export const addCustomMCPRoute = async (
   const userId = (req as any).authUser?.id;
   const username = (req as any).authUser?.slug;
   if (!userId) return reply.code(401).send({ error: 'Authentication required' });
-  const { name, url, command, args, env, clientId, clientSecret } = req.body || {};
+  const { name, url, command, args, env } = req.body || {};
+  const headers = parseHeaders(req.body?.headers);
 
   if (!name) {
     return reply.code(400).send({ error: 'name is required' });
   }
   if (!url && !command) {
     return reply.code(400).send({ error: 'Either url or command is required' });
+  }
+  if (url && !isHttpUrl(url)) {
+    return reply.code(400).send({ error: 'URL must start with http:// or https://' });
+  }
+  if (headers === null) {
+    return reply.code(400).send({ error: 'Headers must be name/value text pairs' });
   }
 
   const id = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
@@ -55,10 +95,12 @@ export const addCustomMCPRoute = async (
   }
 
   try {
-    const config = addCustomMCP(username, { name, url, command, args, env, clientId, clientSecret });
-    await markConnectorConnected(userId, id);
+    const authType = command ? 'none' : await detectAuthType(url, headers);
+    const config = addCustomMCP(username, { name, url, command, args, env, headers, authType });
+    // An OAuth server is connected by its callback, once the user signs in.
+    if (authType === 'none') await markConnectorConnected(userId, id);
 
-    return { success: true, mcp: sanitizeCustomMCP(config) };
+    return { success: true, mcp: sanitizeCustomMCP(config), authRequired: authType !== 'none' };
   } catch (err) {
     log.error('Add custom MCP error:', err);
     return reply.code(500).send({ error: 'Failed to add custom MCP' });
@@ -84,18 +126,38 @@ export const updateCustomMCPRoute = async (
   const userId = (req as any).authUser?.id;
   const username = (req as any).authUser?.slug;
   if (!userId) return reply.code(401).send({ error: 'Authentication required' });
-  const { name, url, command, args, env, clientId, clientSecret } = req.body || {};
+  const { name, url, command, args, env } = req.body || {};
+  const headers = parseHeaders(req.body?.headers);
 
-  if (!isCustomMCP(username, id)) {
+  const existing = getCustomMCPs(username).find((m) => m.id === id);
+  if (!existing) {
     return reply.code(404).send({ error: `Custom MCP not found: ${id}` });
   }
+  if (url && !isHttpUrl(url)) {
+    return reply.code(400).send({ error: 'URL must start with http:// or https://' });
+  }
+  if (headers === null) {
+    return reply.code(400).send({ error: 'Headers must be name/value text pairs' });
+  }
 
-  const updated = updateCustomMCP(username, id, { name, url, command, args, env, clientId, clientSecret });
+  const urlChanged = url !== undefined && url !== existing.url;
+  let authType = existing.authType;
+  if (existing.type === 'remote' && !command && (urlChanged || headers !== undefined)) {
+    authType = await detectAuthType(url ?? existing.url, headers ?? existing.headers);
+  }
+
+  const updated = updateCustomMCP(username, id, { name, url, command, args, env, headers, authType });
   if (!updated) {
     return reply.code(500).send({ error: 'Failed to update custom MCP' });
   }
 
-  return { success: true, mcp: sanitizeCustomMCP(updated) };
+  // Tokens belong to the server they came from: a new URL or auth mode signs in again.
+  if (urlChanged || authType !== existing.authType) {
+    await disconnectConnector(userId, id);
+    if (authType === 'none') await markConnectorConnected(userId, id);
+  }
+
+  return { success: true, mcp: sanitizeCustomMCP(updated), authRequired: authType !== 'none' && !(await isConnectorConnected(userId, id)) };
 };
 
 export const deleteCustomMCPRoute = async (

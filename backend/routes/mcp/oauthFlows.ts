@@ -2,10 +2,9 @@
 // OAuth infrastructure (DCR + PKCE) and OAuth route handlers for MCP connectors.
 
 import type { FastifyRequest, FastifyReply } from 'fastify';
-import crypto from 'crypto';
 import axios from 'axios';
 import { markConnectorConnected, saveConnectorAuthData } from '../../services/mcp/connectors.js';
-import { getMCPAuthConfig, exchangeCodeForToken, saveGoogleCredentials, verifyCustomOAuthState } from '../../services/mcp/mcpAuth.js';
+import { getMCPAuthConfig, exchangeCodeForToken, saveGoogleCredentials, verifyCustomOAuthState, setConnectorAuthError } from '../../services/mcp/mcpAuth.js';
 import { runPreflightAfterConnect } from './googleByok.js';
 import { authResultPage } from '../../utils/authPages.js';
 import { getLocalBackendUrl } from '../../utils/localBackendUrl.js';
@@ -77,12 +76,6 @@ export async function performDCR(
   };
 }
 
-export function generatePKCE(): { codeVerifier: string; codeChallenge: string } {
-  const codeVerifier = crypto.randomBytes(32).toString('base64url');
-  const codeChallenge = crypto.createHash('sha256').update(codeVerifier).digest('base64url');
-  return { codeVerifier, codeChallenge };
-}
-
 // Both callbacks terminate on this local backend's loopback address (paths
 // registered in routes/local.ts and exempted in auth/localRequestGuard.ts).
 export function getOAuthCallbackUrl(_mcpId?: string): string {
@@ -91,6 +84,23 @@ export function getOAuthCallbackUrl(_mcpId?: string): string {
 
 export const getCustomOAuthCallbackUrl = (): string =>
   `${getLocalBackendUrl()}/api/mcp/google/oauth/callback`;
+
+// One-time: the flow is removed whether or not it matches. The state is
+// unsigned base64, so only the stored flow says which connector this is.
+const takePendingOAuthFlow = (stateParam: string): PendingOAuthFlow | null => {
+  let decoded: { mcp?: unknown; nonce?: unknown };
+  try {
+    decoded = JSON.parse(Buffer.from(stateParam, 'base64').toString('utf-8'));
+  } catch {
+    return null;
+  }
+  if (typeof decoded?.nonce !== 'string') return null;
+  const pending = pendingOAuthFlows.get(decoded.nonce);
+  if (!pending) return null;
+  pendingOAuthFlows.delete(decoded.nonce);
+  if (Date.now() - pending.createdAt > OAUTH_FLOW_TTL_MS || decoded.mcp !== pending.mcpId) return null;
+  return pending;
+};
 
 // ── Route Handlers ──
 
@@ -101,8 +111,14 @@ export const mcpOAuthCallbackRoute = async (
 ) => {
   const { code, state: stateParam, error } = req.query;
 
+  // Verify the HMAC-signed state (mints a forged victim userId otherwise —
+  // OAuth account fixation). Reject tampered/expired/forged states.
+  const verifiedState = typeof stateParam === 'string' ? verifyCustomOAuthState(stateParam) : null;
+
   if (error) {
     log.error('OAuth auth error:', error);
+    // Only a state we issued may flag a connector, so a stray link can't.
+    if (verifiedState) setConnectorAuthError(verifiedState.mcp, String(error));
     return reply.code(400).type('text/html').send(authResultPage('error', error));
   }
 
@@ -110,9 +126,6 @@ export const mcpOAuthCallbackRoute = async (
     return reply.code(400).send({ error: 'Missing authorization code or state' });
   }
 
-  // Verify the HMAC-signed state (mints a forged victim userId otherwise —
-  // OAuth account fixation). Reject tampered/expired/forged states.
-  const verifiedState = verifyCustomOAuthState(stateParam);
   if (!verifiedState) {
     return reply.code(400).send({ error: 'Invalid state parameter' });
   }
@@ -137,7 +150,7 @@ export const mcpOAuthCallbackRoute = async (
   const callbackUrl = getCustomOAuthCallbackUrl();
 
   try {
-    const tokens = await exchangeCodeForToken(mcpId, code, callbackUrl, userId);
+    const tokens = await exchangeCodeForToken(mcpId, code, callbackUrl, userId, verifiedState.codeVerifier);
     if (!tokens) {
       throw new Error('Token exchange returned null');
     }
@@ -154,28 +167,14 @@ export const mcpOAuthCallbackRoute = async (
       throw new Error('Token exchange did not return an access token');
     }
 
-    const credentialsPayload = config.type === 'local'
-      ? {
-          access_token: tokens.accessToken,
-          refresh_token: tokens.refreshToken || '',
-          scope: tokens.scope || '',
-          token_type: tokens.tokenType || 'Bearer',
-          expiry_date: tokens.expiresIn ? Date.now() + tokens.expiresIn * 1000 : Date.now() + DEFAULT_TOKEN_EXPIRY_MS,
-        }
-      : {
-          credentials: {
-            accessToken: tokens.accessToken,
-            refreshToken: tokens.refreshToken || '',
-            tokenType: tokens.tokenType || 'Bearer',
-            expiresAt: tokens.expiresIn ? Date.now() + tokens.expiresIn * 1000 : undefined,
-          },
-        };
-
-    if (config.type === 'local') {
-      await saveGoogleCredentials(userId, credentialsPayload as any);
-    } else {
-      await saveConnectorAuthData(userId, mcpId, credentialsPayload as any);
-    }
+    // custom_oauth is Google Workspace only (a local server reading these tokens from disk).
+    await saveGoogleCredentials(userId, {
+      access_token: tokens.accessToken,
+      refresh_token: tokens.refreshToken || '',
+      scope: tokens.scope || '',
+      token_type: tokens.tokenType || 'Bearer',
+      expiry_date: tokens.expiresIn ? Date.now() + tokens.expiresIn * 1000 : Date.now() + DEFAULT_TOKEN_EXPIRY_MS,
+    } as any);
 
     await markConnectorConnected(userId, mcpId);
     log.info(`OAuth: ${mcpId} connected successfully`);
@@ -191,6 +190,7 @@ export const mcpOAuthCallbackRoute = async (
   } catch (err) {
     const detail = (err as Error)?.message || 'Unknown error';
     log.error(`OAuth: Token exchange failed for ${mcpId}:`, detail);
+    setConnectorAuthError(mcpId, detail);
     return reply.code(400).type('text/html').send(authResultPage('error', detail));
   }
 };
@@ -201,34 +201,18 @@ export const opencodeOAuthCallbackRoute = async (
   reply: FastifyReply,
 ) => {
   const { code, state: stateParam, error } = req.query;
+  const pending = typeof stateParam === 'string' ? takePendingOAuthFlow(stateParam) : null;
 
   if (error) {
     log.error('OpenCode OAuth auth error:', error);
+    if (pending) setConnectorAuthError(pending.mcpId, String(error));
     return reply.code(400).type('text/html').send(authResultPage('error', error));
   }
 
   if (!code || !stateParam) {
     return reply.code(400).send({ error: 'Missing authorization code or state' });
   }
-
-  let stateMcpId: unknown;
-  let stateNonce: string;
-  try {
-    const decoded = JSON.parse(Buffer.from(stateParam, 'base64').toString('utf-8'));
-    stateMcpId = decoded.mcp;
-    stateNonce = decoded.nonce;
-  } catch {
-    return reply.code(400).send({ error: 'Invalid state parameter' });
-  }
-
-  const pending = pendingOAuthFlows.get(stateNonce);
-  if (!pending || Date.now() - pending.createdAt > OAUTH_FLOW_TTL_MS) {
-    if (pending) pendingOAuthFlows.delete(stateNonce);
-    return reply.code(400).send({ error: 'Invalid or expired OAuth state. Please try connecting again.' });
-  }
-  pendingOAuthFlows.delete(stateNonce);
-  // The state is unsigned base64, so only the stored flow says which connector this is.
-  if (stateMcpId !== pending.mcpId) {
+  if (!pending) {
     return reply.code(400).send({ error: 'Invalid or expired OAuth state. Please try connecting again.' });
   }
   const mcpId = pending.mcpId;
@@ -296,6 +280,7 @@ export const opencodeOAuthCallbackRoute = async (
       `OpenCode OAuth token exchange failed for ${mcpId}:`,
       typeof detail === 'string' ? detail : JSON.stringify(detail),
     );
+    setConnectorAuthError(mcpId, 'Could not exchange authorization code for tokens.');
     return reply.code(400).type('text/html').send(authResultPage('error', 'Could not exchange authorization code for tokens.'));
   }
 };

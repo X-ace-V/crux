@@ -37,6 +37,8 @@ export interface MCPInfo {
   capabilities?: Record<string, { status: string; message: string; fixUrl?: string }>;
   byokRequired?: boolean;
   hasByok?: boolean;
+  // Last OAuth failure for this connector (cleared when a new sign-in starts).
+  authError?: string;
 }
 
 // ── Auth Types ──
@@ -51,8 +53,9 @@ export interface MCPAuthConfig {
   type?: 'local' | 'remote';
   command?: string[];
   env?: Record<string, string>;
-  clientId?: string;
-  clientSecret?: string;
+  // Extra HTTP headers for a remote MCP (custom connectors), e.g. Authorization.
+  headers?: Record<string, string>;
+  isCustom?: boolean;
   authorizationUrl?: string;
   tokenUrl?: string;
   scopes?: string[];
@@ -69,10 +72,9 @@ export interface CustomMCPConfig {
   url?: string;
   type: 'remote' | 'local';
   authType: MCPAuthType;
-  clientId?: string;
-  clientSecret?: string;
   command?: string[];
   env?: Record<string, string>;
+  headers?: Record<string, string>;
   isCustom: true;
   addedAt: string;
 }

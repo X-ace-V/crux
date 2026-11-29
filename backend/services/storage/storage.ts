@@ -18,7 +18,7 @@ const log = createLogger('STORAGE');
 export const ensureParentDir = (filePath: string): void => {
   const dir = path.dirname(filePath);
   if (!fs.existsSync(dir)) {
-    fs.mkdirSync(dir, { recursive: true });
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   }
 };
 
@@ -28,8 +28,28 @@ export const ensureParentDir = (filePath: string): void => {
  */
 export const ensureCruxRootDir = (): void => {
   if (!fs.existsSync(CRUX_DATA_DIR)) {
-    fs.mkdirSync(CRUX_DATA_DIR, { recursive: true });
+    fs.mkdirSync(CRUX_DATA_DIR, { recursive: true, mode: 0o700 });
     log.info(`Created Crux root: ${CRUX_DATA_DIR}`);
+  }
+  restrictDataDirPermissions(CRUX_DATA_DIR);
+};
+
+// Older builds left the data root, user folders and their files (crux.db,
+// custom-mcps.json, ...) at the umask default (0755/0644): readable by other
+// local accounts. Owner-only from now on: dirs 0700, top-level files 0600.
+export const restrictDataDirPermissions = (root: string): void => {
+  const chmod = (p: string, mode: number) => {
+    try { fs.chmodSync(p, mode); } catch (err) { log.warn(`chmod ${mode.toString(8)} failed for ${path.basename(p)}:`, err); }
+  };
+  chmod(root, 0o700);
+  for (const top of fs.readdirSync(root, { withFileTypes: true })) {
+    const topPath = path.join(root, top.name);
+    if (top.isFile()) { chmod(topPath, 0o600); continue; }
+    if (!top.isDirectory()) continue;
+    chmod(topPath, 0o700);
+    for (const entry of fs.readdirSync(topPath, { withFileTypes: true })) {
+      if (entry.isFile()) chmod(path.join(topPath, entry.name), 0o600);
+    }
   }
 };
 
@@ -50,7 +70,7 @@ export const ensureUserDataDir = (username: string): void => {
 
   for (const dir of dirs) {
     if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir, { recursive: true });
+      fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     }
   }
   log.debug(`Ensured user directory: ${paths.userDir}`);
@@ -79,12 +99,12 @@ export const safeReadJSON = <T>(filePath: string, defaultValue: T): T => {
  * Never throws.
  */
 /** Atomic JSON write that throws on failure (safeWriteJSON logs and swallows). */
-export const writeJSONAtomic = (filePath: string, data: any, mode?: number): void => {
+export const writeJSONAtomic = (filePath: string, data: any, mode = 0o600): void => {
   ensureParentDir(filePath);
   // Write to a temp file in the same directory, then atomically rename over
   // the target so a crash mid-write can never leave a partial file.
   const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
-  fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2), mode === undefined ? undefined : { mode });
+  fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2), { mode });
   try {
     fs.renameSync(tmpPath, filePath);
   } catch (renameErr) {

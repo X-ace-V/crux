@@ -157,7 +157,7 @@ export async function connectMcpIfNeeded(sessionState: SessionState, mcpId: stri
       mcpAddConfig.environment = authConfig.env;
     }
     // SDK OAuth is CLI-only — inject our stored Bearer token instead
-    if ((authConfig.authType === 'custom_oauth' || authConfig.authType === 'opencode_oauth' || authConfig.authType === 'api_key') && !isLocal && userId) {
+    if ((authConfig.authType === 'opencode_oauth' || authConfig.authType === 'api_key' || authConfig.headers) && !isLocal && userId) {
       mcpAddConfig.oauth = false;
       const headers = await remoteMcpAuthHeaders(userId, authConfig);
       if (headers) mcpAddConfig.headers = headers;

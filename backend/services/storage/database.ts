@@ -1,6 +1,7 @@
 // services/database.ts — SQLite backend (better-sqlite3)
 import { AsyncLocalStorage } from 'node:async_hooks';
 import Database from 'better-sqlite3';
+import fs from 'fs';
 import { getUserPaths } from '../../config.js';
 import { ensureParentDir } from './storage.js';
 import { createLogger } from '../../utils/logger.js';
@@ -630,6 +631,8 @@ export const initDatabase = async (username?: string): Promise<void> => {
   const sqlitePath = getUserPaths(username).sqlitePath;
   ensureParentDir(sqlitePath);
   const newDb = new Database(sqlitePath);
+  // Owner-only; SQLite gives the -wal/-shm files the db file's mode.
+  fs.chmodSync(sqlitePath, 0o600);
 
   // Performance: WAL mode + busy timeout for concurrency
   newDb.pragma('journal_mode = WAL');

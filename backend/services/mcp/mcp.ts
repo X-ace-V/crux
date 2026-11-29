@@ -1,5 +1,5 @@
 // services/mcp/mcp.ts
-import { isConnectorConnected } from './connectors.js';
+import { isConnectorConnected, getConnectorAuthData } from './connectors.js';
 import {
   MCP_AUTH_CONFIGS,
   initCustomMCPs,
@@ -7,7 +7,9 @@ import {
   hasGoogleByokCredentials,
   hasGoogleWorkspaceCredentials,
   getGoogleCapabilities,
+  getConnectorAuthError,
 } from './mcpAuth.js';
+import type { MCPAuthConfig } from './mcpAuth.js';
 import { createLogger } from '../../utils/logger.js';
 import type { MCPServerConfig, MCPConfig, MCPInfo } from '../../types/mcp.js';
 
@@ -77,6 +79,15 @@ const enrichGoogleWorkspace = async (info: MCPInfo, userId?: string): Promise<MC
   };
 };
 
+// An api_key connector counts as connected only with a saved key: a GitHub row
+// left by the old OAuth flow holds just an accessToken, so it shows as
+// disconnected and Connect asks for a PAT.
+const isConnected = async (userId: string | undefined, id: string, authConfig: MCPAuthConfig): Promise<boolean> => {
+  if (!userId || !(await isConnectorConnected(userId, id))) return false;
+  if (authConfig.authType !== 'api_key') return true;
+  return !!(await getConnectorAuthData(userId, id))?.credentials?.apiKey;
+};
+
 // ── Public API ──
 
 // MCPs are added on demand through `client.mcp.add()` when a user connects them.
@@ -90,8 +101,7 @@ export const getConnectedMCPList = async (userId?: string, username?: string): P
   const connectedMcps: MCPInfo[] = [];
 
   for (const [id, authConfig] of Object.entries(MCP_AUTH_CONFIGS)) {
-    const connected = userId ? await isConnectorConnected(userId, id) : false;
-    if (!connected) continue;
+    if (!(await isConnected(userId, id, authConfig))) continue;
 
     const base = buildMcpInfo(
       id,
@@ -113,7 +123,7 @@ export const getAllMCPList = async (userId?: string, username?: string): Promise
   const allMcps: MCPInfo[] = [];
 
   for (const [id, authConfig] of Object.entries(MCP_AUTH_CONFIGS)) {
-    const connected = userId ? await isConnectorConnected(userId, id) : false;
+    const connected = await isConnected(userId, id, authConfig);
     if (connected) log.debug(`[getAllMCPList] ${id} connected=true`);
     const base = buildMcpInfo(
       id,
@@ -124,6 +134,8 @@ export const getAllMCPList = async (userId?: string, username?: string): Promise
       authConfig.requiresExtension,
       authConfig.setupInstructions,
     );
+    const authError = connected ? undefined : getConnectorAuthError(id);
+    if (authError) base.authError = authError;
     allMcps.push(await enrichGoogleWorkspace(base, userId));
   }
 

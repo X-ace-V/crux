@@ -8,11 +8,11 @@ import { fileURLToPath } from 'url';
 import axios from 'axios';
 import { getSession as smGetSession, getAnySessionWithClient } from '../../services/session/sessionManager.js';
 import { markConnectorConnected, disconnectConnector, isConnectorConnected, saveConnectorAuthData, getConnectorAuthData } from '../../services/mcp/connectors.js';
-import { getMCPAuthConfig, isCustomMCP, hasGoogleWorkspaceCredentials, getGoogleWorkspaceCredentialPaths, generateCustomOAuthUrl, hasGoogleByokCredentials, getGoogleCapabilities, remoteMcpAuthHeaders } from '../../services/mcp/mcpAuth.js';
+import { getMCPAuthConfig, isCustomMCP, hasGoogleWorkspaceCredentials, getGoogleWorkspaceCredentialPaths, generateCustomOAuthUrl, hasGoogleByokCredentials, getGoogleCapabilities, remoteMcpAuthHeaders, generatePKCE, clearConnectorAuthError } from '../../services/mcp/mcpAuth.js';
 import { log, MCP_URL_PROBE_TIMEOUT_MS, LOCAL_MCP_TIMEOUT_MS, notifyAgentOfToolChange } from './shared.js';
 import { errMsg } from '../../utils/logger.js';
 import type { MCPParams } from '../../types/routes.js';
-import { fetchOAuthMetadata, performDCR, generatePKCE, getOAuthCallbackUrl, getCustomOAuthCallbackUrl, pendingOAuthFlows } from './oauthFlows.js';
+import { fetchOAuthMetadata, performDCR, getOAuthCallbackUrl, getCustomOAuthCallbackUrl, pendingOAuthFlows } from './oauthFlows.js';
 import { PROJECT_ROOT } from '../../config/env.js';
 import {
   buildChromeBrowserConnectedPrompt,
@@ -98,19 +98,9 @@ export const connectMCPRoute = async (
     }
   }
 
+  // custom_oauth = Google Workspace (local server, tokens on disk).
   if (config.authType === 'custom_oauth') {
-    let needsAuth: boolean;
-    if (config.type === 'local') {
-      needsAuth = !await hasGoogleWorkspaceCredentials(userId);
-    } else {
-      // Either a connected flag or existing tokens means OAuth was already completed
-      const connected = await isConnectorConnected(userId, id);
-      const authData = await getConnectorAuthData(userId, id);
-      const hasTokens = !!(authData?.credentials?.accessToken);
-      needsAuth = !connected && !hasTokens;
-    }
-
-    if (needsAuth) {
+    if (!await hasGoogleWorkspaceCredentials(userId)) {
       // Google Workspace is BYOK: refuse to start OAuth until the user has
       // saved their own Client ID + Secret. The frontend opens the Setup
       // Guide / BYOK modal on this error code.
@@ -149,6 +139,7 @@ export const connectMCPRoute = async (
         const dcr = await performDCR(metadata.registration_endpoint, redirectUri, config.name);
         const { codeVerifier, codeChallenge } = generatePKCE();
         const stateNonce = crypto.randomBytes(16).toString('hex');
+        clearConnectorAuthError(id);
         const statePayload = Buffer.from(JSON.stringify({ mcp: id, nonce: stateNonce })).toString('base64');
 
         pendingOAuthFlows.set(stateNonce, {
@@ -336,8 +327,8 @@ export const connectMCPRoute = async (
             : { type: 'remote', url: config.url }),
         };
 
-        if (!isLocal && (config.authType === 'custom_oauth' || config.authType === 'opencode_oauth' || config.authType === 'api_key')) {
-          // SDK OAuth is CLI-only — inject the user's stored token / PAT as a Bearer header instead
+        if (!isLocal && (config.authType === 'opencode_oauth' || config.authType === 'api_key' || config.headers)) {
+          // SDK OAuth is CLI-only — inject the user's stored token / PAT (and a custom MCP's own headers) instead
           enableConfig.oauth = false;
           const headers = await remoteMcpAuthHeaders(userId, config);
           if (headers) {
@@ -381,14 +372,9 @@ export const connectMCPRoute = async (
     log.error(`Connect error for ${id}: ${msg}`);
 
     if (isCustomMCP(username, id)) {
-      const authConfig = getMCPAuthConfig(id);
-      if (!authConfig?.clientId || !authConfig?.clientSecret) {
-        return reply.code(400).send({
-          error: 'auth_required',
-          message: 'This MCP server requires OAuth credentials. Edit the connector to add Client ID and Secret.',
-          mcpId: id,
-        });
-      }
+      return reply.code(502).send({
+        error: `Could not connect to ${config.name}. If the server needs a token, edit the connector and add a header such as Authorization.`,
+      });
     }
 
     // mcp_url connectors (e.g. Framer) may have expired or invalid URLs — prompt for a fresh one
