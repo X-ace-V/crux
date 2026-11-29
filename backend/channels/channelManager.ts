@@ -11,6 +11,10 @@ import { TelegramService } from './telegram/telegramService.js';
 import { DiscordService, DiscordLoginError, CLOSE_AUTH_FAILED, CLOSE_DISALLOWED_INTENTS } from './discord/discordService.js';
 import { EmailService, clearEmailSeen, type EmailAccount } from './email/emailService.js';
 import { normalizeAddress } from './email/emailParse.js';
+import { WhatsAppService } from './whatsapp/whatsappService.js';
+import { getUserPaths } from '../config.js';
+import { getLocalIdentity } from '../auth/localTokenValidator.js';
+import fs from 'fs';
 import { sendSSE } from '../services/sse.js';
 import { createLogger, errMsg } from '../utils/logger.js';
 
@@ -23,7 +27,7 @@ interface StateEntry {
   error?: string;
 }
 
-const CHANNELS: ChannelType[] = ['telegram', 'discord', 'email'];
+const CHANNELS: ChannelType[] = ['telegram', 'discord', 'email', 'whatsapp'];
 const RETRY_MS = 60_000;
 
 const states = new Map<ChannelType, StateEntry>();
@@ -278,6 +282,61 @@ const connectEmailNow = async (body: unknown): Promise<void> => {
   }
 };
 
+// ── WhatsApp ──
+// No secrets in the config: the session lives in the baileys auth dir (0700/0600).
+// The config only records that a phone is linked, so boot knows to reconnect.
+
+interface WhatsAppPub {
+  phone: string;
+  name: string;
+}
+
+const whatsappAuthDir = (): string => getUserPaths(getLocalIdentity().slug).whatsappAuthDir;
+
+const startWhatsApp = async (): Promise<WhatsAppService> => {
+  const svc = new WhatsAppService(LOCAL_OWNER, whatsappAuthDir(), {
+    onStatus: (state, error) => setState('whatsapp', state, error),
+    onLinked: (phone, name) => {
+      try {
+        saveChannelConfig<WhatsAppPub, Record<string, never>>('whatsapp', { pub: { phone, name }, secrets: {} });
+      } catch (err) {
+        log.warn(`whatsapp link not saved (boot won't reconnect): ${errMsg(err)}`);
+      }
+      sendSSE('channels_changed', { channel: 'whatsapp', paired: true });
+    },
+    onLoggedOut: () => {
+      try { clearChannelConfig('whatsapp'); } catch (err) { log.warn(`whatsapp config not cleared: ${errMsg(err)}`); }
+    },
+  });
+  await svc.initialize();
+  registerAdapter(svc);
+  return svc;
+};
+
+/** Starts the socket; the QR (when not linked yet) shows up in getWhatsAppQR(). */
+export const connectWhatsApp = (): Promise<void> => serialized('whatsapp', async () => {
+  if (getOwnedAdapter(LOCAL_OWNER, 'whatsapp')?.isConnected()) return;
+  await stopChannel('whatsapp');
+  setState('whatsapp', 'connecting');
+  try {
+    await startWhatsApp();
+  } catch (err) {
+    await stopChannel('whatsapp');
+    const message = `Couldn't start WhatsApp: ${errMsg(err)}`;
+    setState('whatsapp', 'error', message);
+    throw new ChannelSetupError(message);
+  }
+});
+
+export const getWhatsAppQR = (): { status: 'disabled' | 'connected' | 'waiting' | 'error'; qr?: string; error?: string } => {
+  const svc = getOwnedAdapter(LOCAL_OWNER, 'whatsapp') as WhatsAppService | undefined;
+  const st = states.get('whatsapp');
+  if (st?.state === 'error') return { status: 'error', error: st.error };
+  if (!svc) return { status: 'disabled' };
+  if (svc.isConnected()) return { status: 'connected' };
+  return { status: 'waiting', qr: svc.getQR() ?? undefined };
+};
+
 // ── Lifecycle ──
 
 const startFromConfig = (channel: ChannelType): Promise<void> => serialized(channel, () => startFromConfigNow(channel));
@@ -291,6 +350,7 @@ const startFromConfigNow = async (channel: ChannelType): Promise<void> => {
     telegram: () => startTelegram(cfg.secrets.botToken, cfg.pub),
     discord: () => startDiscord(cfg.secrets.botToken, cfg.pub),
     email: () => startEmail(cfg.pub, cfg.secrets),
+    whatsapp: () => startWhatsApp(),
   };
   if (!start[channel]) return;
   setState(channel, 'connecting');
@@ -326,11 +386,17 @@ export const stopAllChannels = async (): Promise<void> => {
 
 /** Stop the channel and forget its credentials and pairing. Throws if the wipe failed. */
 export const disconnectChannel = (channel: ChannelType): Promise<void> => serialized(channel, async () => {
+  // WhatsApp: unlink the device on the phone too (best effort), not just stop.
+  const wa = channel === 'whatsapp' ? getOwnedAdapter(LOCAL_OWNER, 'whatsapp') as WhatsAppService | undefined : undefined;
+  if (wa) {
+    try { await wa.logout(); } catch (err) { log.warn(`whatsapp logout failed: ${errMsg(err)}`); }
+  }
   await stopChannel(channel);
   if (channel === 'telegram' || channel === 'discord') clearPairingCode(channel);
   try {
     clearChannelConfig(channel);
     if (channel === 'email') clearEmailSeen(channelFilePath(EMAIL_SEEN_FILE));
+    if (channel === 'whatsapp') fs.rmSync(whatsappAuthDir(), { recursive: true, force: true });
   } catch (err) {
     throw new ChannelSetupError(`Stopped ${label(channel)}, but couldn't delete its saved credentials: ${errMsg(err)}`);
   }
@@ -354,6 +420,7 @@ export interface ChannelStatus {
   pairedId?: string;
   address?: string;
   allowlist?: string[];
+  phone?: string;
 }
 
 export const getChannelsStatus = (): Record<string, ChannelStatus> => {
@@ -376,6 +443,13 @@ export const getChannelsStatus = (): Record<string, ChannelStatus> => {
     ...(states.get('email') ?? { state: 'off' }),
     address: email?.pub.address,
     allowlist: email?.pub.allowlist,
+  };
+  const wa = loadChannelConfig<WhatsAppPub, Record<string, never>>('whatsapp');
+  out.whatsapp = {
+    configured: !!wa,
+    ...(states.get('whatsapp') ?? { state: 'off' }),
+    phone: wa?.pub.phone,
+    pairedName: wa?.pub.name,
   };
   return out;
 };

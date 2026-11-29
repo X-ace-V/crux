@@ -78,6 +78,11 @@ const WhatsAppQRModal = ({ isOpen, onClose, onConnected }: WhatsAppQRModalProps)
       try {
         const { data } = await channelsApi.get("/channels/whatsapp/qr");
 
+        if (data.status === "error") {
+          setStatus("error");
+          setError(data.error || "WhatsApp stopped. Close this and connect again.");
+          return;
+        }
         if (data.status === "connected") {
           setStatus("connected");
           setQrData(null);

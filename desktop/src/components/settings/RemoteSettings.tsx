@@ -60,6 +60,7 @@ const channelDetail = (s?: ChannelStatus): { text: string; error: boolean } | nu
   if (s.state === 'error') return { text: s.error || 'Error', error: true };
   if (s.state === 'connecting') return { text: 'Connecting...', error: false };
   const who = s.botUsername ? `@${s.botUsername}` : s.address || '';
+  if (s.phone) return { text: `+${s.phone} · listens to your "Message yourself" chat`, error: false };
   if (s.allowlist?.length) return { text: `${who} · accepts mail from ${s.allowlist.join(', ')}`, error: false };
   if (s.paired === false) return { text: `${who} · not paired yet`, error: false };
   // Display names are sender-chosen; the handle and id are what identify the account.
@@ -200,9 +201,7 @@ const RemoteSettings = () => {
             >
               <img src={WhatsAppIcon} alt="WhatsApp" className="w-6 h-6" />
             </div>
-            <span className="text-sm font-family-satoshi font-medium text-light-text-primary dark:text-white">
-              WhatsApp
-            </span>
+            <ChannelLabel name="WhatsApp" status={channels.whatsapp} />
           </div>
           <div className="flex items-center gap-2">
             <button
@@ -243,12 +242,12 @@ const RemoteSettings = () => {
         <button
           onClick={() => setShowWhatsappNotice((v) => !v)}
           aria-expanded={showWhatsappNotice}
-          aria-label="Which WhatsApp number should I connect?"
+          aria-label="Who can talk to Crux on WhatsApp?"
           className="flex items-center gap-1.5 ml-14 -mt-4 mb-2 w-fit text-xs font-family-satoshi font-medium cursor-pointer hover:opacity-80 transition-opacity"
           style={{ color: '#f59e0b' }}
         >
           <img src={InfoIcon} alt="" className="w-3 h-3 shrink-0 self-center" />
-          Which number should I connect?
+          Who can talk to Crux on WhatsApp?
         </button>
 
         {showWhatsappNotice && (
@@ -270,7 +269,7 @@ const RemoteSettings = () => {
               </svg>
             </button>
             <p className="text-xs leading-relaxed">
-              For your safety, connect a WhatsApp number that <strong>only you use</strong>, a personal one that nobody else messages. WhatsApp has no official integration, so Crux links your account through Baileys (a linked-device session). That means anyone who messages this number is talking to your agent and could read your data. We know this isn't ideal, and we're actively working on a more secure solution and will ship it soon.
+              Only you. Crux links your own WhatsApp as a linked device (through Baileys, an unofficial library) and listens only to your <strong>Message yourself</strong> chat. Messages from other people and groups are ignored and get no reply. WhatsApp doesn't officially support this kind of link, so your account could be limited. Disconnect unlinks Crux from your phone.
             </p>
           </div>
         )}

@@ -6,6 +6,8 @@ import {
   ChannelSetupError,
   connectDiscord,
   connectEmail,
+  connectWhatsApp,
+  getWhatsAppQR,
   connectTelegram,
   disconnectChannel,
   getChannelsStatus,
@@ -51,6 +53,18 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
       return setupError(reply, err);
     }
   });
+
+  fastify.post('/api/channels/whatsapp/connect', { config: { rateLimit: rl('write') } }, async (_req, reply) => {
+    try {
+      await connectWhatsApp();
+      return getWhatsAppQR();
+    } catch (err) {
+      return setupError(reply, err);
+    }
+  });
+
+  // Polled by the QR modal; polling also keeps unscanned QR codes regenerating.
+  fastify.get('/api/channels/whatsapp/qr', { config: { rateLimit: rl('read') } }, async () => getWhatsAppQR());
 
   fastify.post<{ Params: { channel: string } }>(
     '/api/channels/:channel/pairing-code',

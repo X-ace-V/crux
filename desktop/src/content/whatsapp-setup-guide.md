@@ -1,21 +1,29 @@
 # Connect WhatsApp
 
-WhatsApp pairs as a linked device. No API key or developer app needed.
+Crux links your own WhatsApp as a linked device, like WhatsApp Web. No API key or developer app. The link runs on your computer; nothing goes through a Crux server.
 
-Use a number only you use: anyone who messages it is talking to your agent.
+**Only you can drive Crux.** It listens to your **Message yourself** chat (the chat with your own number) and nothing else. Messages from other people, groups and status updates are ignored and get no reply.
+
+WhatsApp has no official API for this. Crux uses Baileys, an unofficial library, so WhatsApp could limit an account that uses it. Use it at your own risk.
 
 ## Connect
 
-1. In Crux: Settings, then Remote, then Connect next to WhatsApp. A QR code appears.
-2. On your phone, open WhatsApp, then Linked Devices, then Link a Device. (iPhone: Settings, then Linked Devices. Android: menu, then Linked devices.)
-3. Scan the QR with your phone. Keep Crux open until it finishes. If it expires, click Connect again.
-4. Send any message to the chat so Crux can link the sender to your account.
+1. In Crux: Settings → Remote → Connect next to WhatsApp. A QR code appears.
+2. On your phone: WhatsApp → Linked Devices → Link a Device (iPhone: Settings → Linked Devices; Android: ⋮ → Linked devices).
+3. Scan the QR code. Keep the Crux window open until it says connected. If the code expires, click Connect again.
+4. Open the chat with yourself (search your own name or number, it shows "Message yourself") and send `/help`.
 
-Disconnecting in Crux logs out the paired device and removes the link.
+Crux answers in that same chat. Its replies show up as sent by you, because they come from your linked device.
+
+## Disconnect
+
+Settings → Remote → Disconnect. Crux unlinks itself from your phone and deletes the saved session from this computer. You can also remove "Crux AI" under Linked Devices on your phone. Crux then stops and asks you to connect again.
+
+Only run one Crux with the same WhatsApp at a time (for example, not a dev build and the installed app together). The second one takes over and the first one stops.
 
 ## Commands
 
-Type these in WhatsApp once linked. Menus arrive as numbered options, so reply with the number shown or type the command.
+Type these in your Message yourself chat once linked. Menus arrive as numbered options, so reply with the number shown or type the command.
 
 | Command | What it does | Example |
 | --- | --- | --- |

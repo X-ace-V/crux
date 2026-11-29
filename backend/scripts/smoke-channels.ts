@@ -572,6 +572,46 @@ const main = async () => {
   await call('DELETE', '/api/channels/email');
   check('email: disconnect forgets password + seen ids', !router.getOwnedAdapter(router.LOCAL_OWNER, 'email') && !fs.readFileSync(eCfgPath, 'utf8').includes('secretsEnc') && !fs.existsSync(eSeenPath));
 
+  // ── WhatsApp: self-chat gate (no WhatsApp network; the socket is never opened) ──
+  const wa = await import('../channels/whatsapp/whatsappService.js');
+  const waDir = path.join(process.env.CRUX_DATA_DIR!, 'wa-unit');
+  fs.mkdirSync(waDir, { recursive: true });
+  fs.writeFileSync(path.join(waDir, 'creds.json'), '{}', { mode: 0o644 });
+  wa.lockDown(waDir);
+  check('whatsapp: auth dir 0700, files 0600', (fs.statSync(waDir).mode & 0o777) === 0o700 && (fs.statSync(path.join(waDir, 'creds.json')).mode & 0o777) === 0o600);
+  const waGot: any[] = [];
+  const waSvc: any = new wa.WhatsAppService(router.LOCAL_OWNER, waDir);
+  waSvc.onMessage = (m: any) => waGot.push(m);
+  const SELF = '15551234567@s.whatsapp.net';
+  const up = (key: any, text: string, type = 'notify') => waSvc.handleUpsert({ type, messages: [{ key, message: { conversation: text }, messageTimestamp: 1 }] });
+  await up({ id: 'a0', fromMe: true, remoteJid: SELF }, 'before link');
+  check('whatsapp: nothing is authorized before the phone is linked', waGot.length === 0 && !waSvc.isAuthorizedSender(SELF));
+  waSvc.learnOwnJids({ id: '15551234567:7@s.whatsapp.net', lid: '987654:7@lid', name: 'Me' });
+  await up({ id: 'a1', fromMe: true, remoteJid: SELF }, '/help');
+  await up({ id: 'a2', fromMe: true, remoteJid: '987654@lid' }, 'via lid');
+  check('whatsapp: owner typing in "Message yourself" (pn or lid jid) reaches the agent as the self jid', waGot.length === 2 && waGot.every((m) => m.channelUserId === SELF) && waSvc.isAuthorizedSender(SELF));
+  await up({ id: 'b1', fromMe: false, remoteJid: '15550000000@s.whatsapp.net' }, '/help');
+  await up({ id: 'b2', fromMe: false, remoteJid: SELF }, 'not from me');
+  await up({ id: 'b3', fromMe: true, remoteJid: '15550000000@s.whatsapp.net' }, 'owner chatting with a friend');
+  await up({ id: 'b4', fromMe: true, remoteJid: '120363@g.us', participant: SELF }, 'owner in a group');
+  await up({ id: 'b5', fromMe: true, remoteJid: 'status@broadcast' }, 'status');
+  await up({ id: 'b6', fromMe: true, remoteJid: SELF }, 'history sync', 'append');
+  check('whatsapp: strangers, owner-to-others, groups, status, history all dropped', waGot.length === 2 && !waSvc.isAuthorizedSender('15550000000@s.whatsapp.net'));
+  waSvc.socket = { sendMessage: async () => ({ key: { id: 'sent-1' } }), ev: { removeAllListeners() {} }, end() {} };
+  await waSvc.sendTextMessage(SELF, 'agent reply');
+  await up({ id: 'sent-1', fromMe: true, remoteJid: SELF }, 'agent reply');
+  check('whatsapp: our own reply echoed into the self chat does not loop', waGot.length === 2);
+  await waSvc.shutdown();
+  check('whatsapp: qr without install token -> 401', (await call('GET', '/api/channels/whatsapp/qr', undefined, {})).status === 401);
+  check('whatsapp: qr before connect -> disabled', (await call('GET', '/api/channels/whatsapp/qr')).body.status === 'disabled');
+  const waAuth = (await import('../config.js')).getUserPaths((await import('../auth/localTokenValidator.js')).getLocalIdentity().slug).whatsappAuthDir;
+  fs.mkdirSync(waAuth, { recursive: true });
+  fs.writeFileSync(path.join(waAuth, 'creds.json'), '{}');
+  chCfg.saveChannelConfig('whatsapp', { pub: { phone: '15551234567', name: 'Me' }, secrets: {} });
+  const waStatus = (await call('GET', '/api/channels/status')).body.whatsapp;
+  check('whatsapp: status lists the linked phone', waStatus?.configured === true && waStatus.phone === '15551234567');
+  check('whatsapp: disconnect wipes the auth dir + config', (await call('DELETE', '/api/channels/whatsapp')).status === 200 && !fs.existsSync(waAuth) && !chCfg.loadChannelConfig('whatsapp'));
+
   await manager.stopAllChannels();
   await app.close();
   dGateway.close();

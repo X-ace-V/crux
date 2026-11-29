@@ -7,9 +7,7 @@
 // orphan the phone pairing.
 
 import fs from 'fs';
-import { getUserPaths } from '../../config.js';
 import { sendSSE } from '../../services/sse.js';
-import { ensureApprovedUser } from '../pairingStore.js';
 import { sendChannelError } from '../errors/channelErrors.js';
 import type { ChannelAdapter, ChannelMessage, ChannelType, MenuItem } from '../../types/channel.js';
 import { createLogger } from '../../utils/logger.js';
@@ -19,20 +17,6 @@ const log = createLogger('WHATSAPP');
 // Delete a user's on-disk pairing by slug. Used on disconnect so a reconnect
 // always starts from a fresh QR — robust even when no adapter is loaded in
 // memory (adapter.logout() only wipes when the adapter exists in this process).
-export const wipeWhatsAppAuthState = (slug: string): void => {
-  try {
-    const dir = getUserPaths(slug).whatsappAuthDir;
-    if (fs.existsSync(dir)) {
-      fs.rmSync(dir, { recursive: true, force: true });
-      log.info(`Auth state wiped for slug=${slug}`);
-    }
-  } catch (err) {
-    log.warn(`Failed to wipe WhatsApp auth for slug=${slug}: ${(err as Error)?.message}`);
-  }
-};
-
-// ── Reconnect Configuration ──
-const LOGOUT_RECONNECT_DELAY_MS = 1_500;
 const RECONNECT_BASE_DELAY_MS = 1_000;
 const RECONNECT_BACKOFF_MULTIPLIER = 1.5;
 const MAX_RECONNECT_DELAY_MS = 30_000;
@@ -136,6 +120,29 @@ const resolveSenderJid = (key: { remoteJid?: string | null; remoteJidAlt?: strin
   return remoteJid;
 };
 
+// '15551234567:5@s.whatsapp.net' -> '15551234567@s.whatsapp.net' (drop the device suffix).
+const bareJid = (jid?: string | null): string => {
+  const [user, server] = (jid || '').split('@');
+  return user && server ? `${user.split(':')[0]}@${server}` : '';
+};
+
+// Owner-only, 0700 dir / 0600 files: these files ARE the logged-in WhatsApp session.
+export const lockDown = (dir: string): void => {
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  fs.chmodSync(dir, 0o700);
+  for (const f of fs.readdirSync(dir)) {
+    try { fs.chmodSync(`${dir}/${f}`, 0o600); } catch { /* raced with a rewrite */ }
+  }
+};
+
+export interface WhatsAppOptions {
+  onStatus?: (state: 'connected' | 'error', error?: string) => void;
+  /** Phone linked (first 'open'): phone number + WhatsApp name. */
+  onLinked?: (phone: string, name: string) => void;
+  /** The phone removed this linked device; the auth dir is already wiped. */
+  onLoggedOut?: () => void;
+}
+
 const mimeToExt = (mimetype: string): string => {
   const map: Record<string, string> = {
     'image/jpeg': 'jpg',
@@ -185,20 +192,27 @@ export class WhatsAppService implements ChannelAdapter {
   // Menu lifecycle: sendMenu() stores items → numbered text reply triggers onButtonPress → any other message clears
   private pendingMenus = new Map<string, MenuItem[]>();
 
-  constructor(ownerCruxUserId: string, slug: string) {
-    if (!ownerCruxUserId) {
-      throw new Error('WhatsAppService requires a Crux user id (each user pairs their own phone)');
-    }
-    if (!slug) {
-      throw new Error('WhatsAppService requires the user slug - auth state lives in the user\'s own data dir');
-    }
+  private readonly options: WhatsAppOptions;
+  // The linked account's own jids (phone + lid form). Only its "Message yourself"
+  // chat drives the agent.
+  private ownJids = new Set<string>();
+  private selfJid = '';
+  // Ids of messages this socket sent, so our replies in the self chat never loop back.
+  private sentIds = new Set<string>();
+
+  constructor(ownerCruxUserId: string, authDir: string, options: WhatsAppOptions = {}) {
     this.ownerCruxUserId = ownerCruxUserId;
-    this.authDir = getUserPaths(slug).whatsappAuthDir;
+    this.authDir = authDir;
+    this.options = options;
   }
 
-  // shortcut: fail closed until T7 wires this channel's local pairing, then replace.
-  isAuthorizedSender(_channelUserId: string): boolean {
-    return false;
+  /** Only the owner's own number (its self chat). Everyone else is dropped. */
+  isAuthorizedSender(channelUserId: string): boolean {
+    return !!this.selfJid && channelUserId === this.selfJid;
+  }
+
+  getPhone(): string {
+    return this.selfJid.split('@')[0];
   }
 
   isConnected(): boolean {
@@ -267,7 +281,10 @@ export class WhatsAppService implements ChannelAdapter {
     let saveCreds: () => Promise<void>;
     let version: any;
     try {
-      ({ state: authState, saveCreds } = await useMultiFileAuthState(this.authDir));
+      lockDown(this.authDir);
+      let save: () => Promise<void>;
+      ({ state: authState, saveCreds: save } = await useMultiFileAuthState(this.authDir));
+      saveCreds = async () => { await save(); lockDown(this.authDir); };
       ({ version } = await fetchLatestBaileysVersion());
     } catch (err) {
       this.initializing = false;
@@ -355,6 +372,7 @@ export class WhatsAppService implements ChannelAdapter {
             log.info('QR expired with no active viewer - pausing pairing until the next connect');
             sendSSE('whatsapp_status', { status: 'qr_timeout', ownerCruxUserId: this.ownerCruxUserId });
             sendChannelError('whatsapp', 'QR_TIMEOUT');
+            this.options.onStatus?.('error', 'The QR code expired. Connect again for a new one.');
             this.resetAfterTerminalFailure();
           }
           return;
@@ -370,18 +388,19 @@ export class WhatsAppService implements ChannelAdapter {
           log.warn(`Session replaced by another instance (owner=${this.ownerCruxUserId}) - not reconnecting`);
           sendSSE('whatsapp_status', { status: 'replaced', ownerCruxUserId: this.ownerCruxUserId });
           sendChannelError('whatsapp', 'SESSION_REPLACED');
+          this.options.onStatus?.('error', 'Another Crux (or WhatsApp Web session using this login) took over. Disconnect and connect again here to use it.');
           this.resetAfterTerminalFailure();
           return;
         }
 
         if (statusCode === DisconnectReason?.loggedOut) {
-          log.info('Logged out. Clearing auth and generating fresh QR...');
+          log.info('Logged out from the phone. Clearing auth; connect again to scan a new QR.');
           sendSSE('whatsapp_status', { status: 'logged_out', ownerCruxUserId: this.ownerCruxUserId });
           sendChannelError('whatsapp', 'LOGGED_OUT');
-          this.socket = null;
+          this.resetAfterTerminalFailure();
           this.clearAuthState();
-          this.reconnectAttempts = 0;
-          this.scheduleReconnect(LOGOUT_RECONNECT_DELAY_MS);
+          this.options.onLoggedOut?.();
+          this.options.onStatus?.('error', 'WhatsApp unlinked Crux. Connect again to scan a new QR code.');
         } else if (this.reconnectAttempts < this.maxReconnectAttempts) {
           this.reconnectAttempts++;
           const delay = Math.min(RECONNECT_BASE_DELAY_MS * Math.pow(RECONNECT_BACKOFF_MULTIPLIER, this.reconnectAttempts), MAX_RECONNECT_DELAY_MS);
@@ -397,6 +416,7 @@ export class WhatsAppService implements ChannelAdapter {
           log.error('Max reconnection attempts reached - resetting adapter so next connect can recover');
           sendSSE('whatsapp_status', { status: 'disconnected', ownerCruxUserId: this.ownerCruxUserId });
           sendChannelError('whatsapp', 'MAX_RECONNECT');
+          this.options.onStatus?.('error', "Couldn't reach WhatsApp. Check your network, then connect again.");
           this.resetAfterTerminalFailure();
         }
       }
@@ -409,29 +429,33 @@ export class WhatsAppService implements ChannelAdapter {
         log.debug(`Connected successfully (owner=${this.ownerCruxUserId})`);
         sendSSE('whatsapp_status', { status: 'connected', ownerCruxUserId: this.ownerCruxUserId });
         this.startLivenessProbe();
-        this.registerOwnerLink();
+        this.learnOwnJids(this.socket?.user);
+        this.options.onStatus?.('connected');
         this.drainFirstConnectResolvers(true);
       }
     });
 
     this.socket.ev.on('creds.update', saveCreds);
 
-    this.socket.ev.on('messages.upsert', async (upsert: any) => {
+    this.socket.ev.on('messages.upsert', (upsert: any) => {
       this.bumpActivity();
+      void this.handleUpsert(upsert);
+    });
+  }
+
+  // THE GATE: only messages the owner typed into their own "Message yourself"
+  // chat. Messages from anyone else, groups, status, and the owner's chats with
+  // other people are dropped here, before any download or reply.
+  async handleUpsert(upsert: any): Promise<void> {
       if (upsert.type !== 'notify') return;
 
-      for (const msg of upsert.messages) {
-        if (msg.key.fromMe) continue;
+      for (const msg of upsert.messages ?? []) {
+        if (!msg?.key?.fromMe || !msg.key.id || this.sentIds.has(msg.key.id)) continue;
+        const chat = bareJid(resolveSenderJid(msg.key));
+        if (!this.selfJid || !(this.ownJids.has(chat) || this.ownJids.has(bareJid(msg.key.remoteJid)))) continue;
 
-        // Skip status broadcasts
-        if (msg.key.remoteJid === 'status@broadcast') continue;
-
-        // Skip group messages (only handle DMs)
-        if (msg.key.remoteJid?.endsWith('@g.us')) continue;
-
-        const channelUserId = resolveSenderJid(msg.key);
-        const displayName =
-          msg.pushName || channelUserId.split('@')[0];
+        const channelUserId = this.selfJid;
+        const displayName = msg.pushName || 'You';
 
         // Handle interactive list response (user selected from a list message)
         const listResponse = msg.message?.listResponseMessage?.singleSelectReply?.selectedRowId;
@@ -507,7 +531,6 @@ export class WhatsAppService implements ChannelAdapter {
           this.onMessage(channelMsg);
         }
       }
-    });
   }
 
   async shutdown(): Promise<void> {
@@ -557,26 +580,21 @@ export class WhatsAppService implements ChannelAdapter {
     this.clearAuthState();
   }
 
-  // The completed phone pairing is the durable "WhatsApp is linked" fact —
-  // before this row existed, /link/me rode on the in-memory 5-minute
-  // pendingClaim, so the UI flipped to Disconnected on claim expiry while the
-  // socket was perfectly healthy, and channel_link stayed empty until the
-  // first inbound DM happened to decrypt. The first-SENDER auto-link
-  // (pendingClaim consume in CHANNEL_AUTH) is unchanged.
-  private registerOwnerLink(): void {
-    const rawJid: string = this.socket?.user?.id || '';
-    if (!rawJid) return;
-    // Own jid carries a device suffix ('9191...:5@s.whatsapp.net') — strip it
-    // so the link row matches the bare jid inbound messages use.
-    const phoneNumber = rawJid.split('@')[0].split(':')[0];
-    const ownJid = `${phoneNumber}@s.whatsapp.net`;
-    const displayName = this.socket?.user?.name || phoneNumber;
-    ensureApprovedUser('whatsapp', ownJid, displayName, this.ownerCruxUserId)
-      .then(() => {
-        sendSSE('whatsapp_linked', { ownerCruxUserId: this.ownerCruxUserId, displayName });
-        log.info(`Owner link ensured (owner=${this.ownerCruxUserId})`);
-      })
-      .catch((err) => log.warn(`Owner link upsert failed: ${(err as Error)?.message}`));
+  // Learn the linked account's own jids on 'open'. Own jid carries a device suffix
+  // ('9191...:5@s.whatsapp.net'); the self chat uses the bare jid or the lid form.
+  learnOwnJids(user?: { id?: string; lid?: string; name?: string } | null): void {
+    const pn = bareJid(user?.id);
+    if (!pn) return;
+    this.selfJid = pn;
+    this.ownJids = new Set([pn, bareJid(user?.lid)].filter(Boolean));
+    this.options.onLinked?.(this.getPhone(), user?.name || this.getPhone());
+  }
+
+  private rememberSent(sent: any): void {
+    const id = sent?.key?.id;
+    if (!id) return;
+    this.sentIds.add(id);
+    if (this.sentIds.size > 500) this.sentIds.delete(this.sentIds.values().next().value!);
   }
 
   private scheduleReconnect(delay: number): void {
@@ -628,7 +646,7 @@ export class WhatsAppService implements ChannelAdapter {
   async sendTextMessage(userId: string, text: string): Promise<void> {
     if (!this.socket) throw new Error('WhatsApp not connected');
     try {
-      await this.socket.sendMessage(userId, { text });
+      this.rememberSent(await this.socket.sendMessage(userId, { text }));
       this.bumpActivity();
     } catch (err) {
       sendChannelError('whatsapp', 'SEND_FAILED');
@@ -668,7 +686,7 @@ export class WhatsAppService implements ChannelAdapter {
     lines.push('', '_Reply with a number to select._');
 
     try {
-      await this.socket.sendMessage(userId, { text: lines.join('\n') });
+      this.rememberSent(await this.socket.sendMessage(userId, { text: lines.join('\n') }));
       this.bumpActivity();
     } catch (err) {
       sendChannelError('whatsapp', 'SEND_FAILED');
@@ -687,19 +705,19 @@ export class WhatsAppService implements ChannelAdapter {
 
     try {
       if (mimetype.startsWith('image/')) {
-        await this.socket.sendMessage(userId, {
+        this.rememberSent(await this.socket.sendMessage(userId, {
           image: buffer,
           mimetype,
           caption,
           fileName: filename,
-        });
+        }));
       } else {
-        await this.socket.sendMessage(userId, {
+        this.rememberSent(await this.socket.sendMessage(userId, {
           document: buffer,
           mimetype,
           fileName: filename,
           caption,
-        });
+        }));
       }
       this.bumpActivity();
     } catch (err) {
