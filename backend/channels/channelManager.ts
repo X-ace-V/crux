@@ -5,10 +5,12 @@
 
 import type { ChannelAdapter, ChannelType } from '../types/channel.js';
 import { registerAdapter, removeAdapter, getOwnedAdapter, LOCAL_OWNER } from './channelRouter.js';
-import { loadChannelConfig, saveChannelConfig, updateChannelPub, clearChannelConfig } from './channelConfig.js';
+import { loadChannelConfig, saveChannelConfig, updateChannelPub, clearChannelConfig, channelFilePath } from './channelConfig.js';
 import { clearPairingCode, createPairingCode, type PairableChannel } from './channelPairing.js';
 import { TelegramService } from './telegram/telegramService.js';
 import { DiscordService, DiscordLoginError, CLOSE_AUTH_FAILED, CLOSE_DISALLOWED_INTENTS } from './discord/discordService.js';
+import { EmailService, clearEmailSeen, type EmailAccount } from './email/emailService.js';
+import { normalizeAddress } from './email/emailParse.js';
 import { sendSSE } from '../services/sse.js';
 import { createLogger, errMsg } from '../utils/logger.js';
 
@@ -21,7 +23,7 @@ interface StateEntry {
   error?: string;
 }
 
-const CHANNELS: ChannelType[] = ['telegram', 'discord'];
+const CHANNELS: ChannelType[] = ['telegram', 'discord', 'email'];
 const RETRY_MS = 60_000;
 
 const states = new Map<ChannelType, StateEntry>();
@@ -41,6 +43,8 @@ let telegramApiRoot: string | undefined;
 export const setTelegramApiRootForTests = (root: string | undefined): void => { telegramApiRoot = root; };
 let discordRestApi: string | undefined;
 export const setDiscordRestApiForTests = (api: string | undefined): void => { discordRestApi = api; };
+let emailTls: { rejectUnauthorized: boolean } | undefined;
+export const setEmailTlsForTests = (tls: { rejectUnauthorized: boolean } | undefined): void => { emailTls = tls; };
 
 /** Errors with a message that is safe and useful to show in the desktop. */
 export class ChannelSetupError extends Error {}
@@ -60,6 +64,7 @@ const friendlyError = (channel: ChannelType, err: unknown): { message: string; r
       return { message: 'Turn on Message Content Intent in the Developer Portal (Bot > Privileged Gateway Intents), then connect again.', retry: false };
     }
   }
+  if (channel === 'email') return emailError(err);
   const code = (err as { response?: { error_code?: number } })?.response?.error_code;
   const msg = errMsg(err);
   if (channel === 'telegram' && (code === 401 || code === 404 || /401|Unauthorized|Not Found/i.test(msg))) {
@@ -186,6 +191,93 @@ const connectDiscordNow = async (rawToken: unknown): Promise<void> => {
   }
 };
 
+// ── Email ──
+
+interface EmailPub {
+  address: string;
+  imapHost: string;
+  imapPort: number;
+  smtpHost: string;
+  smtpPort: number;
+  allowlist: string[];
+}
+interface EmailSecrets {
+  password: string;
+}
+
+const EMAIL_RE = /^[^\s@<>",;]+@[^\s@<>",;]+\.[^\s@<>",;]+$/;
+// A bare hostname or IP. Private / loopback hosts are allowed on purpose: this is
+// the user's own machine and mail bridges (e.g. Proton Bridge) listen on loopback.
+const HOST_RE = /^[A-Za-z0-9.-]{1,253}$|^\[?[0-9a-fA-F:]+\]?$/;
+const EMAIL_SEEN_FILE = 'email-seen.json';
+
+type EmailErr = Error & { emailStage?: 'imap' | 'smtp'; code?: string; authenticationFailed?: boolean; responseCode?: number };
+
+const emailError = (err: unknown): { message: string; retry: boolean } => {
+  const e = err as EmailErr;
+  const server = e.emailStage === 'smtp' ? 'SMTP' : 'IMAP';
+  if (e.authenticationFailed || e.code === 'EAUTH' || e.responseCode === 535) {
+    return { message: `The ${server} server rejected the login. Use an app password (see the setup guide), not your normal password.`, retry: false };
+  }
+  const msg = errMsg(err);
+  if (e.code === 'ENOTFOUND' || /ENOTFOUND|getaddrinfo/.test(msg)) return { message: `Couldn't find the ${server} server. Check the host name.`, retry: true };
+  if (e.code === 'ECONNREFUSED' || /ECONNREFUSED/.test(msg)) return { message: `The ${server} server refused the connection. Check the host and port.`, retry: true };
+  if (/timed? ?out|ETIMEDOUT|ETIMEOUT|ECONNECTION/i.test(`${e.code} ${msg}`)) return { message: `Timed out reaching the ${server} server. Check the host, port and your network.`, retry: true };
+  if (/certificate|SSL|TLS|wrong version/i.test(msg)) return { message: `Couldn't open a secure connection to the ${server} server (${msg}). Check the port.`, retry: false };
+  return { message: `Couldn't connect to the ${server} server: ${msg}`, retry: true };
+};
+
+const startEmail = async (pub: EmailPub, secrets: EmailSecrets): Promise<EmailService> => {
+  const account: EmailAccount = { ...pub, password: secrets.password };
+  const svc = new EmailService(account, LOCAL_OWNER, {
+    seenPath: channelFilePath(EMAIL_SEEN_FILE),
+    tls: emailTls,
+    onStatus: (state, error) => setState('email', state, error),
+  });
+  await svc.initialize();
+  registerAdapter(svc);
+  return svc;
+};
+
+const port = (v: unknown): number | null => {
+  const n = typeof v === 'string' ? Number(v) : v;
+  return typeof n === 'number' && Number.isInteger(n) && n > 0 && n < 65536 ? n : null;
+};
+
+export const connectEmail = (body: unknown): Promise<void> => serialized('email', () => connectEmailNow(body));
+
+const connectEmailNow = async (body: unknown): Promise<void> => {
+  const b = (body ?? {}) as Record<string, unknown>;
+  const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+  const address = normalizeAddress(str(b.address));
+  const password = typeof b.password === 'string' ? b.password : '';
+  const imapHost = str(b.imapHost);
+  const smtpHost = str(b.smtpHost);
+  const imapPort = port(b.imapPort);
+  const smtpPort = port(b.smtpPort);
+  const rawAllow = Array.isArray(b.allowlist) ? b.allowlist : [];
+  const allowlist = [...new Set(rawAllow.map((a) => normalizeAddress(str(a))).filter(Boolean))];
+  if (!EMAIL_RE.test(address)) throw new ChannelSetupError('Enter the email address of the mailbox Crux should watch.');
+  if (!password) throw new ChannelSetupError('Enter the app password for this mailbox.');
+  if (!HOST_RE.test(imapHost) || !HOST_RE.test(smtpHost)) throw new ChannelSetupError('Enter the IMAP and SMTP server names, e.g. imap.gmail.com (no http://).');
+  if (!imapPort || !smtpPort) throw new ChannelSetupError('Ports must be numbers between 1 and 65535.');
+  if (allowlist.length > 20 || allowlist.some((a) => !EMAIL_RE.test(a))) {
+    throw new ChannelSetupError('The allowed senders must be email addresses (up to 20).');
+  }
+  const pub: EmailPub = { address, imapHost, imapPort, smtpHost, smtpPort, allowlist: allowlist.length ? allowlist : [address] };
+  await stopChannel('email');
+  setState('email', 'connecting');
+  try {
+    await startEmail(pub, { password });
+    saveChannelConfig<EmailPub, EmailSecrets>('email', { pub, secrets: { password } });
+  } catch (err) {
+    await stopChannel('email');
+    const { message } = friendlyError('email', err);
+    setState('email', 'error', message);
+    throw new ChannelSetupError(message);
+  }
+};
+
 // ── Lifecycle ──
 
 const startFromConfig = (channel: ChannelType): Promise<void> => serialized(channel, () => startFromConfigNow(channel));
@@ -193,13 +285,17 @@ const startFromConfig = (channel: ChannelType): Promise<void> => serialized(chan
 const startFromConfigNow = async (channel: ChannelType): Promise<void> => {
   retryTimers.delete(channel);
   if (getOwnedAdapter(LOCAL_OWNER, channel)) return; // a connect got there first
-  const cfg = loadChannelConfig<TelegramPub | DiscordPub, TelegramSecrets | DiscordSecrets>(channel);
+  const cfg = loadChannelConfig<any, any>(channel);
   if (!cfg) return;
-  const start = channel === 'telegram' ? startTelegram : channel === 'discord' ? startDiscord : null;
-  if (!start) return;
+  const start: Partial<Record<ChannelType, () => Promise<unknown>>> = {
+    telegram: () => startTelegram(cfg.secrets.botToken, cfg.pub),
+    discord: () => startDiscord(cfg.secrets.botToken, cfg.pub),
+    email: () => startEmail(cfg.pub, cfg.secrets),
+  };
+  if (!start[channel]) return;
   setState(channel, 'connecting');
   try {
-    await start(cfg.secrets.botToken, cfg.pub);
+    await start[channel]!();
   } catch (err) {
     const { message, retry } = friendlyError(channel, err);
     log.warn(`${channel} did not start: ${message}`);
@@ -234,6 +330,7 @@ export const disconnectChannel = (channel: ChannelType): Promise<void> => serial
   if (channel === 'telegram' || channel === 'discord') clearPairingCode(channel);
   try {
     clearChannelConfig(channel);
+    if (channel === 'email') clearEmailSeen(channelFilePath(EMAIL_SEEN_FILE));
   } catch (err) {
     throw new ChannelSetupError(`Stopped ${label(channel)}, but couldn't delete its saved credentials: ${errMsg(err)}`);
   }
@@ -255,6 +352,8 @@ export interface ChannelStatus {
   pairedName?: string;
   pairedHandle?: string;
   pairedId?: string;
+  address?: string;
+  allowlist?: string[];
 }
 
 export const getChannelsStatus = (): Record<string, ChannelStatus> => {
@@ -271,5 +370,12 @@ export const getChannelsStatus = (): Record<string, ChannelStatus> => {
       pairedId: cfg?.pub.pairedUserId,
     };
   }
+  const email = loadChannelConfig<EmailPub, EmailSecrets>('email');
+  out.email = {
+    configured: !!email,
+    ...(states.get('email') ?? { state: 'off' }),
+    address: email?.pub.address,
+    allowlist: email?.pub.allowlist,
+  };
   return out;
 };

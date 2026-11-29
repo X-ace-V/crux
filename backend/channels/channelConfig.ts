@@ -26,15 +26,18 @@ interface OnDisk<P> {
 
 // Throws on failure, so callers never report "saved" / "deleted" when the disk says otherwise.
 // Owner-only: the dir is 0700 and each file 0600.
-const writeConfig = (file: string, data: unknown): void => {
+export const writeOwnerOnlyJSON = (file: string, data: unknown): void => {
   const dir = path.dirname(file);
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   fs.chmodSync(dir, 0o700);
   writeJSONAtomic(file, data, 0o600);
 };
 
-export const channelConfigPath = (channel: ChannelType): string =>
-  path.join(getUserPaths(getLocalIdentity().slug).channelsDir, `${channel}-config.json`);
+/** A file in the user's channels dir (0700). */
+export const channelFilePath = (name: string): string =>
+  path.join(getUserPaths(getLocalIdentity().slug).channelsDir, name);
+
+export const channelConfigPath = (channel: ChannelType): string => channelFilePath(`${channel}-config.json`);
 
 /** null when not configured, or when the file predates this format / can't be decrypted. */
 export const loadChannelConfig = <P, S>(channel: ChannelType): StoredChannelConfig<P, S> | null => {
@@ -50,15 +53,15 @@ export const loadChannelConfig = <P, S>(channel: ChannelType): StoredChannelConf
 
 /** Throws if encryption fails: a secret is never written in plaintext. */
 export const saveChannelConfig = <P, S>(channel: ChannelType, cfg: StoredChannelConfig<P, S>): void => {
-  writeConfig(channelConfigPath(channel), { pub: cfg.pub, secretsEnc: encrypt(JSON.stringify(cfg.secrets)) });
+  writeOwnerOnlyJSON(channelConfigPath(channel), { pub: cfg.pub, secretsEnc: encrypt(JSON.stringify(cfg.secrets)) });
 };
 
 export const updateChannelPub = <P>(channel: ChannelType, patch: Partial<P>): void => {
   const disk = safeReadJSON<OnDisk<P>>(channelConfigPath(channel), {});
   if (!disk.pub || !disk.secretsEnc) return;
-  writeConfig(channelConfigPath(channel), { ...disk, pub: { ...disk.pub, ...patch } });
+  writeOwnerOnlyJSON(channelConfigPath(channel), { ...disk, pub: { ...disk.pub, ...patch } });
 };
 
 export const clearChannelConfig = (channel: ChannelType): void => {
-  writeConfig(channelConfigPath(channel), {});
+  writeOwnerOnlyJSON(channelConfigPath(channel), {});
 };

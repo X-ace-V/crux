@@ -1,33 +1,56 @@
 # Connect Email
 
-Give your agent its own email inbox. You email it a task, it emails back the answer.
+Email Crux a task from your own mailbox and it emails back the answer. Crux runs the mailbox connection on your computer. Nothing goes through a Crux server.
 
 ## What you need
 
-A spare email account, just for the agent (a brand-new Gmail is easiest), plus an app-password for it.
+A mailbox (your own or a spare one just for Crux) and an **app password** for it. Your normal login password won't work with most providers.
 
-### Gmail (easiest)
+### Gmail
 
-1. Make a new Gmail account for the agent.
-2. Turn on 2-Step Verification: myaccount.google.com → Security.
-3. Make an App Password: myaccount.google.com/apppasswords. Google gives you a 16-character code. That code is the password (not your normal one).
+1. Turn on 2-Step Verification: myaccount.google.com → Security.
+2. Make an App Password: myaccount.google.com/apppasswords. Google shows a 16-character code. That code is the password.
+3. IMAP is on by default for Gmail accounts.
 
-New Gmail accounts already have IMAP on, so there is nothing else to switch on.
+Servers: `imap.gmail.com` 993, `smtp.gmail.com` 465 (filled in for you).
+
+### iCloud
+
+1. appleid.apple.com → Sign-In and Security → App-Specific Passwords → generate one.
+2. Servers: `imap.mail.me.com` 993, `smtp.mail.me.com` 587 (filled in for you).
+
+### Outlook / Hotmail
+
+1. account.microsoft.com → Security → turn on two-step verification, then create an app password.
+2. Servers: `outlook.office365.com` 993, `smtp.office365.com` 587 (filled in for you).
+3. Some Microsoft accounts have app passwords turned off by their organization. Then this mailbox can't be used.
+
+### Fastmail and others
+
+Fastmail: Settings → Privacy & Security → App passwords (IMAP + SMTP access). For other providers, open **Advanced** and type the IMAP and SMTP servers your provider lists. Port 143 (IMAP) and 587/25 (SMTP) use STARTTLS; any other port uses TLS from the start. Crux never sends your password unencrypted.
 
 ## Connect in Crux
 
-Open Settings → Remote → Email → Connect, and fill in:
+Settings → Remote → Email → Connect:
 
-- Agent email: the new account's address
-- App-password: the 16-character code
-- Your email: your own address (only you are allowed to talk to the agent)
+- **Email address**: the mailbox Crux watches and replies from.
+- **App password**: from the step above.
+- **Allowed senders**: who may give Crux tasks. Leave it empty to allow only the mailbox's own address (email yourself). Add others separated by commas.
 
-Click Send code. Look in your own inbox for a 6-digit code, type it in, and you are connected.
+Click Connect. Crux checks the IMAP and SMTP logins before saving anything.
 
 ## How to use it
 
-- New task: send an email to the agent's address.
-- Keep chatting: reply on its email, and that stays one conversation.
-- A brand-new email starts a brand-new chat.
+- New task: send an email from an allowed address to the mailbox (to yourself, if it's your own mailbox).
+- Keep chatting: reply in the same thread. A new email starts a new chat.
+- Commands such as `/help` work as the first line of the email.
+- Crux replies only to the allowed sender of that thread.
 
-The agent replies with just the final answer, in the same email thread. That's it.
+## Safety
+
+- Mail from anyone not on the allowed list is ignored. Crux doesn't download it, doesn't mark it read, and doesn't reply.
+- Mail that was already in the mailbox when you connected is never processed. Each processed email is remembered, so a restart doesn't run it twice.
+- Spoofing check: your provider adds an `Authentication-Results` header to mail it receives. When that header is there, Crux requires DMARC, DKIM or SPF to pass for the sender's own domain, otherwise the email is dropped. Only the top header (the one your provider added) counts.
+- Limitation: mail you send to yourself usually has no such header, so Crux trusts the From address for it. If your provider never adds the header, a forged From address could get through. Use a provider that does (Gmail, iCloud, Outlook and Fastmail all do), and keep the allowed list short.
+- Crux's replies are marked as automatic, so they never trigger another run when they land back in your inbox.
+- The app password is stored encrypted on this computer. Disconnect deletes it.

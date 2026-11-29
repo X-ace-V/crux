@@ -1,16 +1,8 @@
 /**
- * Email channel connect modal — BYOK mailbox.
- *
- * Two steps:
- *   1. Mailbox credentials (agent address + app-password) and the owner's own
- *      address (the only sender allowed to talk to the agent). IMAP/SMTP hosts
- *      are auto-detected from the agent address domain; an Advanced section
- *      lets the user override host/port for custom providers.
- *   2. The backend emails a one-time code from the mailbox to the owner; the
- *      user enters it here to finish connecting and start the IMAP listener.
- *
- * On success the modal closes itself — the Remote card flips to Connected and
- * a toast confirms. No success screen.
+ * Email channel connect modal: the user's own mailbox (IMAP + SMTP, app password).
+ * Only mail from the allowed senders (default: this address) reaches the agent.
+ * The backend checks the IMAP and SMTP logins before saving; on success the modal
+ * closes and the Remote card flips to Connected.
  */
 
 import { useState, useEffect, useRef, memo } from "react";
@@ -23,8 +15,6 @@ interface EmailConnectModalProps {
   onClose: () => void;
   onConnected: () => void;
 }
-
-type Step = "form" | "code";
 
 // Best-effort IMAP/SMTP defaults from the mailbox domain. Editable under
 // Advanced for anything we don't recognize.
@@ -39,18 +29,19 @@ const detectHosts = (address: string): { imapHost: string; smtpHost: string; smt
     "yahoo.com": { imapHost: "imap.mail.yahoo.com", smtpHost: "smtp.mail.yahoo.com", smtpPort: 465 },
     "icloud.com": { imapHost: "imap.mail.me.com", smtpHost: "smtp.mail.me.com", smtpPort: 587 },
     "me.com": { imapHost: "imap.mail.me.com", smtpHost: "smtp.mail.me.com", smtpPort: 587 },
+    "mac.com": { imapHost: "imap.mail.me.com", smtpHost: "smtp.mail.me.com", smtpPort: 587 },
+    "fastmail.com": { imapHost: "imap.fastmail.com", smtpHost: "smtp.fastmail.com", smtpPort: 465 },
   };
   if (map[domain]) return map[domain];
   return { imapHost: domain ? `imap.${domain}` : "", smtpHost: domain ? `smtp.${domain}` : "", smtpPort: 465 };
 };
 
 const EmailConnectModal = ({ isOpen, onClose, onConnected }: EmailConnectModalProps) => {
-  const [step, setStep] = useState<Step>("form");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const [agentAddress, setAgentAddress] = useState("");
-  const [ownerAddress, setOwnerAddress] = useState("");
+  const [address, setAddress] = useState("");
+  const [allowlist, setAllowlist] = useState("");
   const [password, setPassword] = useState("");
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [imapHost, setImapHost] = useState("");
@@ -58,7 +49,6 @@ const EmailConnectModal = ({ isOpen, onClose, onConnected }: EmailConnectModalPr
   const [smtpHost, setSmtpHost] = useState("");
   const [smtpPort, setSmtpPort] = useState(465);
   const [hostsTouched, setHostsTouched] = useState(false);
-  const [code, setCode] = useState("");
 
   const onConnectedRef = useRef(onConnected);
   const onCloseRef = useRef(onClose);
@@ -68,20 +58,19 @@ const EmailConnectModal = ({ isOpen, onClose, onConnected }: EmailConnectModalPr
   // Reset to a clean form each time the modal opens.
   useEffect(() => {
     if (isOpen) {
-      setStep("form"); setBusy(false); setError(null);
-      setAgentAddress(""); setOwnerAddress(""); setPassword("");
+      setBusy(false); setError(null);
+      setAddress(""); setAllowlist(""); setPassword("");
       setShowAdvanced(false); setHostsTouched(false);
       setImapHost(""); setImapPort(993); setSmtpHost(""); setSmtpPort(465);
-      setCode("");
     }
   }, [isOpen]);
 
-  // Keep hosts in sync with the agent address until the user edits them.
+  // Keep hosts in sync with the address until the user edits them.
   useEffect(() => {
     if (hostsTouched) return;
-    const d = detectHosts(agentAddress);
-    setImapHost(d.imapHost); setSmtpHost(d.smtpHost); setSmtpPort(d.smtpPort);
-  }, [agentAddress, hostsTouched]);
+    const d = detectHosts(address);
+    setImapHost(d.imapHost); setImapPort(993); setSmtpHost(d.smtpHost); setSmtpPort(d.smtpPort);
+  }, [address, hostsTouched]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => { if (e.key === "Escape" && isOpen) onCloseRef.current(); };
@@ -93,33 +82,20 @@ const EmailConnectModal = ({ isOpen, onClose, onConnected }: EmailConnectModalPr
 
   const submitConnect = async () => {
     setError(null);
-    if (!agentAddress || !ownerAddress || !password || !imapHost || !smtpHost) {
-      setError("Fill in the agent email, your email, the app-password, and (under Advanced) the IMAP/SMTP hosts.");
+    if (!address || !password || !imapHost || !smtpHost) {
+      setError("Fill in the email address, the app password, and (under Advanced) the IMAP/SMTP servers.");
       return;
     }
     setBusy(true);
     try {
       await channelsApi.post("/channels/email/connect", {
-        agentAddress, ownerAddress, password, imapHost, imapPort, smtpHost, smtpPort,
+        address, password, imapHost, imapPort, smtpHost, smtpPort,
+        allowlist: allowlist.split(/[\s,;]+/).filter(Boolean),
       });
-      setStep("code");
-    } catch (err) {
-      setError(extractErrorMessage(err, "Could not connect to the mailbox. Check the credentials and hosts."));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const submitVerify = async () => {
-    setError(null);
-    if (!code.trim()) { setError("Enter the code we emailed you."); return; }
-    setBusy(true);
-    try {
-      await channelsApi.post("/channels/email/verify", { code: code.trim() });
       onConnectedRef.current();
       onCloseRef.current();
     } catch (err) {
-      setError(extractErrorMessage(err, "That code didn't work. Check it and try again."));
+      setError(extractErrorMessage(err, "Could not connect to the mailbox. Check the credentials and servers."));
     } finally {
       setBusy(false);
     }
@@ -143,32 +119,31 @@ const EmailConnectModal = ({ isOpen, onClose, onConnected }: EmailConnectModalPr
               Connect Email
             </h2>
             <p className="text-xs text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi">
-              {step === "code" ? "Enter the code we emailed you" : "Give your agent its own mailbox"}
+              Chat with Crux by email from your own mailbox
             </p>
           </div>
         </div>
 
-        {step === "form" && (
-          <div className="space-y-3">
+        <div className="space-y-3">
             <div>
-              <label className={labelClass}>Agent email address</label>
-              <input className={inputClass} type="email" placeholder="my-agent@gmail.com" value={agentAddress}
-                onChange={(e) => setAgentAddress(e.target.value.trim())} autoFocus />
+              <label className={labelClass}>Email address</label>
+              <input className={inputClass} type="email" placeholder="you@gmail.com" value={address}
+                onChange={(e) => setAddress(e.target.value.trim())} autoFocus />
               <p className="text-[11px] text-light-text-secondary dark:text-dark-text-secondary mt-1 font-family-satoshi">
-                A dedicated mailbox for the agent. Use an app-password (not your login password) if your provider requires one.
+                The mailbox Crux watches and replies from. It never reads mail that was already there.
               </p>
             </div>
             <div>
-              <label className={labelClass}>App-password</label>
-              <input className={inputClass} type="password" placeholder="mailbox app-password" value={password}
+              <label className={labelClass}>App password</label>
+              <input className={inputClass} type="password" placeholder="app password (not your login password)" value={password}
                 onChange={(e) => setPassword(e.target.value)} />
             </div>
             <div>
-              <label className={labelClass}>Your email address</label>
-              <input className={inputClass} type="email" placeholder="you@example.com" value={ownerAddress}
-                onChange={(e) => setOwnerAddress(e.target.value.trim())} />
+              <label className={labelClass}>Allowed senders</label>
+              <input className={inputClass} placeholder={address || "you@example.com"} value={allowlist}
+                onChange={(e) => setAllowlist(e.target.value)} />
               <p className="text-[11px] text-light-text-secondary dark:text-dark-text-secondary mt-1 font-family-satoshi">
-                The only address allowed to talk to the agent. We'll email a code here to confirm it's you.
+                Only mail from these addresses reaches the agent (comma-separated). Leave empty to allow only {address || "this address"}. Everyone else is ignored and gets no reply.
               </p>
             </div>
 
@@ -200,19 +175,8 @@ const EmailConnectModal = ({ isOpen, onClose, onConnected }: EmailConnectModalPr
                     onChange={(e) => { setHostsTouched(true); setSmtpPort(Number(e.target.value) || 465); }} />
                 </div>
               </div>
-            )}
-          </div>
-        )}
-
-        {step === "code" && (
-          <div className="space-y-3">
-            <p className="text-sm text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi">
-              We sent a 6-digit code from <strong>{agentAddress}</strong> to <strong>{ownerAddress}</strong>. Enter it below to finish connecting.
-            </p>
-            <input className={`${inputClass} tracking-[0.4em] text-center text-lg`} inputMode="numeric" maxLength={6}
-              placeholder="000000" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} autoFocus />
-          </div>
-        )}
+          )}
+        </div>
 
         {error && (
           <p className="mt-3 text-xs text-red-600 dark:text-red-400 font-family-satoshi">{error}</p>
@@ -223,18 +187,10 @@ const EmailConnectModal = ({ isOpen, onClose, onConnected }: EmailConnectModalPr
             className="px-5 py-2.5 rounded-xl text-sm font-medium border border-light-sidebar-stroke dark:border-dark-sidebar-stroke text-light-text-primary dark:text-white hover:bg-gray-50 dark:hover:bg-[#2a2a2a] cursor-pointer transition-colors font-family-satoshi">
             Cancel
           </button>
-          {step === "form" && (
-            <button onClick={submitConnect} disabled={busy}
-              className="px-5 py-2.5 rounded-xl text-sm font-medium bg-black text-white dark:bg-white dark:text-black cursor-pointer transition-opacity hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed font-family-satoshi">
-              {busy ? <span className="shimmer-invert">Checking</span> : "Send code"}
-            </button>
-          )}
-          {step === "code" && (
-            <button onClick={submitVerify} disabled={busy}
-              className="px-5 py-2.5 rounded-xl text-sm font-medium bg-black text-white dark:bg-white dark:text-black cursor-pointer transition-opacity hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed font-family-satoshi">
-              {busy ? <span className="shimmer-invert">Verifying</span> : "Verify & connect"}
-            </button>
-          )}
+          <button onClick={submitConnect} disabled={busy}
+            className="px-5 py-2.5 rounded-xl text-sm font-medium bg-black text-white dark:bg-white dark:text-black cursor-pointer transition-opacity hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed font-family-satoshi">
+            {busy ? <span className="shimmer-invert">Checking</span> : "Connect"}
+          </button>
         </div>
       </div>
     </div>

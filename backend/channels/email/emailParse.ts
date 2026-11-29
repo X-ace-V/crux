@@ -126,19 +126,30 @@ export const isAutomated = (parsed: ParsedMail): boolean => {
   return false;
 };
 
-// Light inbound authenticity gate. We read from the OWNER's own mailbox over
-// IMAP, so the provider already authenticated delivery and stamped an
-// Authentication-Results header. We reject on an EXPLICIT dkim/spf/dmarc=fail
-// (catches a spoofed From of the owner's own address). A MISSING header is
-// treated as NOT authenticated (suspicious) rather than a pass — otherwise
-// spoofed owner-From mail that carries no Authentication-Results header would
-// slip through the gate.
-export const passesAuthResults = (parsed: ParsedMail): boolean => {
-  const ar = header(parsed, 'authentication-results').toLowerCase();
-  if (!ar) return false;
-  if (/dmarc=fail/.test(ar)) return false;
-  // Fail only when BOTH alignment mechanisms explicitly fail — a single
-  // spf=fail with dkim=pass (common on forwarded mail) is not spoofing.
-  if (/dkim=fail/.test(ar) && /spf=(fail|softfail)/.test(ar)) return false;
-  return true;
+// Spoofing gate for an allowlisted From. The receiving provider prepends its own
+// Authentication-Results header, so only the TOPMOST one is trusted (lower ones
+// may be forged by the sender). Rule:
+//   - header present: pass only if dmarc=pass for the From domain, or dkim=pass
+//     with header.d/header.i aligned to it, or spf=pass with smtp.mailfrom aligned
+//     to it; dmarc=fail always fails.
+//   - header absent: From-only trust. Gmail and others don't stamp mail you send to
+//     yourself, which is the default allowlist. Limitation: a provider that never
+//     stamps inbound mail leaves this channel trusting the From header alone.
+// Aligned = same domain or one is a subdomain of the other (relaxed alignment
+// without the public-suffix lookup).
+export const passesAuthResults = (parsed: ParsedMail, fromDomain: string): boolean => {
+  const line = parsed.headerLines?.find((h) => h.key === 'authentication-results')?.line;
+  if (!line) return true;
+  const ar = line.replace(/^[^:]*:/, '').replace(/\r?\n\s+/g, ' ').toLowerCase();
+  const from = fromDomain.toLowerCase();
+  if (!from) return false;
+  const aligned = (d?: string) => !!d && (d === from || from.endsWith(`.${d}`) || d.endsWith(`.${from}`));
+  const results = ar.split(';').map((r) => r.trim());
+  if (results.some((r) => /^dmarc=fail\b/.test(r))) return false;
+  return results.some((r) => {
+    if (/^dmarc=pass\b/.test(r)) return aligned(/header\.from=([^\s;]+)/.exec(r)?.[1]);
+    if (/^dkim=pass\b/.test(r)) return aligned(/header\.[di]=(?:[^@\s;]*@)?([^\s;]+)/.exec(r)?.[1]);
+    if (/^spf=pass\b/.test(r)) return aligned(/smtp\.mailfrom=(?:[^@\s;]*@)?([^\s;]+)/.exec(r)?.[1]);
+    return false;
+  });
 };

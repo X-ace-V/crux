@@ -16,6 +16,7 @@ export interface ChannelStatus {
   pairedHandle?: string;
   pairedId?: string;
   address?: string;
+  allowlist?: string[];
 }
 export type ChannelsStatus = Partial<Record<'telegram' | 'discord' | 'whatsapp' | 'email', ChannelStatus>>;
 

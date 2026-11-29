@@ -60,6 +60,7 @@ const channelDetail = (s?: ChannelStatus): { text: string; error: boolean } | nu
   if (s.state === 'error') return { text: s.error || 'Error', error: true };
   if (s.state === 'connecting') return { text: 'Connecting...', error: false };
   const who = s.botUsername ? `@${s.botUsername}` : s.address || '';
+  if (s.allowlist?.length) return { text: `${who} · accepts mail from ${s.allowlist.join(', ')}`, error: false };
   if (s.paired === false) return { text: `${who} · not paired yet`, error: false };
   // Display names are sender-chosen; the handle and id are what identify the account.
   const ids = [s.pairedHandle, s.pairedId && `id ${s.pairedId}`].filter(Boolean).join(', ');
@@ -387,9 +388,7 @@ const RemoteSettings = () => {
             >
               <img src={EmailIcon} alt="Email" className="w-6 h-6" />
             </div>
-            <span className="text-sm font-family-satoshi font-medium text-light-text-primary dark:text-white">
-              Email
-            </span>
+            <ChannelLabel name="Email" status={channels.email} />
           </div>
           <div className="flex items-center gap-2">
             <button

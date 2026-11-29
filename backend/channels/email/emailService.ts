@@ -1,38 +1,24 @@
 // channels/email/emailService.ts
-// The EMAIL ChannelAdapter. Keeps an IMAP IDLE
-// connection to the user's dedicated agent mailbox, turns inbound mail into
-// ChannelMessages, and sends the agent's replies back as threaded SMTP mail.
+// The EMAIL ChannelAdapter. Keeps an IMAP IDLE connection to the user's mailbox,
+// hands mail from allowlisted senders to the agent, and sends the agent's replies
+// back as threaded SMTP mail to the sender of that thread.
 //
-// No per-thread/per-message database. The channelUserId IS the thread key,
-// derived from the mail's headers (References root → In-Reply-To → own
-// Message-ID), so a reply resolves to its thread with no lookup. The reply
-// context (subject, last Message-ID, References) is held in memory by this
-// instance — which both receives and sends — and the reply recipient is always
-// the owner's address. So a reply-chain = one chat session and a fresh email =
-// a new session.
+// The channelUserId IS the thread key, derived from the mail's headers
+// (References root -> In-Reply-To -> own Message-ID), so a reply resolves to its
+// thread with no lookup. Reply context (recipient, subject, References) is held in
+// memory; after a restart an old thread gets no reply rather than a guessed one.
+//
+// Mail from anyone else is never fetched beyond its envelope, never flagged, and
+// never answered (no spam reflector). Processed UIDs + Message-IDs are persisted so
+// a restart never hands the same mail to the agent twice.
 
+import fs from 'fs';
 import { ImapFlow } from 'imapflow';
-import type { FetchMessageObject } from 'imapflow';
 import nodemailer, { type Transporter } from 'nodemailer';
 import { simpleParser } from 'mailparser';
 import type { ChannelAdapter, ChannelMessage, ChannelType, MenuItem } from '../../types/channel.js';
-
-// The mailbox this service watches. shortcut: no local store yet (the hosted
-// Postgres table is gone), so lastSeenUid/connected are not persisted; T7 adds one.
-export interface EmailAccountRow {
-  cruxUserId: string;
-  agentAddress: string;
-  ownerAddress: string;
-  imapHost: string;
-  imapPort: number;
-  smtpHost: string;
-  smtpPort: number;
-  secret: string;
-  verified: boolean;
-  connected: boolean;
-  lastSeenUid: number;
-}
-import { sendSSE } from '../../services/sse.js';
+import { safeReadJSON } from '../../services/storage/storage.js';
+import { writeOwnerOnlyJSON } from '../channelConfig.js';
 import { createLogger, errMsg } from '../../utils/logger.js';
 import {
   normalizeAddress,
@@ -46,6 +32,39 @@ import {
 } from './emailParse.js';
 import { maskEmail } from '../../utils/redact.js';
 
+export interface EmailAccount {
+  address: string;
+  password: string;
+  imapHost: string;
+  imapPort: number;
+  smtpHost: string;
+  smtpPort: number;
+  /** Lowercased sender addresses allowed to drive the agent. */
+  allowlist: string[];
+}
+
+export interface EmailServiceOptions {
+  /** Where processed UIDs / Message-IDs are persisted. */
+  seenPath: string;
+  onStatus?: (status: 'connected' | 'error', error?: string) => void;
+  /** Tests only: TLS options for the fake servers' self-signed cert. */
+  tls?: { rejectUnauthorized: boolean };
+}
+
+interface SeenStore {
+  address: string;
+  uidValidity: string;
+  lastSeenUid: number;
+  ids: string[];
+}
+
+const SEEN_IDS_MAX = 1_000;
+const CONNECT_TIMEOUT_MS = 15_000;
+// Ports that speak plaintext first and must upgrade with STARTTLS; any other port
+// is implicit TLS. Either way credentials never cross the wire unencrypted.
+export const IMAP_STARTTLS_PORTS = [143];
+export const SMTP_STARTTLS_PORTS = [25, 587];
+
 const log = createLogger('EMAIL');
 
 const RECONNECT_BASE_MS = 5_000;
@@ -58,8 +77,9 @@ const REFS_MAX = 20;
 
 // Reply metadata for one thread, learned at receive time and used at send time.
 interface ReplyCtx {
+  to: string;               // the allowlisted sender of the latest mail in the thread
   subject: string | null;   // normalized (no "Re:")
-  lastMessageId: string;    // most recent inbound id → In-Reply-To target
+  lastMessageId: string;    // most recent inbound id -> In-Reply-To target
   references: string;       // full References chain to echo, bracketed + space-joined
 }
 
@@ -70,78 +90,93 @@ export class EmailService implements ChannelAdapter {
   onMessage: ((msg: ChannelMessage) => void) | null = null;
   onButtonPress: ((userId: string, buttonId: string) => void) | null = null;
 
-  private readonly account: EmailAccountRow;
-  private readonly ownerAddrNorm: string;
-  private readonly suppressInitErrors: boolean;
+  private readonly account: EmailAccount;
+  private readonly allow: Set<string>;
+  private readonly options: EmailServiceOptions;
 
   private client: ImapFlow | null = null;
   private transport: Transporter | null = null;
   private connected = false;
   private shuttingDown = false;
-  private lastSeenUid: number;
+  private seen: SeenStore;
   private processing = false;
   private rerun = false;
   private reconnectTimer: NodeJS.Timeout | null = null;
   private reconnectAttempts = 0;
 
-  // threadKey → reply context. In memory only (see file header).
+  // threadKey -> reply context. Only allowlisted senders' threads ever get an entry.
   private threadCtx = new Map<string, ReplyCtx>();
 
-  constructor(account: EmailAccountRow, options?: { suppressInitErrors?: boolean }) {
-    if (!account.cruxUserId) throw new Error('EmailService requires a Crux user id');
-    if (!account.agentAddress || !account.imapHost || !account.smtpHost) {
-      throw new Error('EmailService requires agent address + IMAP/SMTP hosts');
-    }
+  constructor(account: EmailAccount, ownerCruxUserId: string, options: EmailServiceOptions) {
     this.account = account;
-    this.ownerCruxUserId = account.cruxUserId;
-    this.ownerAddrNorm = normalizeAddress(account.ownerAddress);
-    this.lastSeenUid = account.lastSeenUid ?? 0;
-    this.suppressInitErrors = options?.suppressInitErrors ?? false;
+    this.ownerCruxUserId = ownerCruxUserId;
+    this.options = options;
+    this.allow = new Set(account.allowlist.map(normalizeAddress).filter(Boolean));
+    const stored = safeReadJSON<Partial<SeenStore>>(options.seenPath, {});
+    this.seen = stored.address === normalizeAddress(account.address) && Array.isArray(stored.ids)
+      ? { address: stored.address, uidValidity: String(stored.uidValidity ?? ''), lastSeenUid: Number(stored.lastSeenUid) || 0, ids: stored.ids }
+      : { address: normalizeAddress(account.address), uidValidity: '', lastSeenUid: 0, ids: [] };
   }
 
-  // shortcut: fail closed until T7 wires this channel's local pairing, then replace.
-  isAuthorizedSender(_channelUserId: string): boolean {
-    return false;
+  /** Thread keys exist only for mail that passed the allowlist + auth checks. */
+  isAuthorizedSender(threadKey: string): boolean {
+    return this.threadCtx.has(threadKey);
   }
 
   isConnected(): boolean {
     return this.connected;
   }
 
-  getAgentAddress(): string {
-    return this.account.agentAddress;
+  getAddress(): string {
+    return this.account.address;
   }
 
+  /** Resolves once SMTP accepted the login and IMAP is connected and watching INBOX. */
   async initialize(): Promise<void> {
+    const smtpTls = !SMTP_STARTTLS_PORTS.includes(this.account.smtpPort);
     this.transport = nodemailer.createTransport({
       host: this.account.smtpHost,
       port: this.account.smtpPort,
-      secure: this.account.smtpPort === 465,
-      // Require TLS regardless of port: on 587/other, force STARTTLS so
-      // credentials are never negotiated down to a plaintext connection.
+      secure: smtpTls,
       requireTLS: true,
-      auth: { user: this.account.agentAddress, pass: this.account.secret },
+      connectionTimeout: CONNECT_TIMEOUT_MS,
+      greetingTimeout: CONNECT_TIMEOUT_MS,
+      auth: { user: this.account.address, pass: this.account.password },
+      tls: this.options.tls,
     });
-    await this.connectImap();
+    try {
+      await this.transport.verify().catch((err) => { throw Object.assign(err, { emailStage: 'smtp' }); });
+      await this.connectImap();
+    } catch (err) {
+      await this.shutdown();
+      throw err;
+    }
   }
 
   private async connectImap(): Promise<void> {
+    const imapTls = !IMAP_STARTTLS_PORTS.includes(this.account.imapPort);
     const client = new ImapFlow({
       host: this.account.imapHost,
       port: this.account.imapPort,
-      // secure=true on 993 (implicit TLS); on other ports ImapFlow upgrades
-      // via STARTTLS automatically when the server advertises it.
-      secure: this.account.imapPort === 993,
-      auth: { user: this.account.agentAddress, pass: this.account.secret },
+      secure: imapTls,
+      doSTARTTLS: imapTls ? undefined : true,
+      auth: { user: this.account.address, pass: this.account.password },
+      connectionTimeout: CONNECT_TIMEOUT_MS,
+      greetingTimeout: CONNECT_TIMEOUT_MS,
+      tls: this.options.tls,
       logger: false,
     });
 
     client.on('error', (err: Error) => {
-      log.warn(`IMAP error (${this.account.agentAddress}): ${errMsg(err)}`);
+      log.warn(`IMAP error (${maskEmail(this.account.address)}): ${errMsg(err)}`);
     });
     client.on('close', () => {
+      if (this.client !== client) return;
       this.connected = false;
-      if (!this.shuttingDown) this.scheduleReconnect();
+      if (!this.shuttingDown) {
+        this.options.onStatus?.('error', 'Lost the connection to the mail server. Reconnecting.');
+        this.scheduleReconnect();
+      }
     });
     // imapflow auto-IDLEs between commands and emits 'exists' on new mail.
     client.on('exists', () => {
@@ -149,22 +184,28 @@ export class EmailService implements ChannelAdapter {
     });
 
     this.client = client;
-    await client.connect();
+    try {
+      await client.connect();
+    } catch (err) {
+      throw Object.assign(err as Error, { emailStage: 'imap' });
+    }
     await client.mailboxOpen('INBOX');
 
-    // Fresh account (no watermark): skip all pre-existing mail so the agent never
-    // replies to the user's history. Resurrected accounts keep their watermark.
-    if (this.lastSeenUid === 0) {
-      const box = client.mailbox;
+    // First run (or the mailbox was rebuilt): skip all existing mail so the agent
+    // never acts on the user's history. Seen Message-IDs still guard re-delivery.
+    const box = client.mailbox;
+    const uidValidity = typeof box === 'object' && box ? String(box.uidValidity) : '';
+    if (this.seen.lastSeenUid === 0 || this.seen.uidValidity !== uidValidity) {
       const uidNext = typeof box === 'object' && box ? box.uidNext ?? 1 : 1;
-      this.lastSeenUid = Math.max(0, uidNext - 1);
+      this.seen.uidValidity = uidValidity;
+      this.seen.lastSeenUid = Math.max(0, uidNext - 1);
+      this.saveSeen();
     }
 
     this.connected = true;
     this.reconnectAttempts = 0;
-    if (this.suppressInitErrors) log.debug(`Email channel connected: ${maskEmail(this.account.agentAddress)} (owner=${this.account.cruxUserId})`);
-    else log.info(`Email channel connected: ${maskEmail(this.account.agentAddress)} (owner=${this.account.cruxUserId})`);
-    sendSSE('email_status', { status: 'connected', agentAddress: this.account.agentAddress, ownerCruxUserId: this.account.cruxUserId });
+    this.options.onStatus?.('connected');
+    log.info(`Email channel connected: ${maskEmail(this.account.address)}`);
 
     await this.processNew().catch((err) => log.warn(`initial processNew failed: ${errMsg(err)}`));
   }
@@ -173,7 +214,7 @@ export class EmailService implements ChannelAdapter {
     if (this.shuttingDown || this.reconnectTimer) return;
     const delay = Math.min(RECONNECT_BASE_MS * 2 ** this.reconnectAttempts, RECONNECT_MAX_MS);
     this.reconnectAttempts += 1;
-    log.info(`IMAP reconnect for ${this.account.agentAddress} in ${Math.round(delay / 1000)}s`);
+    log.info(`IMAP reconnect in ${Math.round(delay / 1000)}s`);
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null;
       this.connectImap().catch((err) => {
@@ -183,86 +224,92 @@ export class EmailService implements ChannelAdapter {
     }, delay);
   }
 
-  // Fetch + process every message above the UID watermark. Serialized.
+  // Throws: a lost write must not let a restart hand the same mail to the agent again.
+  private saveSeen(): void {
+    if (this.seen.ids.length > SEEN_IDS_MAX) this.seen.ids = this.seen.ids.slice(-SEEN_IDS_MAX);
+    writeOwnerOnlyJSON(this.options.seenPath, this.seen);
+  }
+
+  // Fetch every message above the UID watermark. Envelopes only, then the full
+  // source just for allowlisted senders. Serialized.
   private async processNew(): Promise<void> {
-    if (!this.client || !this.connected) return;
+    const client = this.client;
+    if (!client || !this.connected) return;
     if (this.processing) { this.rerun = true; return; }
     this.processing = true;
     try {
-      const start = this.lastSeenUid + 1;
-      const range = `${start}:*`;
-      for await (const msg of this.client.fetch(range, { uid: true, source: true, envelope: true }, { uid: true })) {
-        // IMAP `N:*` returns the highest UID when N exceeds it — skip anything
-        // at/below the watermark so we don't reprocess the last message.
-        if (msg.uid <= this.lastSeenUid) continue;
-        try {
-          await this.handleRaw(msg);
-        } catch (err) {
-          log.warn(`failed to handle uid=${msg.uid}: ${errMsg(err)}`);
+      const fresh: { uid: number; from: string }[] = [];
+      for await (const msg of client.fetch(`${this.seen.lastSeenUid + 1}:*`, { uid: true, envelope: true }, { uid: true })) {
+        // IMAP `N:*` returns the highest UID when N exceeds it: skip anything at/below the watermark.
+        if (msg.uid > this.seen.lastSeenUid) fresh.push({ uid: msg.uid, from: normalizeAddress(msg.envelope?.from?.[0]?.address) });
+      }
+      for (const { uid, from } of fresh.sort((a, b) => a.uid - b.uid)) {
+        let out: ChannelMessage | null = null;
+        if (this.allow.has(from)) {
+          try {
+            const full = await client.fetchOne(String(uid), { uid: true, source: true }, { uid: true });
+            if (full && full.source) out = await this.handleRaw(uid, full.source);
+          } catch (err) {
+            log.warn(`failed to handle uid=${uid}: ${errMsg(err)}`);
+          }
         }
-        this.lastSeenUid = Math.max(this.lastSeenUid, msg.uid);
+        // Persist before the agent sees it: a crash mid-run must not replay the mail.
+        this.seen.lastSeenUid = Math.max(this.seen.lastSeenUid, uid);
+        if (out) this.seen.ids.push(out.rawMessageId!);
+        this.saveSeen();
+        if (out) {
+          void this.markSeen(uid);
+          this.onMessage?.(out);
         }
+      }
     } finally {
       this.processing = false;
       if (this.rerun) { this.rerun = false; void this.processNew(); }
     }
   }
 
-  private async handleRaw(msg: FetchMessageObject): Promise<void> {
-    if (!msg.source) return;
-    const parsed = await simpleParser(msg.source);
-
+  private async handleRaw(uid: number, source: Buffer): Promise<ChannelMessage | null> {
+    const parsed = await simpleParser(source);
     const from = normalizeAddress(parsed.from?.value?.[0]?.address);
-    // Only the owner's own verified address may talk to the agent — anyone else
-    // emailing this mailbox is ignored (the agent exposes the owner's data).
-    if (from !== this.ownerAddrNorm) {
-      log.info(`drop uid=${msg.uid}: sender ${maskEmail(from)} is not the owner`);
-      void this.markSeen(msg.uid);
-      return;
-    }
+    if (!this.allow.has(from)) return null;
+    // Our own replies (and auto-responders) carry Auto-Submitted: dropping them stops mail loops.
     if (isAutomated(parsed)) {
-      log.info(`drop uid=${msg.uid}: automated/bulk mail`);
-      void this.markSeen(msg.uid);
-      return;
+      log.info(`drop uid=${uid}: automated mail`);
+      return null;
     }
-    if (!passesAuthResults(parsed)) {
-      log.warn(`drop uid=${msg.uid}: failed SPF/DKIM/DMARC (possible spoof of owner address)`);
-      void this.markSeen(msg.uid);
-      return;
+    if (!passesAuthResults(parsed, from.split('@')[1] ?? '')) {
+      log.warn(`drop uid=${uid}: Authentication-Results does not verify ${maskEmail(from)} (possible spoof)`);
+      return null;
     }
 
-    const messageId = normalizeMessageId(parsed.messageId) || `uid-${msg.uid}@${this.account.agentAddress}`;
+    const messageId = normalizeMessageId(parsed.messageId) || `uid-${this.seen.uidValidity}-${uid}@${this.seen.address}`;
+    if (this.seen.ids.includes(messageId)) return null;
     const refs = extractMessageIds(parsed.references as string | string[] | undefined);
     const inReplyTo = extractMessageIds(parsed.inReplyTo);
 
     // Thread key = the thread root: first id in References, else the In-Reply-To
-    // parent, else (a brand-new email) this message's own id. Replies carry the
-    // root in References[0], so they resolve back to the same key with no DB.
+    // parent, else (a brand-new email) this message's own id.
     const isNew = refs.length === 0 && inReplyTo.length === 0;
     const threadKey = refs[0] || inReplyTo[0] || messageId;
     const subject = normalizeSubject(parsed.subject);
 
-    // Remember how to thread the reply. References to echo = the mail's own
-    // ancestry plus itself (bounded); In-Reply-To target = this message.
+    const body = stripQuotedReply(parsed.text || htmlToText(parsed.html) || '');
+    // First message of a thread: fold the subject in so a subject-only request isn't
+    // lost, unless the body is a command (/help must stay a command).
+    const text = isNew && subject && !body.startsWith('/') ? `${subject}\n\n${body}`.trim() : body.trim();
+    if (!text) return null;
+
     const chain = refs.length ? [...refs, messageId] : [messageId];
     const bounded = chain.length > REFS_MAX ? [chain[0], ...chain.slice(-(REFS_MAX - 1))] : chain;
     this.setCtx(threadKey, {
+      to: from,
       subject: subject || this.threadCtx.get(threadKey)?.subject || null,
       lastMessageId: messageId,
       references: bounded.map((id) => `<${id}>`).join(' '),
     });
 
-    const body = stripQuotedReply(parsed.text || htmlToText(parsed.html) || '');
-    // First message of a thread: fold the subject in so a subject-only request
-    // isn't lost. Replies: body only (subject is just "Re:" noise).
-    const text = isNew && subject ? `${subject}\n\n${body}`.trim() : body.trim();
-    if (!text) {
-      log.info(`drop uid=${msg.uid}: empty after quote-stripping`);
-      void this.markSeen(msg.uid);
-      return;
-    }
-
-    const channelMsg: ChannelMessage = {
+    log.info(`inbound ${isNew ? 'NEW' : 'reply'} thread=${threadKey.slice(0, 24)} from=${maskEmail(from)}`);
+    return {
       channelType: 'email',
       channelUserId: threadKey,
       displayName: parsed.from?.value?.[0]?.name || from,
@@ -270,12 +317,8 @@ export class EmailService implements ChannelAdapter {
       isCommand: text.startsWith('/'),
       rawMessageId: messageId,
       timestamp: parsed.date ? parsed.date.getTime() : Date.now(),
-      ownerCruxUserId: this.account.cruxUserId,
+      ownerCruxUserId: this.ownerCruxUserId,
     };
-
-    log.info(`inbound ${isNew ? 'NEW' : 'reply'} thread=${threadKey.slice(0, 24)} from=${maskEmail(from)}`);
-    void this.markSeen(msg.uid);
-    this.onMessage?.(channelMsg);
   }
 
   // Bounded LRU-ish insert: move/refresh key to the newest slot, evict oldest.
@@ -289,9 +332,8 @@ export class EmailService implements ChannelAdapter {
   }
 
   private async markSeen(uid: number): Promise<void> {
-    if (!this.client) return;
     try {
-      await this.client.messageFlagsAdd({ uid: String(uid) }, ['\\Seen'], { uid: true });
+      await this.client?.messageFlagsAdd(String(uid), ['\\Seen'], { uid: true });
     } catch { /* non-critical */ }
   }
 
@@ -325,48 +367,51 @@ export class EmailService implements ChannelAdapter {
     // No email equivalent.
   }
 
-  // Send a threaded reply for one thread key. Recipient is always the owner's
-  // address (the only allowed correspondent). Subject/In-Reply-To/References
-  // come from the in-memory context learned at receive time; if it was evicted
-  // or lost to a restart, fall back to threading on the root id — still
-  // delivers, just threads loosely.
+  // Threaded reply to the allowlisted sender of this thread. No context (evicted, or
+  // lost to a restart) means no reply: never guess a recipient.
   private async sendMail(
     threadKey: string,
     parts: { text: string; html: string; attachments?: any[] },
   ): Promise<void> {
     if (!this.transport) throw new Error('Email transport not initialized');
     const ctx = this.threadCtx.get(threadKey);
-
-    const subject = ctx?.subject ? `Re: ${ctx.subject}` : 'Re: your message';
-    const inReplyTo = ctx?.lastMessageId ? `<${ctx.lastMessageId}>` : `<${threadKey}>`;
-    const references = ctx?.references || `<${threadKey}>`;
+    if (!ctx) throw new Error('No reply context for this email thread');
 
     await this.transport.sendMail({
-      from: this.account.agentAddress,
-      to: this.account.ownerAddress,
-      subject,
+      from: this.account.address,
+      to: ctx.to,
+      subject: ctx.subject ? `Re: ${ctx.subject}` : 'Re: your message',
       text: parts.text,
       html: parts.html,
-      inReplyTo,
-      references,
+      inReplyTo: `<${ctx.lastMessageId}>`,
+      references: ctx.references,
+      // RFC 3834: marks the reply as automatic, so isAutomated() drops it when it lands
+      // back in this inbox (sending to yourself) and auto-responders don't answer it.
+      headers: { 'Auto-Submitted': 'auto-replied' },
       attachments: parts.attachments,
     });
 
-    log.info(`reply sent → ${maskEmail(this.account.ownerAddress)} (thread=${threadKey.slice(0, 24)})`);
+    log.info(`reply sent -> ${maskEmail(ctx.to)} (thread=${threadKey.slice(0, 24)})`);
   }
 
   async shutdown(): Promise<void> {
     this.shuttingDown = true;
     this.connected = false;
     if (this.reconnectTimer) { clearTimeout(this.reconnectTimer); this.reconnectTimer = null; }
-    try { await this.client?.logout(); } catch { /* ignore */ }
+    const client = this.client;
     this.client = null;
+    if (client) {
+      await Promise.race([client.logout().catch(() => {}), new Promise((r) => setTimeout(r, 2_000))]);
+      client.close();
+    }
+    this.transport?.close();
     this.transport = null;
     this.threadCtx.clear();
-    sendSSE('email_status', { status: 'disconnected', ownerCruxUserId: this.account.cruxUserId });
-    log.info(`Email channel shut down for ${maskEmail(this.account.agentAddress)}`);
   }
 }
+
+/** Forget processed ids (on Disconnect). */
+export const clearEmailSeen = (seenPath: string): void => fs.rmSync(seenPath, { force: true });
 
 // Minimal text → HTML for the reply body. Escapes entities, newlines → <br>;
 // the agent's text is also sent as text/plain so plaintext clients render fine.
