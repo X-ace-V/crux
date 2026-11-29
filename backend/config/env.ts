@@ -6,8 +6,8 @@
 //      (.agents/, custom-plugin/, google-workspace/, skills/, node_modules/). Works
 //      identically in dev (tsx) and prod (node dist/server.js) so resource lookups
 //      don't break when the build output directory changes.
-//   2. Loading the right .env file based on NODE_ENV (.env.development | .env.production)
-//      with .env as a fallback for keys not specified in the env-specific file
+//   2. Reading the right .env file based on NODE_ENV (.env.development | .env.production)
+//      with .env as a fallback; only allowlisted keys reach process.env (see step 3)
 //   3. Defaulting LOG_LEVEL to 'info' (curated lifecycle signal — same in dev and prod).
 //      Set LOG_LEVEL=debug explicitly when you want the deep firehose:
 //        cross-env LOG_LEVEL=debug npm run dev
@@ -39,19 +39,50 @@ export const isProd = NODE_ENV === 'production';
 export const isDev  = NODE_ENV === 'development';
 export const isTest = NODE_ENV === 'test';
 
+// Secrets only the backend itself reads. Read once here and DELETED from process.env,
+// so no child process (opencode, its agent shells and MCP servers, plugin loaders,
+// helper CLIs) can inherit them, even one spawned without an explicit env: anything
+// the agent runs could print them. Backend code reads them via backendSecret().
+// opencode gets INTERNAL_API_SECRET and OPENCODE_SERVER_PASSWORD explicitly.
+export const BACKEND_ONLY_SECRETS = [
+  'ENCRYPTION_KEY',
+  'OAUTH_STATE_SECRET',
+  'CRUX_LOCAL_TOKEN',
+  'INTERNAL_API_SECRET',
+  'OPENCODE_SERVER_PASSWORD',
+] as const;
+export type BackendSecret = typeof BACKEND_ONLY_SECRETS[number];
+
 // ── 3. Load .env files (env-specific first, then .env as fallback) ──
-// Resolved relative to PROJECT_ROOT (not process.cwd()) so env loading works regardless
-// of where the user invoked the command from. dotenv does not override existing
-// process.env vars by default — so env-specific values win, .env fills in any gaps.
+// Resolved relative to PROJECT_ROOT (not process.cwd()). Parsed into a private map, NOT
+// into process.env: everything in process.env reaches opencode and agent shells. The real
+// environment wins over the files; env-specific values win over .env. Only ENV_FILE_KEYS
+// are copied into process.env; BACKEND_ONLY_SECRETS go straight to the secret map below;
+// any other key in a .env is ignored (logged once). Tests (NODE_ENV=test) never read .env.
 const envSpecificPath = path.resolve(PROJECT_ROOT, `.env.${NODE_ENV}`);
 const defaultEnvPath  = path.resolve(PROJECT_ROOT, '.env');
 
-if (fs.existsSync(envSpecificPath)) {
-  dotenv.config({ path: envSpecificPath });
+const fileEnv: Record<string, string> = {};
+if (!isTest) {
+  for (const file of [envSpecificPath, defaultEnvPath]) {
+    if (!fs.existsSync(file)) continue;
+    for (const [key, value] of Object.entries(dotenv.parse(fs.readFileSync(file)))) {
+      if (!(key in fileEnv)) fileEnv[key] = value;
+    }
+  }
 }
-if (fs.existsSync(defaultEnvPath)) {
-  dotenv.config({ path: defaultEnvPath });
+
+// Non-secret config the code reads from process.env, plus the provider API keys the agent
+// needs (same as keys saved in the UI, which opencode gets in its env anyway).
+const ENV_FILE_KEYS = /^(LOG_LEVEL|PORT|CORS_ORIGIN|CHROME_PATH|OPENCODE_SERVER_USERNAME|CRUX_[A-Z0-9_]+|(GEMINI|OPENAI|ANTHROPIC|XAI|OPENROUTER|OPENCODE|TAVILY)_API_KEY)$/;
+const ignoredFileKeys: string[] = [];
+for (const [key, value] of Object.entries(fileEnv)) {
+  if ((BACKEND_ONLY_SECRETS as readonly string[]).includes(key)) continue;
+  if (!ENV_FILE_KEYS.test(key)) ignoredFileKeys.push(key);
+  else if (process.env[key] === undefined) process.env[key] = value;
 }
+// Key names only, never values. The logger isn't loaded yet (it reads LOG_LEVEL).
+if (ignoredFileKeys.length) console.warn(`[env] ignoring unknown .env keys (not passed to any process): ${ignoredFileKeys.join(', ')}`);
 
 // ── 4. Resolve LOG_LEVEL ──
 // Dev  → 'info'  : full lifecycle + per-message logs (title gen, gate stats, tool calls, token usage)
@@ -72,29 +103,15 @@ export const APP_VERSION = process.env.CRUX_APP_VERSION || process.env.npm_packa
 // Shared secret for /api/internal/* and /api/chrome-mcp (x-internal-secret).
 // Random per boot unless set; opencode gets it via env (services/session/opencode.ts)
 // so its plugin tools and MCP client can call back. Never log it.
-export const INTERNAL_API_SECRET = process.env.INTERNAL_API_SECRET || crypto.randomBytes(32).toString('hex');
+export const INTERNAL_API_SECRET = process.env.INTERNAL_API_SECRET || fileEnv.INTERNAL_API_SECRET || crypto.randomBytes(32).toString('hex');
 
-// Secrets only the backend itself reads. Read once here and DELETED from process.env,
-// so no child process (opencode, its agent shells and MCP servers, plugin loaders,
-// helper CLIs) can inherit them, even one spawned without an explicit env: anything
-// the agent runs could print them. Backend code reads them via backendSecret().
-// opencode gets INTERNAL_API_SECRET and OPENCODE_SERVER_PASSWORD explicitly.
-export const BACKEND_ONLY_SECRETS = [
-  'ENCRYPTION_KEY',
-  'OAUTH_STATE_SECRET',
-  'CRUX_LOCAL_TOKEN',
-  'INTERNAL_API_SECRET',
-  'OPENCODE_SERVER_PASSWORD',
-] as const;
-export type BackendSecret = typeof BACKEND_ONLY_SECRETS[number];
 
 const backendSecrets = new Map<BackendSecret, string>();
 for (const key of BACKEND_ONLY_SECRETS) {
-  const value = process.env[key];
+  const value = process.env[key] || fileEnv[key];
   if (value) backendSecrets.set(key, value);
   delete process.env[key];
 }
-
 export const backendSecret = (key: BackendSecret): string | undefined => backendSecrets.get(key);
 
 // Backend files are owner-only: server-local.ts calls restrictUmask() at boot. Agent children
