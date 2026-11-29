@@ -12,6 +12,7 @@ import type { FastifyRequest, FastifyReply } from 'fastify';
 import { CRUX_DATA_DIR } from '../config.js';
 import { createLogger } from '../utils/logger.js';
 import { backendSecret } from '../config/env.js';
+import { matchesExtensionToken } from './extensionToken.js';
 
 const log = createLogger('LOCAL-AUTH');
 
@@ -116,12 +117,14 @@ const matchesInstallToken = (token: string): boolean => {
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 };
 
+/** `allowExtensionToken`: also accept the paired Chrome extension's token (its routes only). */
 export const validateLocalToken = async (
   req: FastifyRequest,
   reply: FastifyReply,
+  { allowExtensionToken = false } = {},
 ): Promise<void> => {
   const token = readHeaderToken(req) ?? readQueryToken(req);
-  if (!token || !matchesInstallToken(token)) {
+  if (!token || !(matchesInstallToken(token) || (allowExtensionToken && matchesExtensionToken(token)))) {
     reply.code(HTTP_UNAUTHORIZED).send({ error: 'Authentication required' });
     return;
   }

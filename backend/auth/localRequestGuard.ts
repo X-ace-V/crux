@@ -27,6 +27,20 @@ const OAUTH_CALLBACK_ROUTES = new Set([
   '/api/mcp/opencode-oauth/local-callback',
 ]);
 
+// The Chrome extension claims its token here before it has one. Browsers can't forge
+// Origin, so requiring our pinned extension origin keeps web pages out; the one-time,
+// user-approved pairing id (auth/extensionToken.ts) does the rest.
+const EXTENSION_CLAIM_ROUTE = '/api/extension/pair/claim';
+
+// What the extension sidepanel calls. Its token opens nothing else (no settings,
+// no internal routes, no pairing approve/revoke).
+const EXTENSION_ROUTES = new Set([
+  '/api/mcp/chrome-browser/health',
+  '/api/upload/image',
+  '/api/mcp/image-proxy',
+]);
+const isExtensionRoute = (route: string): boolean => route.startsWith('/agent/') || EXTENSION_ROUTES.has(route);
+
 // Called by opencode (custom plugin tools, its MCP client for the Chrome bridge),
 // which gets INTERNAL_API_SECRET in its env / MCP headers instead of the install token.
 const isInternalSecretRoute = (route: string): boolean =>
@@ -88,6 +102,12 @@ export const guardLocalRequest = async (
     attachLocalIdentity(req);
     return true;
   }
-  await validateLocalToken(req, reply);
+  if (route === EXTENSION_CLAIM_ROUTE) {
+    if (!isAllowedExtensionOrigin(String(req.headers.origin ?? ''))) {
+      reply.code(403).send({ error: 'Forbidden origin' });
+    }
+    return false;
+  }
+  await validateLocalToken(req, reply, { allowExtensionToken: !!route && isExtensionRoute(route) });
   return !reply.sent;
 };

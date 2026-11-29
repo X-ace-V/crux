@@ -23,21 +23,14 @@ import {
 } from './extensionSessions.js';
 import { startExtensionSessionRoute } from './extensionWarmup.js';
 import { startExtensionHeartbeat } from '../../services/browser-extension/extensionSse.js';
-import { validateLocalToken } from '../../auth/localTokenValidator.js';
 import { rl } from '../../middleware/rateLimit.js';
 import { createLogger } from '../../utils/logger.js';
 
 const log = createLogger('EXT-ROUTES');
 
-// Browser extension routes under /agent/*. Auth uses validateLocalToken.
+// Browser extension routes under /agent/*. Auth: install or paired-extension token (auth/localRequestGuard.ts).
 export const registerBrowserExtensionRoutes = (fastify: FastifyInstance): void => {
   log.info('Registering browser extension /agent/* routes');
-
-  // validateLocalToken 401s unless the request carries the install token.
-  fastify.addHook('onRequest', async (req, reply) => {
-    if (!req.routeOptions.url?.startsWith('/agent/')) return; // matched route, not raw (percent-encoded) URL
-    await validateLocalToken(req, reply);
-  });
 
   // ── Warmup ──
   fastify.post('/agent/start-session', { config: { rateLimit: rl('read') } }, startExtensionSessionRoute);

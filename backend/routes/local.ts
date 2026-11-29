@@ -116,6 +116,7 @@ import { listFilesRoute, readFileRoute, writeFileRoute, fileNativePathRoute, dow
 import { listAgentsRoute, liveAgentsRoute } from './agents.js';
 import { rl } from '../middleware/rateLimit.js';
 import { registerBrowserExtensionRoutes } from './browser-extension/index.js';
+import { registerExtensionPairingRoutes } from './extensionPairing.js';
 import { listConnectorsRoute, activateConnectorRoute, deactivateConnectorRoute } from './internal.js';
 import {
   listTagsRoute,
@@ -287,6 +288,7 @@ export const registerLocalRoutes = (fastify: FastifyInstance): void => {
 
   // ── Browser Extension ──
   registerBrowserExtensionRoutes(fastify);
+  registerExtensionPairingRoutes(fastify);
 
   // ── Memory management ──
   fastify.get('/api/memory/tags', { config: { rateLimit: rl('read') } }, listTagsRoute);

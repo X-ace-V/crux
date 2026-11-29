@@ -75,12 +75,14 @@ export const MAX_CONCURRENT_SESSIONS = 5;
 // Chrome Browser MCP (mcp-chrome-bridge) configuration
 export const CHROME_BRIDGE_PORT = 12306;
 
-// Crux browser extension IDs allowed to call /agent/*. The ID is pinned by the `key` field in Crux-Browser-MCP/manifest.json,
-// so a single value covers both local unpacked installs and the Chrome Web
-// Store build. Anything else hitting our CORS check from `chrome-extension://`
-// is some other extension and gets rejected.
+// Crux browser extension IDs allowed to call the local backend (CORS + pairing claim).
+// Unpacked installs get the ID pinned by the `key` field in Crux-Browser-MCP/manifest.json
+// (the same ID mcp-chrome-bridge whitelists for native messaging); the Chrome Web Store
+// assigns its own (see STORE_EXTENSION_ID in services/mcp/chromeBridge.ts). Any other
+// `chrome-extension://` origin is some other extension and gets rejected.
 export const ALLOWED_EXTENSION_IDS: ReadonlySet<string> = new Set([
   'hbdgbgagpkpjffpklnamcljpakneikee',
+  'nlgckbknbgckjeoddmdojejjabmbfedk',
 ]);
 
 export const isAllowedExtensionOrigin = (origin: string): boolean => {
