@@ -1,0 +1,47 @@
+// Smoke: provider API keys are encrypted on disk; plaintext legacy files migrate on load;
+// an entry encrypted with another key is preserved (not dropped) across saves.
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+
+process.env.CRUX_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'crux-smoke-keys-'));
+process.env.ENCRYPTION_KEY = 'e'.repeat(64);
+
+let failed = 0;
+const check = (name: string, cond: boolean) => {
+  console.log(`${cond ? '✓' : '✗ FAIL'} ${name}`);
+  if (!cond) failed++;
+};
+
+const main = async () => {
+  const { getUserPaths } = await import('../config.js');
+  const file = getUserPaths('local').modelsPath;
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const foreign = 'AAAAAAAAAAAAAAAA:AAAAAAAAAAAAAAAAAAAAAA==:AAAA'; // valid shape, wrong key
+  fs.writeFileSync(file, JSON.stringify({
+    openai: { apiKey: 'sk-legacy-plain', savedAt: '2026-01-01T00:00:00.000Z' },
+    grok: { apiKey: 'xai-legacy-plain', savedAt: '2026-01-01T00:00:00.000Z' },
+    tavily: { apiKeyEnc: foreign, savedAt: '2026-01-01T00:00:00.000Z' },
+  }));
+
+  const keys = await import('../services/storage/apiKeys.js');
+  check('legacy plaintext key readable', keys.getProviderKey('openai', 'local') === 'sk-legacy-plain');
+  check('grok migrated to xai', keys.getProviderKey('xai', 'local') === 'xai-legacy-plain');
+  let disk = fs.readFileSync(file, 'utf8');
+  check('migration removed plaintext from disk', !disk.includes('sk-legacy-plain') && !disk.includes('xai-legacy-plain'));
+  check('undecryptable entry not exposed', keys.getProviderKey('tavily', 'local') === null);
+
+  keys.saveProviderKey('anthropic', 'sk-ant-new', 'local');
+  disk = fs.readFileSync(file, 'utf8');
+  check('new key not plaintext on disk', !disk.includes('sk-ant-new'));
+  check('undecryptable entry preserved after save', JSON.parse(disk).tavily?.apiKeyEnc === foreign);
+  check('new key readable', keys.getProviderKey('anthropic', 'local') === 'sk-ant-new');
+  check('all keys listed', keys.getAllProviderKeys('local').map((k) => k.id).sort().join() === 'anthropic,openai,xai');
+
+  fs.rmSync(process.env.CRUX_DATA_DIR!, { recursive: true, force: true });
+  if (failed) { console.error(`${failed} api-key check(s) failed`); process.exit(1); }
+  console.log('all api-key checks passed');
+  process.exit(0);
+};
+
+main().catch((err) => { console.error(err); process.exit(1); });

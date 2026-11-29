@@ -3,6 +3,7 @@
 import { getUserPaths } from '../../config.js';
 import { safeReadJSON, safeWriteJSON } from './storage.js';
 import { createLogger } from '../../utils/logger.js';
+import { encrypt, decrypt } from '../../lib/encryption.js';
 import { isCatalogProvider } from '../providers/opencodeCatalog.js';
 
 const log = createLogger('API_KEYS');
@@ -33,9 +34,13 @@ export const KEYLESS_PROVIDERS = new Set(['opencode', 'opencode-go']);
 interface StoredKey {
   apiKey: string;
   savedAt: string;
+  /** On-disk ciphertext we could not decrypt (wrong key); kept as is so a save never drops it. */
+  locked?: string;
 }
 
 type ModelsData = Record<string, StoredKey>;
+// On disk the key is encrypted (apiKeyEnc). Old installs have plaintext apiKey: migrated on load.
+type DiskData = Record<string, { apiKey?: string; apiKeyEnc?: string; savedAt: string }>;
 
 /** Resolve the models.json path — per-user (username required) */
 const getModelsPath = (username?: string): string => {
@@ -47,6 +52,14 @@ const getModelsPath = (username?: string): string => {
 const modelsCache = new Map<string, { data: ModelsData; expiresAt: number }>();
 const MODELS_CACHE_TTL = 10000;
 
+const writeDisk = (data: ModelsData, userId?: string): void => {
+  const disk: DiskData = {};
+  for (const [id, k] of Object.entries(data)) {
+    disk[id] = { apiKeyEnc: k.locked ?? encrypt(k.apiKey), savedAt: k.savedAt };
+  }
+  safeWriteJSON(getModelsPath(userId), disk);
+};
+
 const loadModels = (userId?: string): ModelsData => {
   if (!userId) return {};
 
@@ -54,23 +67,36 @@ const loadModels = (userId?: string): ModelsData => {
   const cached = modelsCache.get(key);
   if (cached && cached.expiresAt > Date.now()) return cached.data;
 
-  const data = safeReadJSON<ModelsData>(getModelsPath(userId), {});
+  const disk = safeReadJSON<DiskData>(getModelsPath(userId), {});
+  const data: ModelsData = {};
+  let migrate = false;
+  for (const [id, entry] of Object.entries(disk)) {
+    if (!entry || typeof entry !== 'object') continue;
+    if (typeof entry.apiKeyEnc === 'string') {
+      try { data[id] = { apiKey: decrypt(entry.apiKeyEnc), savedAt: entry.savedAt }; }
+      catch { data[id] = { apiKey: '', savedAt: entry.savedAt, locked: entry.apiKeyEnc }; log.warn(`Could not decrypt the saved ${id} key`); }
+    } else if (typeof entry.apiKey === 'string') {
+      data[id] = { apiKey: entry.apiKey, savedAt: entry.savedAt };
+      migrate = true;
+    }
+  }
 
   // One-shot migration: provider ID renamed from 'grok' → 'xai' to match
   // OpenCode/models.dev canonical naming. Move any legacy entry on first load.
   if (data.grok && !data.xai) {
     data.xai = data.grok;
     delete data.grok;
-    safeWriteJSON(getModelsPath(userId), data);
+    migrate = true;
     log.info('Migrated legacy API key entry: grok → xai');
   }
+  if (migrate) writeDisk(data, userId);
 
   modelsCache.set(key, { data, expiresAt: Date.now() + MODELS_CACHE_TTL });
   return data;
 };
 
 const saveModels = (data: ModelsData, userId?: string): void => {
-  safeWriteJSON(getModelsPath(userId), data);
+  writeDisk(data, userId);
   // Invalidate cache on write
   modelsCache.delete(userId || '__global__');
 };
