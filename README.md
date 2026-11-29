@@ -143,8 +143,8 @@ Prerequisites:
 
 - Node.js 22 (what CI uses) and npm
 - Git
-- macOS: Xcode Command Line Tools (`xcode-select --install`), used for native
-  modules and the Live Assist Accessibility helper
+- macOS: Xcode Command Line Tools (`xcode-select --install`), used for the
+  Live Assist Accessibility helper
 - Optional: Python 3 for the docx, pdf, pptx and xlsx skills' scripts
 
 ```sh
@@ -201,11 +201,10 @@ Package an installer for your platform:
 
 ```sh
 cd desktop
-npm run electron:prepare   # backend bundle, opencode, AX helper, renderer, native modules
+npm run electron:prepare   # backend bundle, opencode, AX helper, renderer
 # unsigned local build; drop the overrides if you have signing set up
 CSC_IDENTITY_AUTO_DISCOVERY=false npx electron-builder --mac --arm64 --publish never -c.mac.notarize=false
 # Windows: npx electron-builder --win --x64 --publish never
-npm run rebuild:dev        # restore the dev build of better-sqlite3
 ```
 
 Output goes to `desktop/release/`.

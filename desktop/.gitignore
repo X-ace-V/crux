@@ -29,6 +29,5 @@ dist-ssr
 *.sw?
 
 release
-native-staging
 
 z.html

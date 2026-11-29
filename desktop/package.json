@@ -12,13 +12,11 @@
     "preview": "vite preview",
     "electron:dev": "concurrently --kill-others-on-fail \"vite\" \"wait-on http://localhost:5173 && electron .\"",
     "electron:prod": "concurrently --kill-others-on-fail \"vite\" \"wait-on http://localhost:5173 && NODE_ENV=production electron .\"",
-    "electron:build": "npm run electron:prepare && electron-builder && npm run rebuild:dev",
-    "electron:prepare": "npm run prebuild:backend && npm run build:ax-helper && npm run build && npm run rebuild:native",
+    "electron:build": "npm run electron:prepare && electron-builder",
+    "electron:prepare": "npm run prebuild:backend && npm run build:ax-helper && npm run build",
     "electron:preview": "npm run build && electron .",
     "prebuild:backend": "cd ../backend && npm run download:opencode && npm run build:local",
     "build:ax-helper": "node scripts/build-ax-helper.cjs",
-    "rebuild:native": "node scripts/rebuild-native.cjs",
-    "rebuild:dev": "cd ../backend/node_modules/better-sqlite3 && npm run install",
     "release:patch": "node ../scripts/release.mjs patch",
     "release:minor": "node ../scripts/release.mjs minor",
     "release:major": "node ../scripts/release.mjs major"
@@ -82,14 +80,6 @@
         "to": ".agents"
       },
       {
-        "from": "../backend/node_modules/bindings",
-        "to": "backend/node_modules/bindings"
-      },
-      {
-        "from": "../backend/node_modules/file-uri-to-path",
-        "to": "backend/node_modules/file-uri-to-path"
-      },
-      {
         "from": "../backend/node_modules/sharp",
         "to": "backend/node_modules/sharp"
       },
@@ -145,7 +135,13 @@
       "extraResources": [
         {
           "from": "../backend/node_modules/better-sqlite3",
-          "to": "backend/node_modules/better-sqlite3"
+          "to": "backend/node_modules/better-sqlite3",
+          "filter": [
+            "package.json",
+            "LICENSE",
+            "lib/**",
+            "prebuilds/darwin-${arch}.node"
+          ]
         },
         {
           "from": "../resources/opencode",
@@ -195,8 +191,14 @@
       "icon": "build/icon.ico",
       "extraResources": [
         {
-          "from": "native-staging/win32-x64/better-sqlite3",
-          "to": "backend/node_modules/better-sqlite3"
+          "from": "../backend/node_modules/better-sqlite3",
+          "to": "backend/node_modules/better-sqlite3",
+          "filter": [
+            "package.json",
+            "LICENSE",
+            "lib/**",
+            "prebuilds/win32-${arch}.node"
+          ]
         },
         {
           "from": "../resources/opencode",

@@ -32,8 +32,6 @@ Copyright (c) 2024 hangye. MIT License (full text below).
 | libvips (`@img/sharp-libvips-<platform>`) | same | LGPL-3.0-or-later, dynamically linked. Source: <https://github.com/libvips/libvips> |
 | [better-sqlite3](https://github.com/WiseLibs/better-sqlite3) (includes SQLite, public domain) | same | MIT, Copyright (c) 2017 Joshua Wise |
 | [esbuild](https://github.com/evanw/esbuild) | same | MIT, Copyright (c) 2020 Evan Wallace |
-| [bindings](https://github.com/TooTallNate/node-bindings) | same | MIT, Copyright (c) 2012 Nathan Rajlich |
-| [file-uri-to-path](https://github.com/TooTallNate/file-uri-to-path) | same | MIT, Copyright (c) 2014 Nathan Rajlich |
 | [@img/colour](https://github.com/lovell/colour) | same | MIT, Copyright (c) 2012 Heather Arthur |
 | detect-libc | same | Apache-2.0 |
 | semver | same | ISC, Copyright (c) Isaac Z. Schlueter and Contributors |

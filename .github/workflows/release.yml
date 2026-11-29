@@ -175,8 +175,8 @@ jobs:
             $(security list-keychains -d user | sed s/\"//g)
           rm -f "$RUNNER_TEMP/certificate.p12"
 
-      # Builds backend bundle + opencode binary + AX helper (mac) + renderer +
-      # native modules, then packages. Publishing happens in the publish job.
+      # Builds backend bundle + opencode binary + AX helper (mac) + renderer,
+      # then packages (better-sqlite3 ships its own N-API prebuilds). Publishing happens in the publish job.
       - name: Build
         shell: bash
         working-directory: desktop
