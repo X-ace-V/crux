@@ -298,6 +298,7 @@ export class WhatsAppService implements ChannelAdapter {
       throw err;
     }
 
+    if (this.shuttingDown) { this.initializing = false; throw new Error('WhatsApp was stopped while it was starting'); }
     this.connectedAt = Math.floor(Date.now() / 1000);
     this.socket = makeWASocket({
       version,

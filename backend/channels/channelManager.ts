@@ -42,6 +42,35 @@ const serialized = <T>(channel: ChannelType, fn: () => Promise<T>): Promise<T> =
 };
 const retryTimers = new Map<ChannelType, NodeJS.Timeout>();
 
+// Each start step is bounded, and stop/disconnect cancel a pending one, so a hung network
+// call (telegraf's getMe waits up to 500 s) never holds the channel's queue or shutdown.
+const START_TIMEOUT_MS = 30_000;
+const STOP_TIMEOUT_MS = 3_000;
+const cancelStarts = new Map<ChannelType, () => void>();
+const startBounded = async (channel: ChannelType, svc: ChannelAdapter): Promise<void> => {
+  let cancel = () => {};
+  let timer: NodeJS.Timeout | undefined;
+  const init = svc.initialize();
+  init.catch(() => {}); // a late failure after a cancel/timeout has no one to report to
+  cancelStarts.set(channel, () => cancel());
+  try {
+    await Promise.race([
+      init,
+      new Promise<never>((_, reject) => { cancel = () => reject(new ChannelSetupError(`${label(channel)} was stopped while it was starting.`)); }),
+      new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(`${label(channel)} did not answer in time`)), START_TIMEOUT_MS).unref(); }),
+    ]);
+  } catch (err) {
+    void withTimeout(svc.shutdown(), STOP_TIMEOUT_MS);
+    throw err;
+  } finally {
+    clearTimeout(timer);
+    cancelStarts.delete(channel);
+  }
+};
+const cancelStart = (channel: ChannelType): void => cancelStarts.get(channel)?.();
+const withTimeout = (p: Promise<unknown>, ms: number): Promise<unknown> =>
+  Promise.race([p.catch((err) => log.warn(`channel stop failed: ${errMsg(err)}`)), new Promise((r) => setTimeout(r, ms).unref())]);
+
 // Tests point Telegram / Discord at fakes on loopback.
 let telegramApiRoot: string | undefined;
 export const setTelegramApiRootForTests = (root: string | undefined): void => { telegramApiRoot = root; };
@@ -109,7 +138,7 @@ const startTelegram = async (botToken: string, pub: TelegramPub): Promise<Telegr
     },
     onStatus: (state, error) => setState('telegram', state, error ? friendlyError('telegram', new Error(error)).message : undefined),
   });
-  await svc.initialize();
+  await startBounded('telegram', svc);
   registerAdapter(svc);
   return svc;
 };
@@ -168,7 +197,7 @@ const startDiscord = async (botToken: string, pub: DiscordPub): Promise<DiscordS
     },
     onStatus: (state, error) => setState('discord', state, error),
   });
-  await svc.initialize();
+  await startBounded('discord', svc);
   registerAdapter(svc);
   return svc;
 };
@@ -240,7 +269,7 @@ const startEmail = async (pub: EmailPub, secrets: EmailSecrets): Promise<EmailSe
     tls: emailTls,
     onStatus: (state, error) => setState('email', state, error),
   });
-  await svc.initialize();
+  await startBounded('email', svc);
   registerAdapter(svc);
   return svc;
 };
@@ -310,7 +339,7 @@ const startWhatsApp = async (): Promise<WhatsAppService> => {
       try { clearChannelConfig('whatsapp'); } catch (err) { log.warn(`whatsapp config not cleared: ${errMsg(err)}`); }
     },
   });
-  await svc.initialize();
+  await startBounded('whatsapp', svc);
   registerAdapter(svc);
   return svc;
 };
@@ -376,22 +405,25 @@ const stopChannel = async (channel: ChannelType): Promise<void> => {
   retryTimers.delete(channel);
   const adapter = getOwnedAdapter(LOCAL_OWNER, channel);
   if (adapter) {
-    try { await adapter.shutdown(); } catch (err) { log.warn(`${channel} shutdown failed: ${errMsg(err)}`); }
     removeAdapter(LOCAL_OWNER, channel);
+    await withTimeout(adapter.shutdown(), STOP_TIMEOUT_MS);
   }
   states.set(channel, { state: 'off' });
 };
 
+// Backend shutdown waits on this: at most a few seconds even if a queued step is stuck
+// (the stops stay queued and still run).
 export const stopAllChannels = async (): Promise<void> => {
-  await Promise.all(CHANNELS.map((c) => serialized(c, () => stopChannel(c))));
+  CHANNELS.forEach(cancelStart);
+  await withTimeout(Promise.all(CHANNELS.map((c) => serialized(c, () => stopChannel(c)))), STOP_TIMEOUT_MS + 2_000);
 };
 
 /** Stop the channel and forget its credentials and pairing. Throws if the wipe failed. */
-export const disconnectChannel = (channel: ChannelType): Promise<void> => serialized(channel, async () => {
+export const disconnectChannel = (channel: ChannelType): Promise<void> => (cancelStart(channel), serialized(channel, async () => {
   // WhatsApp: unlink the device on the phone too (best effort), not just stop.
   const wa = channel === 'whatsapp' ? getOwnedAdapter(LOCAL_OWNER, 'whatsapp') as WhatsAppService | undefined : undefined;
   if (wa) {
-    try { await wa.logout(); } catch (err) { log.warn(`whatsapp logout failed: ${errMsg(err)}`); }
+    await withTimeout(wa.logout(), STOP_TIMEOUT_MS);
   }
   await stopChannel(channel);
   if (channel === 'telegram' || channel === 'discord') clearPairingCode(channel);
@@ -403,7 +435,7 @@ export const disconnectChannel = (channel: ChannelType): Promise<void> => serial
     throw new ChannelSetupError(`Stopped ${label(channel)}, but couldn't delete its saved credentials: ${errMsg(err)}`);
   }
   sendSSE('channels_changed', { channel, state: 'off' });
-});
+}));
 
 export const newPairingCode = (channel: PairableChannel): { code: string; expiresAt: number; botUsername: string; botId?: string } => {
   const adapter = getOwnedAdapter(LOCAL_OWNER, channel) as (ChannelAdapter & { getBotUsername(): string; getBotId?(): string }) | undefined;

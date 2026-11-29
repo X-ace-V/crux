@@ -42,6 +42,8 @@ const updates: any[] = [];
 let nextUpdateId = 1;
 let deleteWebhookDelayMs = 0;
 let getUpdatesCalls = 0;
+let getMeHang = false;
+let releaseGetMe: (() => void)[] = [];
 let msgId = 1;
 
 const fakeBotApi = http.createServer((req, res) => {
@@ -57,6 +59,7 @@ const fakeBotApi = http.createServer((req, res) => {
     const params = body ? JSON.parse(body) : {};
     switch (m[2]) {
       case 'getMe':
+        if (getMeHang) await new Promise<void>((r) => releaseGetMe.push(r));
         return reply(200, { ok: true, result: { id: 123456789, is_bot: true, first_name: 'Test', username: 'crux_test_bot' } });
       case 'deleteWebhook':
         await sleep(deleteWebhookDelayMs);
@@ -469,11 +472,28 @@ const main = async () => {
   const c1p = call('POST', '/api/channels/telegram/connect', { botToken: GOOD_TOKEN });
   await sleep(150); // connect is now inside the slow deleteWebhook
   const [c1r, d1r] = await Promise.all([c1p, call('DELETE', '/api/channels/telegram')]);
-  check('connect then immediate disconnect: both answer, no poller left', c1r.status === 200 && d1r.status === 200 && !router.getOwnedAdapter(router.LOCAL_OWNER, 'telegram') && await pollerStopped());
+  check('connect then immediate disconnect: both answer (connect cancelled), no poller left', c1r.status === 400 && /stopped while it was starting/.test(c1r.body.error) && d1r.status === 200 && !router.getOwnedAdapter(router.LOCAL_OWNER, 'telegram') && await pollerStopped());
   const twoConnects = [call('POST', '/api/channels/telegram/connect', { botToken: GOOD_TOKEN }), call('POST', '/api/channels/telegram/connect', { botToken: GOOD_TOKEN })];
   await sleep(150);
   const [, , d2r] = await Promise.all([...twoConnects, call('DELETE', '/api/channels/telegram')]);
   check('two parallel connects then disconnect: no poller left', d2r.status === 200 && !router.getOwnedAdapter(router.LOCAL_OWNER, 'telegram') && await pollerStopped());
+  // getMe that never answers (telegraf would wait 500 s): Disconnect and shutdown don't wait for it.
+  getMeHang = true;
+  const hungConnect = call('POST', '/api/channels/telegram/connect', { botToken: GOOD_TOKEN });
+  await sleep(200);
+  const tDel = Date.now();
+  const hungDel = await call('DELETE', '/api/channels/telegram');
+  const hungRes = await hungConnect;
+  check('hung getMe: disconnect answers at once and cancels the start', hungDel.status === 200 && hungRes.status === 400 && Date.now() - tDel < 2000);
+  const hungConnect2 = call('POST', '/api/channels/telegram/connect', { botToken: GOOD_TOKEN });
+  await sleep(200);
+  const tStop = Date.now();
+  await manager.stopAllChannels();
+  check('hung getMe: stopAllChannels returns at once', Date.now() - tStop < 2000 && (await hungConnect2).status === 400);
+  getMeHang = false;
+  releaseGetMe.forEach((r) => r());
+  releaseGetMe = [];
+  check('hung getMe: the late answer starts no poller and registers nothing', !router.getOwnedAdapter(router.LOCAL_OWNER, 'telegram') && await pollerStopped());
   deleteWebhookDelayMs = 0;
   const reconnect = await call('POST', '/api/channels/telegram/connect', { botToken: GOOD_TOKEN });
   check('config file 0600 in a 0700 dir', reconnect.status === 200 && (fs.statSync(cfgPath).mode & 0o777) === 0o600 && (fs.statSync(path.dirname(cfgPath)).mode & 0o777) === 0o700);

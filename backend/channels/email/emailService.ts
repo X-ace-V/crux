@@ -158,6 +158,7 @@ export class EmailService implements ChannelAdapter {
   }
 
   private async connectImap(): Promise<void> {
+    if (this.shuttingDown) throw new Error('Email channel was stopped');
     const imapTls = !IMAP_STARTTLS_PORTS.includes(this.account.imapPort);
     const client = new ImapFlow({
       host: this.account.imapHost,
@@ -193,6 +194,7 @@ export class EmailService implements ChannelAdapter {
     } catch (err) {
       throw Object.assign(err as Error, { emailStage: 'imap' });
     }
+    if (this.shuttingDown || this.client !== client) { client.close(); throw new Error('Email channel was stopped'); }
     await client.mailboxOpen('INBOX');
 
     // First run (or the mailbox was rebuilt): skip all existing mail so the agent
