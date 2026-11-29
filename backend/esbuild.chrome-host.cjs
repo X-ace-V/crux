@@ -6,7 +6,7 @@
 // They ship next to server.cjs in Resources/backend/. The launchers run the
 // host with Crux's own binary in node mode, so users need no Node install and
 // `require('better-sqlite3')` resolves the copy the backend already ships
-// (built for Electron's ABI). Dev keeps using the npm package's own CLI
+// (N-API prebuild, loads under any Node/Electron). Dev keeps using the npm package's own CLI
 // (services/mcp/chromeBridge.ts).
 //
 // Run:  node esbuild.chrome-host.cjs   (part of build:local)
