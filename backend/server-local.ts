@@ -79,8 +79,8 @@ const logHttpResponse = (requestMethod: string, requestUrl: string, statusCode: 
 };
 
 // ── Main ──
-// Everything imperative lives in main(): the local bundle ships as CJS
-// (bytenode-compiled), and CJS forbids top-level await. Body intentionally
+// Everything imperative lives in main(): the local bundle ships as CJS,
+// and CJS forbids top-level await. Body intentionally
 // kept at original indentation to keep the diff reviewable.
 const main = async (): Promise<void> => {
 

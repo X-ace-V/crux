@@ -128,12 +128,9 @@ const BUILTIN_CONNECTORS: MCPAuthConfig[] = [
     // refresh-token grant flowing.
     extraAuthParams: { access_type: 'offline', prompt: 'select_account consent', response_type: 'code' },
     tokenContentType: 'form',
-    // dist/start.cjs loader run via the host's existing Node binary
-    // (process.execPath). In packaged Electron that's Crux's helper binary which
-    // behaves as Node when ELECTRON_RUN_AS_NODE=1 (set in env below); the loader
-    // executes the bytenode-compiled index.jsc there. In dev (system node via
-    // `tsx watch`) the loader runs the plain index.cjs bundle instead — bytecode
-    // is V8-version-locked to Electron and would not load under dev node.
+    // The bundled dist/start.cjs, run with the backend's own runtime
+    // (process.execPath): Crux's binary in packaged builds, which behaves as
+    // Node with ELECTRON_RUN_AS_NODE=1 (env below); the dev node otherwise.
     command: [process.execPath, path.resolve(PROJECT_ROOT, 'google-workspace', 'dist', 'start.cjs')],
     env: { ELECTRON_RUN_AS_NODE: '1' },
   },

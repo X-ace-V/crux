@@ -290,7 +290,7 @@ export const connectMCPRoute = async (
         const capabilities = await getGoogleCapabilities(userId);
         enableConfig = {
           type: 'local',
-          // Use the same dist/start.cjs loader the mcpAuth config declares; npx
+          // Use the same dist/start.cjs bundle the mcpAuth config declares; npx
           // tsx doesn't work in packaged Electron installs (no node_modules tree).
           command: config.command || [process.execPath, path.resolve(PROJECT_ROOT, 'google-workspace', 'dist', 'start.cjs')],
           enabled: true,
