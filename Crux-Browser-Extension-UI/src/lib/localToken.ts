@@ -119,26 +119,6 @@ export const getLocalToken = async (): Promise<string | null> => {
  *  EventSource URL builder if the caller is not already async). */
 export const getLocalTokenSync = (): string | null => cachedToken;
 
-/** Decode the `paid` claim (Crux Pro entitlement) out of a local-token JWT
- *  without verifying its signature — the signature is the *server's* job; here
- *  we only read the claim to drive UI (show the upgrade gate vs. the chat).
- *  Returns false for a null / malformed / claim-less token (safe default:
- *  treat as unpaid, matching the backend's verifyLocalToken). */
-export const decodeTokenPaid = (token: string | null): boolean => {
-  if (!token) return false;
-  try {
-    const payload = token.split('.')[1];
-    if (!payload) return false;
-    // base64url → base64, then pad to a multiple of 4 for atob.
-    const b64 = payload.replace(/-/g, '+').replace(/_/g, '/');
-    const padded = b64 + '='.repeat((4 - (b64.length % 4)) % 4);
-    const claims = JSON.parse(atob(padded)) as { paid?: unknown };
-    return claims.paid === true;
-  } catch {
-    return false;
-  }
-};
-
 /** Sign-out path — drops the cache and the stored entry. */
 export const clearLocalToken = async (): Promise<void> => {
   cachedToken = null;

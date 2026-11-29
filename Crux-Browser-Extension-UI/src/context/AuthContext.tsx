@@ -1,7 +1,7 @@
 import { createContext, useContext, useState, useEffect, useCallback, type ReactNode } from 'react';
 import { HOSTED_URL } from '../lib/constants';
 import { setActiveUserId } from '../lib/userStorage';
-import { refreshLocalToken, clearLocalToken, decodeTokenPaid } from '../lib/localToken';
+import { refreshLocalToken, clearLocalToken } from '../lib/localToken';
 
 interface User {
   id: string;
@@ -13,19 +13,11 @@ interface User {
 interface AuthContextValue {
   user: User | null;
   isAuthenticated: boolean;
-  /** Crux Pro entitlement, read from the local-token `paid` claim. Gates the
-   *  entire agent surface — false means the sidepanel shows the upgrade prompt
-   *  and the backend 402s every /agent/* call. */
-  isPaid: boolean;
   isLoading: boolean;
   error: string | null;
   signIn: (email: string, password: string) => Promise<void>;
   signOut: () => Promise<void>;
   googleSignIn: () => void;
-  /** Re-mint the local token from hosted and re-read its `paid` claim. Called
-   *  by the upgrade prompt's "I've upgraded" button so a fresh purchase lifts
-   *  the gate without a manual reload. Returns the new paid state. */
-  recheckPaid: () => Promise<boolean>;
   clearError: () => void;
 }
 
@@ -33,7 +25,6 @@ const AuthContext = createContext<AuthContextValue>(null!);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
-  const [isPaid, setIsPaid] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -51,10 +42,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             setActiveUserId(data.user.id);
             // Mint a local-backend JWT while the session cookie is still warm.
             // Without this every /agent/* call would 401 until the first
-            // request-driven refresh lands. The fresh token also carries the
-            // current `paid` claim, which drives the upgrade gate.
-            const token = await refreshLocalToken().catch(() => null);
-            setIsPaid(decodeTokenPaid(token));
+            // request-driven refresh lands.
+            await refreshLocalToken().catch(() => null);
             window.dispatchEvent(new Event('user-storage-ready'));
           }
         }
@@ -81,8 +70,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       setUser(data.user);
       setActiveUserId(data.user.id);
-      const token = await refreshLocalToken();
-      setIsPaid(decodeTokenPaid(token));
+      await refreshLocalToken();
       window.dispatchEvent(new Event('user-storage-ready'));
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Sign in failed';
@@ -102,21 +90,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     await clearLocalToken();
     setUser(null);
-    setIsPaid(false);
     setActiveUserId(null);
   }, []);
 
   const googleSignIn = useCallback(() => {
     window.location.href = `${HOSTED_URL}/api/auth/login/google`;
-  }, []);
-
-  // Hosted-session users get a fresh `paid` claim straight from /issue. This
-  // reflects the latest known entitlement.
-  const recheckPaid = useCallback(async (): Promise<boolean> => {
-    const token = await refreshLocalToken().catch(() => null);
-    const paid = decodeTokenPaid(token);
-    setIsPaid(paid);
-    return paid;
   }, []);
 
   const clearError = useCallback(() => setError(null), []);
@@ -125,13 +103,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     <AuthContext.Provider value={{
       user,
       isAuthenticated: !!user,
-      isPaid,
       isLoading,
       error,
       signIn,
       signOut,
       googleSignIn,
-      recheckPaid,
       clearError,
     }}>
       {children}

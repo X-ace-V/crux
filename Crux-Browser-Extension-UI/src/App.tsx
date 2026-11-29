@@ -10,11 +10,10 @@ import ChatInput from './components/ChatInput';
 import CompanionBanner from './components/CompanionBanner';
 import BrowserBusyBanner from './components/BrowserBusyBanner';
 import CruxLogoLoader from './components/CruxLogoLoader';
-import UpgradeRequired from './components/UpgradeRequired';
 import { fetchJSON } from './lib/api';
 
 function AppContent() {
-  const { isAuthenticated, isPaid, isLoading: authLoading } = useAuth();
+  const { isAuthenticated, isLoading: authLoading } = useAuth();
   const { messages, error, errorTone, clearError } = useChat();
   const { theme } = useTheme();
   const hasMsgs = messages.length > 0;
@@ -34,13 +33,12 @@ function AppContent() {
   // warms the user's most-recent session in the background so the first chat
   // message lands on an already-warm server instead of paying spawn cost.
   useEffect(() => {
-    // Skip warmup for unpaid users — /agent/start-session 402s for them.
-    if (authLoading || !isAuthenticated || !isPaid || warmupFiredRef.current) return;
+    if (authLoading || !isAuthenticated || warmupFiredRef.current) return;
     warmupFiredRef.current = true;
     fetchJSON('POST', '/agent/start-session').catch(() => {
       // Warmup is best-effort — failures are logged server-side.
     });
-  }, [isAuthenticated, isPaid, authLoading]);
+  }, [isAuthenticated, authLoading]);
 
   // Drag-and-drop state (same pattern as desktop ChatPage.tsx)
   const [isDragging, setIsDragging] = useState(false);
@@ -99,22 +97,6 @@ function AppContent() {
   // Not authenticated — show auth page
   if (!isAuthenticated) {
     return <AuthPage />;
-  }
-
-  // Authenticated but not Crux Pro — gate the entire agent surface behind the
-  // upgrade prompt. The backend 402s /agent/* for these users anyway; this just
-  // mirrors it so they see why instead of silent failures.
-  if (!isPaid) {
-    return (
-      <div
-        className={`h-full flex flex-col ${
-          theme === 'dark' ? 'bg-dark-bg text-white' : 'bg-light-bg text-light-text-primary'
-        }`}
-      >
-        <TopBar />
-        <UpgradeRequired />
-      </div>
-    );
   }
 
   // Authenticated — show chat UI
