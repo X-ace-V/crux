@@ -11,12 +11,12 @@ This is a quick reference to Crux's built-in features so you can answer "how do 
 | Sessions history & search | Sidebar | Browse and full-text search past conversations |
 | File sandbox | Side panel | Preview / download files agents create or modify |
 | File upload | Chat input | Attach images, docs, video, audio to a message |
-| Overlay mode | Global hotkey | Floating quick-chat window over any app (Crux Pro) |
-| Live Assist | Overlay | Real-time voice + screen-capture conversation (Crux Pro) |
+| Overlay mode | Global hotkey | Floating quick-chat window over any app |
+| Live Assist | Overlay | Real-time voice + screen-capture conversation |
 | Background mode + tray | Settings → General | Auto-launch on login, system tray icon, always-on hotkey |
 | Browser extension | Chrome | "Open in Crux" deep link from any web page |
 | Messaging channels | Settings → Connectors → Apps | Chat with Crux from WhatsApp / Telegram / Discord |
-| Settings tabs | gear icon | General / Appearance / Billing / Usage / Activity / Keys / Connectors / Skills |
+| Settings tabs | gear icon | General / Appearance / Usage / Activity / Keys / Connectors / Skills |
 
 ---
 
@@ -70,7 +70,7 @@ Click the attach icon in the chat input, or drag files into the chat. The attach
 
 ## Overlay mode
 
-A floating, transparent window for quick chats anywhere on the desktop. **Requires Crux Pro.**
+A floating, transparent window for quick chats anywhere on the desktop.
 
 **How to open:**
 - Global hotkey: **`Cmd/Ctrl+Shift+Space`** (registered when Background mode is enabled and the user is signed in)
@@ -138,7 +138,6 @@ The gear icon opens Settings. Tabs:
 |-----|------------|
 | **General** | Profile name, work function, avatar, auto-launch toggle, sign out |
 | **Appearance** | Light/dark theme, accent color, overlay blur |
-| **Billing** | Subscription (Free / Pro), invoices, upgrade |
 | **Usage** | Token + cost tracking by model, by provider, and for Live Assist |
 | **Activity** | Calendar heatmap, message streaks, favorite model |
 | **Keys** | LLM provider API keys (OpenRouter, etc.), Deepgram speech key |
