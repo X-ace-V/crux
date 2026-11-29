@@ -32,7 +32,6 @@ import {
   getGoogleByokStatus,
   clearGoogleByokCredentials,
 } from "../../api/workspaceApi";
-import hostedApi, { getHostedBaseUrl } from "../../api/hostedClient";
 import { openExternalUrl } from "../../utils/openExternal";
 import type { MCPFullInfo, MCPStatusItem, GoogleServiceCapability } from "../../types/workspace";
 import AddCustomMCPModal from "./AddCustomMCPModal";
@@ -43,6 +42,9 @@ import GoogleConnectModal from "./GoogleConnectModal";
 import ConnectorSetupGuideSheet from "./ConnectorSetupGuideSheet";
 import ComputerUsePermissionsSheet from "./ComputerUsePermissionsSheet";
 import { getCached, setCached, usePersistedTab } from "../../lib/settingsCache";
+
+// Pre-fills a classic token with the scopes GitHub's MCP server needs.
+const GITHUB_PAT_URL = 'https://github.com/settings/tokens/new?description=Crux&scopes=repo,read:org,read:user,workflow,gist,notifications,project';
 import googleGuideUrl from "../../content/google-setup-guide.md?url";
 
 // Labels for the per-service rows under the Google card. Order matters: this
@@ -285,9 +287,10 @@ const ConnectorsSettings = () => {
     return isDark && icons.iconDark ? icons.iconDark : icons.icon;
   };
 
-  // Poll local connectMCP every 3s until OAuth flow completes (browser redirect
-  // finishes, tokens land, the next /connect succeeds without auth_required).
-  // Shared between the BYOK Google flow and the api_key fallback.
+  // Poll the connector list every 3s until the local OAuth callback has stored
+  // the tokens and marked the connector connected, then connect once so the
+  // tools attach to the open chat. Re-calling /connect while waiting would
+  // start a fresh OAuth flow (new DCR client) on every tick.
   const pollLocalConnectUntilDone = (mcp: MCPFullInfo) => {
     let attempts = 0;
     let inFlight = false;
@@ -303,10 +306,11 @@ const ConnectorsSettings = () => {
       }
       inFlight = true;
       try {
-        const retry = await connectMCP(mcp.id);
-        if (!retry.authUrl) {
+        const latest = (await fetchAllMCPs()).find((m) => m.id === mcp.id);
+        if (latest?.connected) {
           if (pollingRef.current) clearInterval(pollingRef.current);
           pollingRef.current = null;
+          await connectMCP(mcp.id).catch(() => {});
           showToast(`${mcp.name} connected`, 'success');
           await loadMCPs();
           setConnectingId(null);
@@ -329,8 +333,7 @@ const ConnectorsSettings = () => {
     showToast(`${mcp.name} connection cancelled`, 'error');
   };
 
-  // Google Workspace specifically: BYOK + local OAuth (custom flow, not the
-  // hosted-mediated one used by GitHub).
+  // Google Workspace specifically: BYOK + local OAuth.
   const handleGoogleConnect = async () => {
     try {
       // Always open the key modal on (re)connect so the user can paste fresh
@@ -410,95 +413,15 @@ const ConnectorsSettings = () => {
           return;
         }
 
-        // Hosted-mediated OAuth flavors:
-        //   • 'oauth' (opencode_oauth — Notion): DCR + PKCE state needs
-        //     the same process for start and callback.
-        //   • 'custom_oauth' for GitHub: clientId/clientSecret env vars only
-        //     exist on the hosted Render backend.
-        // Google Workspace ('gmail', also custom_oauth) is handled above by
-        // handleGoogleConnect — BYOK keys live locally so the whole flow
-        // runs against the local backend.
-        // localOnly OAuth connectors (Canva) are EXCLUDED here: Canva's MCP only
-        // allowlists loopback redirect URIs, so its DCR + PKCE + callback must
-        // run on the LOCAL backend. They fall through to the generic connectMCP
-        // path below, which hits the local /connect route (it returns the
-        // auth_required authUrl after doing DCR against a loopback redirect).
-        if ((mcp.authType === 'oauth' || mcp.authType === 'custom_oauth') && !mcp.localOnly) {
-          const { data } = await hostedApi.get(`/api/mcp/${mcp.id}/oauth/start`);
-          if (!data?.authUrl) {
-            throw new Error('Hosted backend did not return an OAuth URL');
-          }
-          openExternalUrl(data.authUrl);
-          let attempts = 0;
-          let inFlight = false;
-          if (pollingRef.current) clearInterval(pollingRef.current);
-          pollingRef.current = setInterval(async () => {
-            if (inFlight) return;
-            attempts++;
-            if (attempts > 60) { // ~3 min — reset silently to "Connect"
-              if (pollingRef.current) clearInterval(pollingRef.current);
-              pollingRef.current = null;
-              setConnectingId(null);
-              return;
-            }
-            inFlight = true;
-            try {
-              // Hosted writes tokens, OAuth drain forwards to local — once local
-              // has them, connectMCP no longer returns auth_required.
-              const retry = await connectMCP(mcp.id);
-              if (!retry.authUrl) {
-                if (pollingRef.current) clearInterval(pollingRef.current);
-                pollingRef.current = null;
-                showToast(`${mcp.name} connected`, 'success');
-                await loadMCPs();
-                setConnectingId(null);
-              }
-            } catch {
-              // 429 or transient — keep polling
-            } finally {
-              inFlight = false;
-            }
-          }, 3000);
-          return;
-        }
-
         const result = await connectMCP(
           mcp.id,
           mcp.authType === 'api_key' ? apiKey : undefined,
           mcp.authType === 'mcp_url' ? apiKey : undefined
         );
         if (result.authUrl) {
-          const authTarget = result.authUrl.startsWith('http') ? result.authUrl : `${getHostedBaseUrl()}${result.authUrl}`;
-          openExternalUrl(authTarget);
-          // Poll connectMCP until the auth flow completes (browser redirect)
-          let attempts = 0;
-          let inFlight = false;
-          if (pollingRef.current) clearInterval(pollingRef.current);
-          pollingRef.current = setInterval(async () => {
-            if (inFlight) return; // skip if previous request is still pending
-            attempts++;
-            if (attempts > 60) { // ~3 min — reset silently to "Connect"
-              if (pollingRef.current) clearInterval(pollingRef.current);
-              pollingRef.current = null;
-              setConnectingId(null);
-              return;
-            }
-            inFlight = true;
-            try {
-              const retryResult = await connectMCP(mcp.id);
-              if (!retryResult.authUrl) {
-                if (pollingRef.current) clearInterval(pollingRef.current);
-                pollingRef.current = null;
-                showToast(`${mcp.name} connected`, 'success');
-                await loadMCPs();
-                setConnectingId(null);
-              }
-            } catch {
-              // 429 or network error — keep waiting, in-flight guard prevents pile-up
-            } finally {
-              inFlight = false;
-            }
-          }, 3000);
+          // OAuth (DCR + PKCE, or a custom MCP's own client) — callback lands on the local backend.
+          openExternalUrl(result.authUrl);
+          pollLocalConnectUntilDone(mcp);
           return;
         }
         if (result.apiKeyRequired) {
@@ -561,8 +484,7 @@ const ConnectorsSettings = () => {
         return;
       }
       if (result.authUrl) {
-        const authTarget = result.authUrl.startsWith('http') ? result.authUrl : `${getHostedBaseUrl()}${result.authUrl}`;
-        openExternalUrl(authTarget);
+        openExternalUrl(result.authUrl);
         setApiKeyMcp(null);
         setApiKeyInput("");
         return;
@@ -875,7 +797,19 @@ const ConnectorsSettings = () => {
             <p className="text-xs text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi mb-4">
               {apiKeyMcp.authType === 'mcp_url'
                 ? 'Paste your Framer MCP URL. Install the Framer MCP plugin, then copy the URL it generates.'
-                : 'Enter your API key to connect.'}
+                : apiKeyMcp.id === 'github'
+                  ? <>
+                      Paste a GitHub personal access token.{' '}
+                      <button
+                        type="button"
+                        onClick={() => openExternalUrl(GITHUB_PAT_URL)}
+                        className="underline cursor-pointer text-light-text-primary dark:text-white"
+                      >
+                        Create one
+                      </button>{' '}
+                      (classic) with the scopes repo, read:org, read:user, workflow, gist, notifications and project. Fine-grained tokens work too. It stays on this computer, encrypted.
+                    </>
+                  : 'Enter your API key to connect.'}
             </p>
             <input
               type={apiKeyMcp.authType === 'mcp_url' ? 'text' : 'password'}
@@ -883,7 +817,7 @@ const ConnectorsSettings = () => {
               onChange={(e) => { setApiKeyInput(e.target.value); setApiKeyError(null); }}
               onKeyDown={(e) => { if (e.key === 'Enter') handleApiKeySubmit(); }}
               disabled={apiKeySubmitting}
-              placeholder={apiKeyMcp.authType === 'mcp_url' ? 'https://mcp.unframer.co/sse?userId=...' : 'Paste your API key'}
+              placeholder={apiKeyMcp.authType === 'mcp_url' ? 'https://mcp.unframer.co/sse?userId=...' : apiKeyMcp.id === 'github' ? 'ghp_... or github_pat_...' : 'Paste your API key'}
               className={`w-full px-3 py-2 rounded-lg text-sm font-family-satoshi border outline-none disabled:opacity-50 ${
                 isDark
                   ? 'bg-dark-input text-white placeholder:text-gray-500'

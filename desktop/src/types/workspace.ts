@@ -433,8 +433,6 @@ export interface MCPFullInfo {
   requiresExtension?: boolean;
   setupInstructions?: string;
   isCustom?: boolean;
-  // Resolved reachability: true = machine-bound (stdio or loopback/private URL).
-  localOnly?: boolean;
   // BYOK-aware connectors (Google Workspace today): per-service capability
   // map populated by backend preflight after OAuth.
   byokRequired?: boolean;
@@ -462,8 +460,6 @@ export interface CustomMCPConfig {
   env?: Record<string, string>;
   isCustom: true;
   addedAt: string;
-  // Resolved reachability (userChoice OR auto-detection). True = local only.
-  localOnly?: boolean;
 }
 
 export interface AddCustomMCPRequest {
@@ -474,9 +470,6 @@ export interface AddCustomMCPRequest {
   env?: Record<string, string>;
   clientId?: string;
   clientSecret?: string;
-  // User-picked scope (true = local only). Advisory — the backend forces local
-  // for loopback/private URLs and stdio commands regardless.
-  localOnly?: boolean;
 }
 
 export interface UpdateCustomMCPRequest {
@@ -487,7 +480,6 @@ export interface UpdateCustomMCPRequest {
   env?: Record<string, string>;
   clientId?: string;
   clientSecret?: string;
-  localOnly?: boolean;
 }
 
 // How a custom plugin's source is supplied.

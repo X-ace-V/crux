@@ -58,20 +58,6 @@ const CustomMCPRow = ({ mcp, status, onEdit, onRefresh, onError }: CustomMCPRowP
             <FadeClip className="text-sm font-family-satoshi font-medium text-light-text-primary dark:text-white flex-1 min-w-0">
               {mcp.name}
             </FadeClip>
-            <span
-              className={`shrink-0 px-1.5 py-0.5 rounded text-[10px] font-medium font-family-satoshi ${
-                mcp.localOnly
-                  ? "bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-400"
-                  : "bg-sky-100 text-sky-700 dark:bg-sky-500/15 dark:text-sky-400"
-              }`}
-              title={
-                mcp.localOnly
-                  ? "Runs on this device only - not available in cloud chats"
-                  : "Synced to the cloud - works in cloud chats too"
-              }
-            >
-              {mcp.localOnly ? "Local only" : "Cloud"}
-            </span>
           </span>
           <span className="text-xs text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi">
             {isConnected
