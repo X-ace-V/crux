@@ -10,8 +10,8 @@
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "preview": "vite preview",
-    "electron:dev": "concurrently \"vite\" \"wait-on http://localhost:5173 && electron .\"",
-    "electron:prod": "concurrently \"vite\" \"wait-on http://localhost:5173 && NODE_ENV=production electron .\"",
+    "electron:dev": "concurrently --kill-others-on-fail \"vite\" \"wait-on http://localhost:5173 && electron .\"",
+    "electron:prod": "concurrently --kill-others-on-fail \"vite\" \"wait-on http://localhost:5173 && NODE_ENV=production electron .\"",
     "electron:build": "npm run electron:prepare && electron-builder && npm run rebuild:dev",
     "electron:prepare": "npm run prebuild:backend && npm run build:ax-helper && npm run build && npm run rebuild:native",
     "electron:preview": "npm run build && electron .",
@@ -290,7 +290,8 @@
   },
   "overrides": {
     "react": "$react",
-    "react-dom": "$react-dom"
+    "react-dom": "$react-dom",
+    "@electron/node-gyp": "10.2.0-electron.1"
   },
   "devDependencies": {
     "@electron/fuses": "^2.0.0",

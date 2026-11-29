@@ -33,4 +33,6 @@ export default defineConfig(({ mode }) => ({
   build: {
     sourcemap: false,
   },
+  // electron/main.js loads exactly localhost:5173; fail instead of drifting to 5174 while a foreign server holds 5173.
+  server: { port: 5173, strictPort: true },
 }))
