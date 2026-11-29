@@ -17,6 +17,7 @@ import type {
   CustomMCPConfig,
   AddCustomMCPRequest,
   UpdateCustomMCPRequest,
+  CustomMCPSaveResult,
   CustomPluginConfig,
   AddCustomPluginRequest,
   UpdateCustomPluginRequest,
@@ -370,9 +371,9 @@ export const checkChromeBridgeHealth = async (): Promise<ChromeBridgeHealth> => 
 
 // Custom MCPs
 
-export const addCustomMCPApi = async (data: AddCustomMCPRequest): Promise<CustomMCPConfig> => {
+export const addCustomMCPApi = async (data: AddCustomMCPRequest): Promise<CustomMCPSaveResult> => {
   const { data: result } = await api.post('/mcp/custom', data);
-  return result.mcp;
+  return { mcp: result.mcp, authRequired: !!result.authRequired };
 };
 
 export const fetchCustomMCPs = async (): Promise<CustomMCPConfig[]> => {
@@ -383,9 +384,9 @@ export const fetchCustomMCPs = async (): Promise<CustomMCPConfig[]> => {
 export const updateCustomMCPApi = async (
   mcpId: string,
   reqData: UpdateCustomMCPRequest
-): Promise<CustomMCPConfig> => {
+): Promise<CustomMCPSaveResult> => {
   const { data } = await api.put(`/mcp/custom/${mcpId}`, reqData);
-  return data.mcp;
+  return { mcp: data.mcp, authRequired: !!data.authRequired };
 };
 
 export const deleteCustomMCPApi = async (mcpId: string): Promise<void> => {

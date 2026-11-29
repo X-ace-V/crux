@@ -13,11 +13,13 @@ interface CustomMCPRowProps {
   mcp: MCPFullInfo;
   status?: MCPStatusItem;
   onEdit: (mcp: MCPFullInfo) => void;
+  onConnect: (mcp: MCPFullInfo) => void;
+  connecting: boolean;
   onRefresh: () => void;
   onError: (message: string) => void;
 }
 
-const CustomMCPRow = ({ mcp, status, onEdit, onRefresh, onError }: CustomMCPRowProps) => {
+const CustomMCPRow = ({ mcp, status, onEdit, onConnect, connecting, onRefresh, onError }: CustomMCPRowProps) => {
   const { theme } = useTheme();
   const isDark = theme === "dark";
   const isMobile = useIsMobile();
@@ -84,6 +86,15 @@ const CustomMCPRow = ({ mcp, status, onEdit, onRefresh, onError }: CustomMCPRowP
             {isConnected ? "Running" : "Stopped"}
           </span>
         </span>
+        {!isConnected && mcp.authType === "oauth" && (
+          <button
+            onClick={() => onConnect(mcp)}
+            disabled={connecting}
+            className="px-4 py-1.5 rounded-lg text-xs font-medium border border-light-sidebar-stroke dark:border-dark-sidebar-stroke text-light-text-primary dark:text-white hover:bg-[#e0e0e0] dark:hover:bg-[#2a2a2a] cursor-pointer transition-colors font-family-satoshi"
+          >
+            {connecting ? "Signing in..." : "Sign in"}
+          </button>
+        )}
         <button
           onClick={() => onEdit(mcp)}
           className="px-4 py-1.5 rounded-lg text-xs font-medium border border-light-sidebar-stroke dark:border-dark-sidebar-stroke text-light-text-primary dark:text-white hover:bg-[#e0e0e0] dark:hover:bg-[#2a2a2a] cursor-pointer transition-colors font-family-satoshi"

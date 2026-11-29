@@ -438,6 +438,8 @@ export interface MCPFullInfo {
   byokRequired?: boolean;
   hasByok?: boolean;
   capabilities?: Record<string, GoogleServiceCapability>;
+  // Last OAuth failure (e.g. access_denied); cleared when a new sign-in starts.
+  authError?: string;
 }
 
 export interface GoogleByokStatus {
@@ -453,13 +455,18 @@ export interface CustomMCPConfig {
   url?: string;
   type: 'remote' | 'local';
   authType: MCPAuthType;
-  clientId?: string;
-  clientSecret?: string;
-  command?: string[];
   args?: string[];
-  env?: Record<string, string>;
+  // Names only: the backend never returns env or header values.
+  env?: { name: string; set: boolean }[];
+  headers?: { name: string; set: boolean }[];
   isCustom: true;
   addedAt: string;
+}
+
+export interface CustomMCPSaveResult {
+  mcp: CustomMCPConfig;
+  // The server signs in with OAuth: start Connect to finish.
+  authRequired: boolean;
 }
 
 export interface AddCustomMCPRequest {
@@ -468,8 +475,7 @@ export interface AddCustomMCPRequest {
   command?: string;
   args?: string[];
   env?: Record<string, string>;
-  clientId?: string;
-  clientSecret?: string;
+  headers?: Record<string, string>;
 }
 
 export interface UpdateCustomMCPRequest {
@@ -478,8 +484,7 @@ export interface UpdateCustomMCPRequest {
   command?: string;
   args?: string[];
   env?: Record<string, string>;
-  clientId?: string;
-  clientSecret?: string;
+  headers?: Record<string, string>;
 }
 
 // How a custom plugin's source is supplied.

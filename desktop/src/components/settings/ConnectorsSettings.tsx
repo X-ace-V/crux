@@ -33,7 +33,7 @@ import {
   clearGoogleByokCredentials,
 } from "../../api/workspaceApi";
 import { openExternalUrl } from "../../utils/openExternal";
-import type { MCPFullInfo, MCPStatusItem, GoogleServiceCapability } from "../../types/workspace";
+import type { MCPFullInfo, MCPStatusItem, GoogleServiceCapability, CustomMCPSaveResult } from "../../types/workspace";
 import AddCustomMCPModal from "./AddCustomMCPModal";
 import EditCustomMCPModal from "./EditCustomMCPModal";
 import CustomMCPRow from "./CustomMCPRow";
@@ -307,7 +307,13 @@ const ConnectorsSettings = () => {
       inFlight = true;
       try {
         const latest = (await fetchAllMCPs()).find((m) => m.id === mcp.id);
-        if (latest?.connected) {
+        if (latest?.authError) {
+          // The OAuth callback recorded a failure (denied, bad code, ...): stop waiting.
+          if (pollingRef.current) clearInterval(pollingRef.current);
+          pollingRef.current = null;
+          showToast(`${mcp.name} sign-in failed: ${latest.authError}`, 'error');
+          setConnectingId(null);
+        } else if (latest?.connected) {
           if (pollingRef.current) clearInterval(pollingRef.current);
           pollingRef.current = null;
           await connectMCP(mcp.id).catch(() => {});
@@ -445,6 +451,14 @@ const ConnectorsSettings = () => {
       showToast(classified.message, 'error');
     } finally {
       if (!pollingRef.current) setConnectingId(null);
+    }
+  };
+
+  // A custom server that signs in with OAuth goes straight to Connect after save.
+  const handleCustomSaved = async (result?: CustomMCPSaveResult) => {
+    await loadMCPs();
+    if (result?.authRequired) {
+      void handleToggleConnect({ id: result.mcp.id, name: result.mcp.name, connected: false, authType: 'oauth', enabled: true, isCustom: true });
     }
   };
 
@@ -711,6 +725,8 @@ const ConnectorsSettings = () => {
               mcp={mcp}
               status={mcpStatus[mcp.id]}
               onEdit={(m) => setEditingMcp(m)}
+              onConnect={(m) => void handleToggleConnect(m)}
+              connecting={connectingId === mcp.id}
               onRefresh={loadMCPs}
               onError={(msg) => setError(msg)}
             />
@@ -723,7 +739,7 @@ const ConnectorsSettings = () => {
       <AddCustomMCPModal
         isOpen={showAddModal}
         onClose={() => setShowAddModal(false)}
-        onAdded={loadMCPs}
+        onAdded={handleCustomSaved}
       />
 
       <GoogleConnectModal
@@ -782,7 +798,7 @@ const ConnectorsSettings = () => {
         isOpen={!!editingMcp}
         mcp={editingMcp}
         onClose={() => setEditingMcp(null)}
-        onUpdated={loadMCPs}
+        onUpdated={handleCustomSaved}
       />
 
       {apiKeyMcp && (

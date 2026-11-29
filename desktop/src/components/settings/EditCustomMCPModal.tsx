@@ -3,13 +3,13 @@
 import { useState, useEffect, useCallback, memo} from "react";
 import { updateCustomMCPApi } from "../../api/workspaceApi";
 import { classifyError, extractErrorMessage } from "../../utils/errors";
-import type { MCPFullInfo } from "../../types/workspace";
+import type { MCPFullInfo, CustomMCPSaveResult } from "../../types/workspace";
 
 interface EditCustomMCPModalProps {
   isOpen: boolean;
   mcp: MCPFullInfo | null;
   onClose: () => void;
-  onUpdated: () => void;
+  onUpdated: (result?: CustomMCPSaveResult) => void;
 }
 
 interface ParsedMCPConfig {
@@ -63,7 +63,7 @@ const EditCustomMCPModal = ({ isOpen, mcp, onClose, onUpdated }: EditCustomMCPMo
   const [name, setName] = useState("");
 
   const [url, setUrl] = useState("");
-  const [envVars, setEnvVars] = useState<{ key: string; value: string }[]>([]);
+  const [headerRows, setHeaderRows] = useState<{ key: string; value: string }[]>([]);
 
   const [configJson, setConfigJson] = useState("");
   const [jsonError, setJsonError] = useState<string | null>(null);
@@ -76,7 +76,7 @@ const EditCustomMCPModal = ({ isOpen, mcp, onClose, onUpdated }: EditCustomMCPMo
       setMode("simple");
       setName(mcp.name);
       setUrl("");
-      setEnvVars([]);
+      setHeaderRows([]);
       setConfigJson("");
       setJsonError(null);
       setError(null);
@@ -110,21 +110,20 @@ const EditCustomMCPModal = ({ isOpen, mcp, onClose, onUpdated }: EditCustomMCPMo
     if (!mcp) return;
 
     if (mode === "simple") {
-      // Build env object from non-empty key/value pairs
-      const env: Record<string, string> = {};
-      for (const { key, value } of envVars) {
-        if (key.trim()) env[key.trim()] = value;
+      const headers: Record<string, string> = {};
+      for (const { key, value } of headerRows) {
+        if (key.trim()) headers[key.trim()] = value;
       }
 
       try {
         setError(null);
         setIsUpdating(true);
-        await updateCustomMCPApi(mcp.id, {
+        const result = await updateCustomMCPApi(mcp.id, {
           name: name.trim() || undefined,
           url: url.trim() || undefined,
-          ...(Object.keys(env).length > 0 ? { env } : {}),
+          ...(Object.keys(headers).length > 0 ? { headers } : {}),
         });
-        onUpdated();
+        onUpdated(result);
         onClose();
       } catch (err: unknown) {
         setError(classifiedError(err, "Failed to update connector"));
@@ -174,7 +173,7 @@ const EditCustomMCPModal = ({ isOpen, mcp, onClose, onUpdated }: EditCustomMCPMo
         }
       }
     }
-  }, [mcp, mode, name, url, envVars, configJson, jsonError, onUpdated, onClose]);
+  }, [mcp, mode, name, url, headerRows, configJson, jsonError, onUpdated, onClose]);
 
   if (!isOpen || !mcp) return null;
 
@@ -264,36 +263,39 @@ const EditCustomMCPModal = ({ isOpen, mcp, onClose, onUpdated }: EditCustomMCPMo
 
               <div>
                 <label className="block text-xs font-medium text-light-text-secondary dark:text-dark-text-secondary mb-1.5 font-family-satoshi">
-                  Environment Variables
+                  Headers
                   <span className="ml-1 font-normal">(optional)</span>
                 </label>
+                <p className="mb-2 text-xs text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi">
+                  Leave empty to keep the saved headers. New headers replace all saved ones.
+                </p>
                 <div className="space-y-2">
-                  {envVars.map((envVar, idx) => (
+                  {headerRows.map((header, idx) => (
                     <div key={idx} className="flex items-center gap-2">
                       <input
                         type="text"
-                        placeholder="KEY"
-                        value={envVar.key}
+                        placeholder="Header name"
+                        value={header.key}
                         onChange={(e) => {
-                          const updated = [...envVars];
+                          const updated = [...headerRows];
                           updated[idx] = { ...updated[idx], key: e.target.value };
-                          setEnvVars(updated);
+                          setHeaderRows(updated);
                         }}
                         className="flex-1 px-3 py-2 rounded-lg border border-light-sidebar-stroke dark:border-dark-sidebar-stroke bg-white dark:bg-[#2a2a2a] text-sm text-light-text-primary dark:text-white font-mono placeholder:text-light-text-secondary/50 dark:placeholder:text-dark-text-secondary/50 focus:outline-none focus:ring-1 focus:ring-light-sidebar-stroke dark:focus:ring-dark-sidebar-stroke"
                       />
                       <input
-                        type="text"
+                        type="password"
                         placeholder="value"
-                        value={envVar.value}
+                        value={header.value}
                         onChange={(e) => {
-                          const updated = [...envVars];
+                          const updated = [...headerRows];
                           updated[idx] = { ...updated[idx], value: e.target.value };
-                          setEnvVars(updated);
+                          setHeaderRows(updated);
                         }}
                         className="flex-1 px-3 py-2 rounded-lg border border-light-sidebar-stroke dark:border-dark-sidebar-stroke bg-white dark:bg-[#2a2a2a] text-sm text-light-text-primary dark:text-white font-mono placeholder:text-light-text-secondary/50 dark:placeholder:text-dark-text-secondary/50 focus:outline-none focus:ring-1 focus:ring-light-sidebar-stroke dark:focus:ring-dark-sidebar-stroke"
                       />
                       <button
-                        onClick={() => setEnvVars(envVars.filter((_, i) => i !== idx))}
+                        onClick={() => setHeaderRows(headerRows.filter((_, i) => i !== idx))}
                         className="p-1.5 rounded-lg text-light-text-secondary dark:text-dark-text-secondary hover:text-red-500 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10 cursor-pointer transition-colors"
                         title="Remove"
                       >
@@ -304,13 +306,13 @@ const EditCustomMCPModal = ({ isOpen, mcp, onClose, onUpdated }: EditCustomMCPMo
                     </div>
                   ))}
                   <button
-                    onClick={() => setEnvVars([...envVars, { key: "", value: "" }])}
+                    onClick={() => setHeaderRows([...headerRows, { key: "", value: "" }])}
                     className="flex items-center gap-1.5 text-xs text-light-text-secondary dark:text-dark-text-secondary hover:text-light-text-primary dark:hover:text-white font-family-satoshi cursor-pointer transition-colors"
                   >
                     <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                       <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" />
                     </svg>
-                    Add variable
+                    Add header
                   </button>
                 </div>
               </div>
