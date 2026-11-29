@@ -611,6 +611,8 @@ function createWindow() {
           : 'icon.png'
     ),
     webPreferences: {
+      // Windows/Linux spellcheck downloads Hunspell dictionaries from Google's CDN; macOS uses the OS checker.
+      spellcheck: isMac,
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
@@ -833,6 +835,7 @@ function createOverlayWindow() {
     hasShadow: false,
     show: false,
     webPreferences: {
+      spellcheck: isMac,
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
@@ -939,6 +942,7 @@ function ensureAnnotationWindow(display) {
     hasShadow: false,
     show: false,
     webPreferences: {
+      spellcheck: isMac,
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
@@ -1300,6 +1304,7 @@ ipc.handle('open-oauth-window', async (_, url) => {
       modal: false,
       show: true,
       webPreferences: {
+        spellcheck: isMac,
         nodeIntegration: false,
         contextIsolation: true,
         devTools: !app.isPackaged,
