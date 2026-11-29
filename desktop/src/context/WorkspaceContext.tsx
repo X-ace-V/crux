@@ -602,6 +602,14 @@ export const WorkspaceProvider = ({ children }: WorkspaceProviderProps) => {
     refreshProviders();
   }, [user, refreshProviders]);
 
+  // Fresh install (no saved choice): preselect the first keyless opencode Free model.
+  // The backend always lists the Free group (static fallback when offline).
+  useEffect(() => {
+    if (selectedModelRef.current || userStorage.getItem('workspace_selected_model')) return;
+    const free = availableProviders?.find((p) => p.id === 'opencode')?.freeModels?.[0];
+    if (free) setSelectedModel({ providerId: 'opencode-free', modelName: free });
+  }, [availableProviders, setSelectedModel]);
+
   // Auto-select image gen model: single option → auto-pick, multiple → default to gemini
   useEffect(() => {
     const providerIds = (availableProviders ?? []).filter(p => p.hasKey).map(p => p.id);
