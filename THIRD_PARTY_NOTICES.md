@@ -28,8 +28,6 @@ Copyright (c) 2024 hangye. MIT License (full text below).
 |---|---|---|
 | [opencode](https://github.com/anomalyco/opencode) CLI binary, fetched by `backend/scripts/download-opencode.cjs` into `resources/opencode/` | app `Resources/opencode/` | MIT, Copyright (c) 2025 opencode |
 | [Open Computer Use](https://github.com/QwenLM/open-computer-use) (`@qwen-code/open-computer-use`) | app `Resources/computer-use/` | MIT, Copyright (c) 2026 Leo |
-| [ffprobe-static](https://github.com/joshwnj/ffprobe-static) wrapper | app `Resources/backend/node_modules/ffprobe-static` | MIT, Copyright (c) 2015 Josh Johnston |
-| ffprobe binaries inside ffprobe-static 3.1.0 (from [FFmpeg](https://ffmpeg.org), see [ffprobe](#ffprobe) below) | same | GPL-3.0-or-later (built with `--enable-gpl --enable-version3`). Unmodified, run as a separate program |
 | [sharp](https://github.com/lovell/sharp) + `@img/sharp-<platform>` | app `Resources/backend/node_modules` | Apache-2.0 |
 | libvips (`@img/sharp-libvips-<platform>`) | same | LGPL-3.0-or-later, dynamically linked. Source: <https://github.com/libvips/libvips> |
 | [better-sqlite3](https://github.com/WiseLibs/better-sqlite3) (includes SQLite, public domain) | same | MIT, Copyright (c) 2017 Joshua Wise |
@@ -50,27 +48,6 @@ Copyright (c) 2024 hangye. MIT License (full text below).
 | Excalifont ([Excalidraw](https://github.com/excalidraw/excalidraw)) | `desktop/src/assets/Excalifont-Regular.woff2` | SIL Open Font License 1.1 |
 | Excalidraw drawing fonts, copied from `@excalidraw/excalidraw` 0.18.1 (`dist/prod/fonts`) | app renderer `excalidraw-assets/fonts/` | Excalifont, Virgil, Xiaolai SC (LXGW), Nunito, Lilita One, Assistant, Cascadia Code (Microsoft): SIL Open Font License 1.1. Comic Shanns: MIT, Copyright (c) 2018 Shannon Miwa, (c) 2023 Jesus Gonzalez, (c) 2023 Rodrigo Batista de Moraes, (c) 2024 Fini Jastrow, (c) 2024 Kyle Beechly. Liberation Sans 1.05 (Red Hat / Ascender): GPL-2.0 with the Liberation font exception |
 | Satoshi ([Fontshare](https://www.fontshare.com/fonts/satoshi), Indian Type Foundry) | `desktop/src/assets/fonts/`, `Crux-Browser-MCP/assets/fonts/` | ITF Free Font License |
-
-## ffprobe
-
-`ffprobe-static` 3.1.0 ships prebuilt, unmodified FFmpeg `ffprobe` binaries.
-Crux packages only these:
-
-| Binary | Shipped in | Build |
-|---|---|---|
-| `bin/darwin/arm64/ffprobe` | macOS app | FFmpeg 4.4 (`4.4-tessus`), x86_64 build from [evermeet.cx](https://evermeet.cx/ffmpeg/) |
-| `bin/darwin/x64/ffprobe` | macOS app | FFmpeg 4.0.2, Zeranoe static build (ffmpeg.zeranoe.com, now offline) |
-| `bin/win32/x64/ffprobe.exe`, `bin/win32/ia32/ffprobe.exe` | Windows app | FFmpeg 4.0.2, Zeranoe static build (ffmpeg.zeranoe.com, now offline) |
-
-FFmpeg source for these versions:
-[ffmpeg-4.4.tar.xz](https://ffmpeg.org/releases/ffmpeg-4.4.tar.xz) and
-[ffmpeg-4.0.2.tar.xz](https://ffmpeg.org/releases/ffmpeg-4.0.2.tar.xz). Each
-binary prints its full build configuration with `ffprobe -buildconf`.
-
-Written offer: for at least three years after we last distribute a Crux
-release containing these binaries, anyone can get the complete corresponding
-source code for them (FFmpeg and the libraries they were built with), for no
-more than the cost of providing it, by opening an issue in this repository.
 
 ## MIT License text
 

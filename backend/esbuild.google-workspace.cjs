@@ -5,7 +5,7 @@
 //
 // Why bundle:
 //   The Electron-packaged Crux ships only a tiny `Resources/backend/node_modules/`
-//   (native binaries — better-sqlite3, sharp, ffprobe-static). All pure-JS deps
+//   (native binaries — better-sqlite3, sharp). All pure-JS deps
 //   get inlined into the backend's `server.mjs` bundle. That means a child
 //   process spawned at `Resources/google-workspace/index.ts` cannot resolve
 //   `googleapis` or `@modelcontextprotocol/sdk` — module-not-found, MCP child

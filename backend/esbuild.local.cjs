@@ -4,7 +4,7 @@
 //
 // Design goals:
 //   1. Single-file output to simplify extraResources packaging.
-//   2. Native modules (better-sqlite3, ffprobe-static) stay EXTERNAL —
+//   2. Native modules (better-sqlite3) stay EXTERNAL —
 //      they contain platform-specific .node
 //      binaries that electron-builder's `asarUnpack: ["**/*.node"]` + the
 //      postinstall electron-rebuild step deliver separately. Bundling them
@@ -110,7 +110,6 @@ esbuild.build({
   external: [
     // Native modules — ship as-is via electron-builder extraResources/asarUnpack
     'better-sqlite3',
-    'ffprobe-static',
     'sharp', // transitive from some image lib if pulled
     // esbuild spawns its own native binary (@esbuild/<platform>) located by a
     // relative path from esbuild's own files. Bundling esbuild into server.cjs

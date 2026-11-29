@@ -604,7 +604,7 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
           fs.copyFileSync(uploaded.path, sandboxFilePath);
           uploaded.sandboxFilePath = sandboxFilePath;
           // Note: do NOT re-derive isImage/isVideo/isAudio from mimeType here —
-          // ffprobe already set them correctly during upload (e.g., audio-only .mp4 files).
+          // the upload probe already set them correctly during upload (e.g., audio-only .mp4 files).
           log.debug(`Deferred sandbox copy: ${sandboxFilePath}`);
         }
       }

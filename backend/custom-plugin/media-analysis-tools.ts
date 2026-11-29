@@ -8,11 +8,9 @@ import { z } from 'zod';
 import { createLogger } from '../utils/logger.js';
 import fs from 'fs';
 import path from 'path';
-import { execFile } from 'child_process';
-import { promisify } from 'util';
+import { probeMediaStreams } from '../utils/mediaStreams.js';
 
 const log = createLogger('MEDIA_ANALYSIS');
-const execFileAsync = promisify(execFile);
 
 // ── API Configuration ──
 const GEMINI_MODEL = 'gemini-3.1-flash-lite';
@@ -23,7 +21,6 @@ const OPENROUTER_ENDPOINT = 'https://openrouter.ai/api/v1/chat/completions';
 // ── Limits ──
 const MAX_OUTPUT_TOKENS = 8192;
 const API_TIMEOUT_MS = 120_000;
-const FFPROBE_TIMEOUT_MS = 10_000;
 const ERROR_PREVIEW_LENGTH = 500;
 const MAX_VIDEO_SIZE = 30 * 1024 * 1024; // 30MB
 const MAX_AUDIO_SIZE = 10 * 1024 * 1024; // 10MB
@@ -38,20 +35,10 @@ const DEFAULT_AUDIO_PROMPT = 'Analyze this audio in detail. Transcribe any speec
 
 type MediaType = 'video' | 'audio';
 
-function getFfprobePath(): string {
-  try {
-    // Bundled binary avoids requiring system-wide ffprobe installation
-    const ffprobeStatic = require('ffprobe-static');
-    return ffprobeStatic.path;
-  } catch {
-    return 'ffprobe';
-  }
-}
-
 async function probeMediaType(filePath: string): Promise<{ mediaType: MediaType; mimeType: string }> {
   const ext = path.extname(filePath).toLowerCase();
 
-  // Non-ambiguous extensions — skip ffprobe
+  // Non-ambiguous extensions — skip the probe
   if (['.mp3', '.wav'].includes(ext)) {
     const mimeMap: Record<string, string> = { '.mp3': 'audio/mpeg', '.wav': 'audio/wav' };
     return { mediaType: 'audio', mimeType: mimeMap[ext] || 'audio/mpeg' };
@@ -60,31 +47,11 @@ async function probeMediaType(filePath: string): Promise<{ mediaType: MediaType;
     return { mediaType: 'video', mimeType: 'video/webm' };
   }
 
-  // These containers can hold video or audio-only streams — ffprobe determines which
-  try {
-    const ffprobePath = getFfprobePath();
-    const { stdout } = await execFileAsync(ffprobePath, [
-      '-v', 'quiet',
-      '-print_format', 'json',
-      '-show_streams',
-      filePath,
-    ], { timeout: FFPROBE_TIMEOUT_MS });
-
-    const result = JSON.parse(stdout);
-    const streams: Array<{ codec_type: string }> = result.streams || [];
-    const hasVideo = streams.some(stream => stream.codec_type === 'video');
-    const hasAudio = streams.some(stream => stream.codec_type === 'audio');
-
-    if (hasVideo) {
-      const mimeMap: Record<string, string> = { '.mp4': 'video/mp4', '.mov': 'video/quicktime', '.mpeg': 'video/mpeg' };
-      return { mediaType: 'video', mimeType: mimeMap[ext] || 'video/mp4' };
-    }
-    if (hasAudio) {
-      log.info(`ffprobe: "${path.basename(filePath)}" is audio-only despite ${ext} extension`);
-      return { mediaType: 'audio', mimeType: 'audio/mp4' };
-    }
-  } catch (err) {
-    log.warn(`ffprobe failed for ${filePath}: ${(err as Error).message}`);
+  // These containers can hold video or audio-only streams — the probe determines which
+  const { hasVideo, hasAudio } = await probeMediaStreams(filePath);
+  if (!hasVideo && hasAudio) {
+    log.info(`probe: "${path.basename(filePath)}" is audio-only despite ${ext} extension`);
+    return { mediaType: 'audio', mimeType: 'audio/mp4' };
   }
 
   const defaultMime: Record<string, string> = { '.mp4': 'video/mp4', '.mov': 'video/quicktime', '.mpeg': 'video/mpeg' };

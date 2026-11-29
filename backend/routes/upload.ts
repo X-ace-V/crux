@@ -3,18 +3,14 @@ import type { FastifyRequest, FastifyReply } from 'fastify';
 import fs from 'fs';
 import path from 'path';
 import { randomUUID } from 'crypto';
-import { execFile } from 'child_process';
-import { promisify } from 'util';
-// @ts-ignore — ffprobe-static has no type declarations
-import ffprobePath from 'ffprobe-static';
 import { getUserPaths } from '../config.js';
 import { getSession as smGetSession } from '../services/session/sessionManager.js';
 import { saveUploadedImage, getUploadedImageFromDb } from '../services/browser-extension/extensionDb.js';
 import { createLogger } from '../utils/logger.js';
+import { probeMediaStreams } from '../utils/mediaStreams.js';
 import type { UploadedImage } from '../types/routes.js';
 
 const log = createLogger('UPLOAD');
-const execFileAsync = promisify(execFile);
 
 // ── Timing ──
 const UPLOAD_CACHE_MAX_AGE_SECONDS = 86_400;
@@ -78,27 +74,6 @@ const BLOCKED_EXTENSIONS = new Set([
 ]);
 
 // Upload directory is now per-user — created by ensureUserDataDir on start-session
-
-// Solves the WhatsApp audio-in-mp4 problem where MIME says video/mp4 but file has no video track.
-async function probeMediaStreams(filePath: string): Promise<{ hasVideo: boolean; hasAudio: boolean }> {
-  try {
-    const { stdout } = await execFileAsync(ffprobePath.path, [
-      '-v', 'quiet',
-      '-print_format', 'json',
-      '-show_streams',
-      filePath,
-    ], { timeout: 10000 });
-
-    const result = JSON.parse(stdout);
-    const streams: Array<{ codec_type: string }> = result.streams || [];
-    const hasVideo = streams.some(stream => stream.codec_type === 'video');
-    const hasAudio = streams.some(stream => stream.codec_type === 'audio');
-    return { hasVideo, hasAudio };
-  } catch (err) {
-    log.warn(`ffprobe failed for ${filePath}: ${(err as Error).message}. Falling back to MIME type.`);
-    return { hasVideo: false, hasAudio: false };
-  }
-}
 
 export type { UploadedImage } from '../types/routes.js';
 
@@ -205,7 +180,7 @@ export const uploadImageRoute = async (
     filePath = path.join(uploadsDir, uniqueName);
     fs.writeFileSync(filePath, buffer);
 
-    // For media files with video MIME type, use ffprobe to detect actual streams.
+    // For media files with video MIME type, read the container's tracks.
     // Solves audio-only .mp4 files (e.g., WhatsApp voice notes) being misclassified as video.
     let finalIsVideo = isVideo;
     let finalIsAudio = isAudio;
@@ -216,11 +191,11 @@ export const uploadImageRoute = async (
         // MIME says video but file has no video track — it's actually audio
         finalIsVideo = false;
         finalIsAudio = true;
-        log.info(`ffprobe: "${data.filename}" is audio-only despite video/mp4 MIME type`);
+        log.info(`probe: "${data.filename}" is audio-only despite video/mp4 MIME type`);
       } else if (isVideo && streams.hasVideo) {
-        log.debug(`ffprobe: "${data.filename}" confirmed as video`);
+        log.debug(`probe: "${data.filename}" confirmed as video`);
       } else if (isAudio) {
-        log.debug(`ffprobe: "${data.filename}" confirmed as audio`);
+        log.debug(`probe: "${data.filename}" confirmed as audio`);
       }
 
       // Re-check size limit if reclassified from video to audio

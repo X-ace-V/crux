@@ -148,15 +148,6 @@
           "to": "backend/node_modules/better-sqlite3"
         },
         {
-          "from": "../backend/node_modules/ffprobe-static",
-          "to": "backend/node_modules/ffprobe-static",
-          "filter": [
-            "**/*",
-            "!bin/linux/**",
-            "!bin/win32/**"
-          ]
-        },
-        {
           "from": "../resources/opencode",
           "to": "opencode",
           "filter": [
@@ -206,15 +197,6 @@
         {
           "from": "native-staging/win32-x64/better-sqlite3",
           "to": "backend/node_modules/better-sqlite3"
-        },
-        {
-          "from": "../backend/node_modules/ffprobe-static",
-          "to": "backend/node_modules/ffprobe-static",
-          "filter": [
-            "**/*",
-            "!bin/darwin/**",
-            "!bin/linux/**"
-          ]
         },
         {
           "from": "../resources/opencode",
