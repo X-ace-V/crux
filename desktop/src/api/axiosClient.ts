@@ -5,10 +5,10 @@ import axios from 'axios';
 // see the up-to-date value automatically; the rare module-top consumer should
 // instead call getApiBaseUrl() / getApiOrigin() to fail loud if init was missed.
 //
-// Bootstrap value: the Vite env var if set, else localhost:3000 — matches the
-// previous behavior so plain `vite` dev (no Electron) still resolves.
+// Bootstrap value: the Vite env var if set, else the default local backend port,
+// so plain `vite` dev (no Electron) still resolves.
 const VITE_FALLBACK_BASE_URL: string =
-  (import.meta.env.VITE_API_URL as string | undefined) || 'http://localhost:3000/api';
+  (import.meta.env.VITE_API_URL as string | undefined) || 'http://localhost:47561/api';
 
 export let API_BASE_URL: string = VITE_FALLBACK_BASE_URL;
 export let API_ORIGIN: string = (() => {

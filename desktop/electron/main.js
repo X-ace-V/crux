@@ -144,10 +144,6 @@ const initLiveAssistLoopback = () => {
   }
 };
 
-// Hosted base URL for hosted-only endpoints (auth, OAuth callbacks, channel
-// webhooks). Dev: same machine on 3000. Prod: domain.
-const HOSTED_URL = process.env.CRUX_HOSTED_URL
-  || (app.isPackaged ? 'https://api.crux.org.in' : 'http://localhost:3000');
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -1103,10 +1099,8 @@ ipc.handle('clipboard:write-text', (_, text) => {
 // In-app terminal — PTY lifecycle + I/O channels (see terminal-manager.js).
 registerTerminalIpc(ipc);
 
-// Backend discovery — renderer needs the dynamically-chosen local port +
-// the hosted base URL (which differs between dev and packaged builds).
+// Backend discovery — renderer needs the dynamically-chosen local port.
 ipc.handle('get-backend-port', () => getBackendPort());
-ipc.handle('get-hosted-url', () => HOSTED_URL);
 
 // Bash approval sound — plays ONE alert when a No Access command is waiting on
 // Allow/Deny. The main window and the overlay both fire this IPC for the same

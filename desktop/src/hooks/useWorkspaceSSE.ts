@@ -24,8 +24,8 @@ import { getApiBaseUrl, withLocalToken } from '../api/axiosClient';
 
 // Built per-call (not at module top) so the live binding from initApiClient()
 // is read after Electron tells us the backend port. With a const at module
-// load we'd capture the bootstrap localhost:3000 and connect to the wrong
-// host inside the packaged app.
+// load we'd capture the bootstrap URL and connect to the wrong port
+// inside the packaged app.
 const buildSseUrl = () => `${getApiBaseUrl()}/events`;
 
 // SSE auth note: native EventSource cannot send custom headers, so the install

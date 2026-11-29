@@ -32,10 +32,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
 
   // Backend discovery — renderer reads the local backend port at startup
-  // (it changes between launches if the default 47561 is taken) and the
-  // hosted base URL (localhost:3000 in dev, https://api.crux.org.in in prod).
+  // (it changes between launches if the default 47561 is taken).
   getBackendPort: () => ipcRenderer.invoke('get-backend-port'),
-  getHostedUrl: () => ipcRenderer.invoke('get-hosted-url'),
 
   // Bash approval sound — the renderer pings this when a No Access command is
   // waiting on Allow/Deny. Main plays a single system beep, deduped per

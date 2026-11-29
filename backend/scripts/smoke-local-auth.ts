@@ -168,9 +168,9 @@ const guardChecks = async (token: string) => {
   const preflight = async (origin: string) => (await app.inject({ method: 'OPTIONS', url: '/api/sessions',
     headers: { host, origin, 'access-control-request-method': 'GET' } })).headers['access-control-allow-origin'];
   check('CORS allows http://localhost:5173', (await preflight('http://localhost:5173')) === 'http://localhost:5173');
-  check('CORS allows http://127.0.0.1:3000', (await preflight('http://127.0.0.1:3000')) === 'http://127.0.0.1:3000');
-  for (const bad of ['http://localhost:3000.evil.com', 'http://127.0.0.1:80.evil.com', 'https://localhost:3000', 'http://localhost.evil.com',
-    'http://user@localhost:3000', 'chrome-extension://someotherextensionid', 'null']) {
+  check('CORS allows http://127.0.0.1:5173', (await preflight('http://127.0.0.1:5173')) === 'http://127.0.0.1:5173');
+  for (const bad of ['http://localhost:5173.evil.com', 'http://127.0.0.1:80.evil.com', 'https://localhost:5173', 'http://localhost.evil.com',
+    'http://user@localhost:5173', 'chrome-extension://someotherextensionid', 'null']) {
     check(`CORS rejects ${bad}`, (await preflight(bad)) === undefined && !isAllowedCorsOrigin(bad));
   }
 

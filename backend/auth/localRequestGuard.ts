@@ -48,7 +48,7 @@ const isInternalSecretRoute = (route: string): boolean =>
 
 // Electron renderer sends no Origin (file://) or the Vite dev origin; any localhost
 // port is fine in dev. Chrome extensions are pinned to our ID (config.ts). Parsed,
-// not prefix-matched: `http://localhost:3000.evil.com` must not pass.
+// not prefix-matched: `http://localhost:5173.evil.com` must not pass.
 // Shared by server-local.ts and the smoke test. No proxy sits in front of a loopback
 // server, so req.ip must be the socket peer and X-Forwarded-For must be ignored.
 export const LOCAL_SERVER_OPTIONS = { logger: false, trustProxy: false } as const;

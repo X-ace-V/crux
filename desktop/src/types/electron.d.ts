@@ -73,7 +73,6 @@ interface ElectronAPI {
   /** Per-install token the local backend requires on every request. */
   getLocalToken?: () => Promise<string | null>;
   getBackendPort?: () => Promise<number | null>;
-  getHostedUrl?: () => Promise<string | null>;
 
   /** In-app terminal PTY bridge. */
   terminal?: {

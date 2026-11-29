@@ -7,7 +7,6 @@ import OverlayApp from './OverlayApp.tsx'
 import AnnotationApp from './AnnotationApp.tsx'
 import AppErrorBoundary from './components/AppErrorBoundary'
 import { initApiClient } from './api/axiosClient'
-import { initHostedClient } from './api/hostedClient'
 
 const params = new URLSearchParams(window.location.search);
 const isOverlay = params.get('overlay') === 'true';
@@ -23,10 +22,10 @@ if (isAnnotation) {
     </StrictMode>,
   );
 } else {
-  // Resolve the local + hosted base URLs from Electron BEFORE the first render so
+  // Resolve the local backend URL from Electron BEFORE the first render so
   // every subsequent API call hits the right host. In a non-Electron browser
-  // dev the IPC bridge is absent and both clients keep their bootstrap defaults.
-  await Promise.all([initApiClient(), initHostedClient()]);
+  // dev the IPC bridge is absent and the client keeps its bootstrap default.
+  await initApiClient();
 
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
