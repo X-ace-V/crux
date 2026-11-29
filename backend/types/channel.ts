@@ -84,7 +84,7 @@ export interface ChannelAdapter {
   onButtonPress: ((userId: string, buttonId: string) => void) | null;
   isConnected(): boolean;
   // The router's gate: only the paired owner (bot channels), the user's own
-  // "message yourself" chat (WhatsApp) or an allowlisted thread (email) passes.
+  // "message yourself" chat (WhatsApp) or a self-sent thread (email) passes.
   isAuthorizedSender(channelUserId: string): boolean;
 }
 

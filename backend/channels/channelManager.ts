@@ -253,7 +253,6 @@ interface EmailPub {
   imapPort: number;
   smtpHost: string;
   smtpPort: number;
-  allowlist: string[];
 }
 interface EmailSecrets {
   password: string;
@@ -282,7 +281,9 @@ const emailError = (err: unknown): { message: string; retry: boolean } => {
 };
 
 const startEmail = async (pub: EmailPub, secrets: EmailSecrets): Promise<EmailService> => {
-  const account: EmailAccount = { ...pub, password: secrets.password };
+  // Only the connection fields: configs saved before self-only carry an `allowlist` that must not linger.
+  const { address, imapHost, imapPort, smtpHost, smtpPort } = pub;
+  const account: EmailAccount = { address, imapHost, imapPort, smtpHost, smtpPort, password: secrets.password };
   const svc = new EmailService(account, LOCAL_OWNER, {
     seenPath: channelFilePath(EMAIL_SEEN_FILE),
     tls: emailTls,
@@ -309,16 +310,11 @@ const connectEmailNow = async (body: unknown): Promise<void> => {
   const smtpHost = str(b.smtpHost);
   const imapPort = port(b.imapPort);
   const smtpPort = port(b.smtpPort);
-  const rawAllow = Array.isArray(b.allowlist) ? b.allowlist : [];
-  const allowlist = [...new Set(rawAllow.map((a) => normalizeAddress(str(a))).filter(Boolean))];
   if (!EMAIL_RE.test(address)) throw new ChannelSetupError('Enter the email address of the mailbox Crux should watch.');
   if (!password) throw new ChannelSetupError('Enter the app password for this mailbox.');
   if (!HOST_RE.test(imapHost) || !HOST_RE.test(smtpHost)) throw new ChannelSetupError('Enter the IMAP and SMTP server names, e.g. imap.gmail.com (no http://).');
   if (!imapPort || !smtpPort) throw new ChannelSetupError('Ports must be numbers between 1 and 65535.');
-  if (allowlist.length > 20 || allowlist.some((a) => !EMAIL_RE.test(a))) {
-    throw new ChannelSetupError('The allowed senders must be email addresses (up to 20).');
-  }
-  const pub: EmailPub = { address, imapHost, imapPort, smtpHost, smtpPort, allowlist: allowlist.length ? allowlist : [address] };
+  const pub: EmailPub = { address, imapHost, imapPort, smtpHost, smtpPort };
   await stopChannel('email');
   setState('email', 'connecting');
   try {
@@ -472,7 +468,6 @@ export interface ChannelStatus {
   pairedHandle?: string;
   pairedId?: string;
   address?: string;
-  allowlist?: string[];
   phone?: string;
 }
 
@@ -495,7 +490,6 @@ export const getChannelsStatus = (): Record<string, ChannelStatus> => {
     configured: !!email,
     ...(states.get('email') ?? { state: 'off' }),
     address: email?.pub.address,
-    allowlist: email?.pub.allowlist,
   };
   const wa = loadChannelConfig<WhatsAppPub, Record<string, never>>('whatsapp');
   out.whatsapp = {

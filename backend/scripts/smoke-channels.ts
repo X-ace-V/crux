@@ -590,26 +590,10 @@ const main = async () => {
   check('discord: never-READY attempt never re-identifies or reopens', dIdentifies === idAfter && dGateway.clients.size === 0);
   dNoReady = false;
 
-  // ── Email: spoof rule (unit; the Sent-mailbox half is tested end to end below) ──
-  const { authVerdict, topAuthResults } = await import('../channels/email/emailParse.js');
-  const ar = (headers: string) => authVerdict(topAuthResults(`${headers}From: ${E_OWNER}\r\n`), 'example.com');
-  check('email auth: no Authentication-Results -> none (needs the Sent check)', ar('') === 'none');
-  check('email auth: dmarc=pass aligned -> pass', ar('Authentication-Results: mx.example.com; dmarc=pass header.from=example.com\r\n') === 'pass');
-  check('email auth: dkim=pass aligned (header.i=@example.com, folded header) -> pass', ar('Authentication-Results: mx.example.com;\r\n dkim=pass header.i=@example.com header.s=x; spf=fail smtp.mailfrom=a@evil.com\r\n') === 'pass');
-  check('email auth: spf=pass on a sub-domain of From -> none (only From or its parent aligns)', ar('Authentication-Results: mx.example.com; spf=pass (ok) smtp.mailfrom=bounce@mail.example.com\r\n') === 'none');
-  check('email auth: From on a subdomain, dkim d= its parent -> pass', authVerdict(topAuthResults('Authentication-Results: mx; dkim=pass header.d=example.com\r\n'), 'mail.example.com') === 'pass');
-  check('email auth: quoted local part is fine', ar('Authentication-Results: mx; spf=pass smtp.mailfrom="john doe"@example.com\r\n') === 'pass');
-  check('email auth: header.d=com (one label) never aligns', authVerdict(topAuthResults('Authentication-Results: mx; dkim=pass header.d=com\r\n'), 'gmail.com') === 'none');
-  check('email auth: results injected via a quoted local part + comment are ignored', ar('Authentication-Results: mx; spf=pass (mx: domain of "a;dkim=pass header.d=example.com x"@evil.com designates 1.2.3.4) smtp.mailfrom="a;dkim=pass header.d=example.com x"@evil.com; dmarc=none\r\n') === 'none');
-  check('email auth: results injected via a quoted header.i are ignored', ar('Authentication-Results: mx; dkim=pass header.i="x;spf=pass smtp.mailfrom=example.com y"@evil.com\r\n') === 'none');
-  check('email auth: nested comment with a fake result is ignored', ar('Authentication-Results: mx; spf=neutral (a (b) ; dkim=pass header.d=example.com ) smtp.mailfrom=x@evil.com\r\n') === 'none');
-  check('email auth: dkim+spf pass for ANOTHER domain -> none', ar('Authentication-Results: mx.example.com; dkim=pass header.d=evil.com; spf=pass smtp.mailfrom=x@evil.com\r\n') === 'none');
-  check('email auth: dmarc=fail -> fail even with aligned dkim', ar('Authentication-Results: mx; dkim=pass header.d=example.com; dmarc=fail header.from=example.com\r\n') === 'fail');
-  check('email auth: only the topmost header counts (forged lower pass)', ar('Authentication-Results: mx.example.com; spf=fail smtp.mailfrom=x@evil.com\r\nAuthentication-Results: mx.example.com; dkim=pass header.d=example.com\r\n') === 'none');
+  // ── Email: loop guard (unit) ──
   const { isAutomated } = await import('../channels/email/emailParse.js');
   const { simpleParser } = await import('mailparser');
   check('email: List-Id / List-Unsubscribe mail counts as automated', isAutomated(await simpleParser('List-Id: <news.example.com>\r\nFrom: a@example.com\r\n\r\nx\r\n')) && isAutomated(await simpleParser('List-Unsubscribe: <mailto:u@example.com>\r\nFrom: a@example.com\r\n\r\nx\r\n')) && !isAutomated(await simpleParser('From: a@example.com\r\n\r\nx\r\n')));
-  check('email auth: lookalike domain notexample.com is not aligned', ar('Authentication-Results: mx; dkim=pass header.d=notexample.com\r\n') === 'none');
 
   // ── Email end to end: real imapflow + nodemailer against the fakes ──
   manager.setEmailTlsForTests({ rejectUnauthorized: false });
@@ -630,8 +614,8 @@ const main = async () => {
   const eBadPw = await call('POST', '/api/channels/email/connect', eBody({ password: 'wrong' }));
   check('email: failed connect with nothing saved leaves the channel off', (await call('GET', '/api/channels/status')).body.email?.state === 'off');
   check('email: wrong password -> 400 "rejected the login", nothing saved', eBadPw.status === 400 && /rejected the login/.test(eBadPw.body.error) && (!fs.existsSync(eCfgPath) || !fs.readFileSync(eCfgPath, 'utf8').includes('secretsEnc')));
-  const eOk = await call('POST', '/api/channels/email/connect', eBody({ allowlist: [] }));
-  check('email: connect -> 200 connected, allowlist defaults to the address', eOk.status === 200 && eOk.body.state === 'connected' && eOk.body.address === E_OWNER && eOk.body.allowlist?.join() === E_OWNER);
+  const eOk = await call('POST', '/api/channels/email/connect', eBody());
+  check('email: connect -> 200 connected, status shows the address', eOk.status === 200 && eOk.body.state === 'connected' && eOk.body.address === E_OWNER);
   const eRaw = fs.readFileSync(eCfgPath, 'utf8');
   check('email: password encrypted on disk, config + seen file 0600', !eRaw.includes(E_PASS) && eRaw.includes('secretsEnc') && (fs.statSync(eCfgPath).mode & 0o777) === 0o600 && (fs.statSync(eSeenPath).mode & 0o777) === 0o600);
   const eAdapter: any = router.getOwnedAdapter(router.LOCAL_OWNER, 'email');
@@ -640,48 +624,58 @@ const main = async () => {
   eAdapter.onMessage = (m: any) => { eReached.push(m.text); eOrig(m); };
   await sleep(300);
   check('email: mail that was already in the inbox is not processed', eReached.length === 0 && smtpSent.length === 0);
-  addMail('stranger@other.com', mkMail({ from: 'stranger@other.com', id: 's1@other.com', text: '/help' }));
-  const strangerUid = nextUid - 1;
-  addMail(E_OWNER, mkMail({ from: E_OWNER, id: 'spoof@evil.com', text: '/help', extra: 'Authentication-Results: mx.example.com; spf=pass smtp.mailfrom=x@evil.com; dkim=pass header.d=evil.com\r\n' }));
-  await sleep(600);
-  check('email: stranger + spoofed owner never reach the router, no reply sent', eReached.length === 0 && smtpSent.length === 0);
+  const lastUid = () => nextUid - 1;
+  // Someone else, even with a passing Authentication-Results: never downloaded, flagged or answered.
+  addMail('stranger@other.com', mkMail({ from: 'stranger@other.com', id: 's1@other.com', text: '/help', extra: 'Authentication-Results: mx.example.com; dmarc=pass header.from=other.com\r\n' }));
+  const strangerUid = lastUid();
+  // Attacker: From = owner, a fake passing Authentication-Results, nothing in Sent.
+  addMail(E_OWNER, mkMail({ from: E_OWNER, id: 'forged-1@example.com', text: '/help', extra: 'Authentication-Results: mx.example.com; dmarc=pass header.from=example.com; dkim=pass header.d=example.com\r\n' }));
+  const forgedUid = lastUid();
+  // Real Sent mail, attacker reuses its Message-ID: other subject, other text, or the copy went to someone else.
+  addSent(mkMail({ from: E_OWNER, id: 'real-1@example.com', subject: 'lunch', text: '/help' }));
+  addMail(E_OWNER, mkMail({ from: E_OWNER, id: 'real-1@example.com', subject: 'other', text: '/help' }));
+  const subjUid = lastUid();
+  addSent(mkMail({ from: E_OWNER, id: 'real-2@example.com', text: 'lunch at noon?' }));
+  addMail(E_OWNER, mkMail({ from: E_OWNER, id: 'real-2@example.com', text: '/help' }));
+  addSent(mkMail({ from: E_OWNER, id: 'real-3@example.com', text: '/help' }).replace(`To: ${E_OWNER}`, 'To: friend@other.com'));
+  addMail(E_OWNER, mkMail({ from: E_OWNER, id: 'real-3@example.com', text: '/help' }));
+  // Ambiguous headers, each with a genuine Sent copy of the plain mail.
+  const amb = mkMail({ from: E_OWNER, id: 'amb-1@example.com', text: '/help' });
+  addSent(amb);
+  addMail(E_OWNER, amb.replace(/^(Message-ID: .*\r\n)/m, 'Message-ID: <amb-2@example.com>\r\n$1'));
+  const twoIdUid = lastUid();
+  addMail(E_OWNER, amb.replace(`From: ${E_OWNER}`, `From: ${E_OWNER}, evil@evil.com`));
+  const twoAddrUid = lastUid();
+  addMail(E_OWNER, amb.replace(/^(From: .*\r\n)/m, '$1From: evil@evil.com\r\n'));
+  const twoFromUid = lastUid();
+  await sleep(900);
+  check('email: nothing above reached the router, no reply sent', eReached.length === 0 && smtpSent.length === 0);
   check('email: stranger mail never downloaded or flagged', !fullFetched.includes(strangerUid) && !flagged.includes(strangerUid));
-  // Spoofing: From = owner, no Authentication-Results, nothing in Sent.
-  addMail(E_OWNER, mkMail({ from: E_OWNER, id: 'forged-1@example.com', text: '/help' }));
-  const forgedUid = nextUid - 1;
-  // dmarc=fail is dropped even though Sent holds the same mail.
-  const dmarcFail = mkMail({ from: E_OWNER, id: 'dfail@example.com', text: '/help' });
-  addSent(dmarcFail);
-  addMail(E_OWNER, `Authentication-Results: mx.example.com; dmarc=fail header.from=example.com\r\n${dmarcFail}`);
-  // Message-ID copied from a real Sent mail, new body: dropped.
-  addSent(mkMail({ from: E_OWNER, id: 'real-1@example.com', text: 'lunch at noon?' }));
-  addMail(E_OWNER, mkMail({ from: E_OWNER, id: 'real-1@example.com', text: '/help' }));
-  // Ambiguous From (two addresses, or two From headers), even with a passing header.
-  const pass = 'Authentication-Results: mx.example.com; dmarc=pass header.from=example.com\r\n';
-  addMail(E_OWNER, mkMail({ from: `${E_OWNER}, evil@evil.com`, id: 'multi-1@example.com', text: '/help', extra: pass }));
-  addMail(E_OWNER, mkMail({ from: E_OWNER, id: 'multi-2@example.com', text: '/help', extra: pass }).replace(/^(From: .*\r\n)/m, '$1From: evil@evil.com\r\n'));
-  const multiUid = nextUid - 1;
-  await sleep(800);
-  check('email: two From addresses or two From headers dropped before the body is fetched', !fullFetched.includes(multiUid) && !fullFetched.includes(multiUid - 1));
-  check('email: spoofed owner (no auth, not in Sent) dropped without downloading the body, no reply', eReached.length === 0 && smtpSent.length === 0 && !fullFetched.includes(forgedUid) && !flagged.includes(forgedUid));
-  check('email: dmarc=fail dropped even when in Sent; copied Message-ID with another body dropped', eReached.length === 0 && smtpSent.length === 0);
-  // Self-sent mail without Authentication-Results (Gmail) passes via its Sent copy.
+  check('email: owner From + fake Authentication-Results, not in Sent -> dropped, body never fetched', !fullFetched.includes(forgedUid) && !flagged.includes(forgedUid));
+  check('email: Sent copy with another subject -> dropped before the body', !fullFetched.includes(subjUid));
+  check('email: two Message-ID headers / two From addresses / two From headers -> dropped before the body', [twoIdUid, twoAddrUid, twoFromUid].every((u) => !fullFetched.includes(u)));
+  // Genuine: sent by the owner to themselves, the Sent copy matches.
   const own1 = mkMail({ from: `Me <${E_OWNER}>`, id: 'own-1@example.com', subject: 'Status', text: '/help' });
   addSent(own1);
   addMail(E_OWNER, own1);
-  check('email: owner mail reaches the router and gets a reply to the owner only', await waitFor(() => eReached.length === 1 && smtpSent.length >= 1) && smtpSent.every((m) => m.rcpt.join() === E_OWNER));
+  check('email: self-sent mail with a matching Sent copy reaches the router, reply goes only to the account', await waitFor(() => eReached.length === 1 && smtpSent.length >= 1) && smtpSent.every((m) => m.rcpt.join() === E_OWNER) && /^To: me@example\.com\r?$/im.test(smtpSent[0].data));
   const reply = smtpSent[0]?.data ?? '';
   check('email: reply is threaded and marked Auto-Submitted', /In-Reply-To: <own-1@example.com>/i.test(reply) && /Auto-Submitted: auto-replied/i.test(reply) && /Subject: Re: Status/.test(reply));
-  const sentBefore = smtpSent.length;
-  addMail(E_OWNER, reply.replace(/\r\n\.\./g, '\r\n.'));
-  addMail(E_OWNER, mkMail({ from: E_OWNER, id: 'own-2@example.com', text: '/help', extra: 'Authentication-Results: mx.example.com; dkim=pass header.i=@example.com\r\n' }));
-  check('email: aligned-auth owner mail processed, own reply landing in the inbox is not (no loop)', await waitFor(() => eReached.length === 2) && (await sleep(300), eReached.length === 2));
-  addMail(E_OWNER, mkMail({ from: E_OWNER, id: 'own-3@example.com', text: '/help', extra: 'Authentication-Results: mx.example.com; dmarc=pass header.from=example.com\r\n' }));
-  check('email: dmarc=pass owner mail processed', await waitFor(() => eReached.length === 3));
-  await waitFor(() => smtpSent.length >= sentBefore + 2);
+  // Our reply lands back in the inbox (and in Sent, as real providers do): no loop. A replay of own-1: dropped.
+  const echo = reply.replace(/\r\n\.\./g, '\r\n.');
+  addSent(echo);
+  addMail(E_OWNER, echo);
+  addMail(E_OWNER, own1);
+  const replayUid = lastUid();
+  const own2 = mkMail({ from: E_OWNER, id: 'own-2@example.com', text: '/help' });
+  addSent(own2);
+  addMail(E_OWNER, own2);
+  check('email: second self-sent mail processed; own reply and the replayed Message-ID are not', await waitFor(() => eReached.length === 2) && (await sleep(300), eReached.length === 2) && !fullFetched.includes(replayUid));
+  await waitFor(() => smtpSent.length >= 2);
   const sentAfter = smtpSent.length;
+  check('email: every reply went only to the account', smtpSent.every((m) => m.rcpt.join() === E_OWNER));
   const seenDisk = JSON.parse(fs.readFileSync(eSeenPath, 'utf8'));
-  check('email: processed ids + watermark persisted', seenDisk.lastSeenUid === nextUid - 1 && seenDisk.ids.includes('own-1@example.com') && seenDisk.ids.includes('own-2@example.com'));
+  check('email: processed ids + watermark persisted', seenDisk.lastSeenUid === lastUid() && seenDisk.ids.includes('own-1@example.com') && seenDisk.ids.includes('own-2@example.com'));
   await manager.stopAllChannels();
   await manager.startConfiguredChannels();
   const eRestarted: any = router.getOwnedAdapter(router.LOCAL_OWNER, 'email');

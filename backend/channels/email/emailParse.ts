@@ -1,7 +1,6 @@
 // channels/email/emailParse.ts
 // Pure helpers for the email channel: address/Message-ID/subject normalization,
-// quoted-reply + signature stripping, loop/auto-responder detection, and a
-// light SPF/DKIM gate. No I/O — easy to reason about and test.
+// quoted-reply + signature stripping, and loop/auto-responder detection. No I/O — easy to reason about and test.
 
 import type { ParsedMail } from 'mailparser';
 
@@ -125,65 +124,4 @@ export const isAutomated = (parsed: ParsedMail): boolean => {
   if (/^(no-?reply|do-?not-?reply|mailer-daemon|postmaster|bounce)/.test(from)) return true;
 
   return false;
-};
-
-// Spoofing gate for an allowlisted From, part 1 (part 2, the Sent-mailbox check,
-// lives in emailService). The receiving provider prepends its own
-// Authentication-Results header, so only the TOPMOST one is trusted (lower ones may
-// be forged by the sender). Verdict:
-//   'fail': dmarc=fail. Always dropped.
-//   'pass': dmarc=pass for the From domain, or dkim=pass with header.d/header.i
-//           aligned to it, or spf=pass with smtp.mailfrom aligned to it.
-//   'none': no header, or no aligned pass. Only accepted if the account's own Sent
-//           mailbox holds the same message (Gmail doesn't stamp mail to yourself).
-// Aligned = the signing/envelope domain has at least two labels and equals the From
-// domain or is its parent (no public-suffix list, so `com` never aligns).
-export type AuthVerdict = 'pass' | 'fail' | 'none';
-
-/** First Authentication-Results field of a raw header block, unfolded. */
-export const topAuthResults = (rawHeaders: string): string | undefined => {
-  const m = /(?:^|\r?\n)authentication-results:([^\r\n]*(?:\r?\n[ \t][^\r\n]*)*)/i.exec(rawHeaders);
-  return m ? m[1].replace(/\r?\n[ \t]+/g, ' ') : undefined;
-};
-
-// RFC 5322 comments (nested) and quoted strings removed: both can carry sender-chosen
-// text (e.g. a quoted local part with `;dkim=pass ...` inside) that must not read as a result.
-const stripCommentsAndQuotes = (v: string): string => {
-  let out = '';
-  let depth = 0;
-  let quoted = false;
-  for (let i = 0; i < v.length; i++) {
-    const c = v[i];
-    if ((quoted || depth) && c === '\\') { i++; continue; }
-    if (quoted) { if (c === '"') { quoted = false; out += '""'; } continue; }
-    if (c === '(') { depth++; continue; }
-    if (depth) { if (c === ')') depth--; continue; }
-    if (c === '"') { quoted = true; continue; }
-    out += c;
-  }
-  return out;
-};
-
-const domainOf = (v?: string): string | undefined => v?.slice(v.lastIndexOf('@') + 1) || undefined;
-
-export const authVerdict = (arValue: string | undefined, fromDomain: string): AuthVerdict => {
-  const from = fromDomain.toLowerCase();
-  if (!arValue || !from) return 'none';
-  // authserv-id; resinfo; resinfo ...  Each resinfo: method=result then ptype.prop=value pairs.
-  const results = stripCommentsAndQuotes(arValue.toLowerCase()).split(';').slice(1).map((r) => {
-    const [head = '', ...props] = r.trim().split(/\s+/);
-    const [method, result] = head.split('=');
-    const p = new Map(props.map((x) => [x.slice(0, x.indexOf('=')), x.slice(x.indexOf('=') + 1)]));
-    return { method, result, p };
-  });
-  if (results.some((r) => r.method === 'dmarc' && r.result === 'fail')) return 'fail';
-  const aligned = (d?: string) => !!d && d.split('.').filter(Boolean).length >= 2 && (d === from || from.endsWith(`.${d}`));
-  const pass = results.some(({ method, result, p }) => {
-    if (result !== 'pass') return false;
-    if (method === 'dmarc') return aligned(p.get('header.from'));
-    if (method === 'dkim') return aligned(domainOf(p.get('header.d') ?? p.get('header.i')));
-    if (method === 'spf') return aligned(domainOf(p.get('smtp.mailfrom')));
-    return false;
-  });
-  return pass ? 'pass' : 'none';
 };

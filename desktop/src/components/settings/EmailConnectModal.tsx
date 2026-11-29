@@ -1,6 +1,6 @@
 /**
  * Email channel connect modal: the user's own mailbox (IMAP + SMTP, app password).
- * Only mail from the allowed senders (default: this address) reaches the agent.
+ * Self-only: only mail this account sends to itself reaches the agent.
  * The backend checks the IMAP and SMTP logins before saving; on success the modal
  * closes and the Remote card flips to Connected.
  */
@@ -41,7 +41,6 @@ const EmailConnectModal = ({ isOpen, onClose, onConnected }: EmailConnectModalPr
   const [error, setError] = useState<string | null>(null);
 
   const [address, setAddress] = useState("");
-  const [allowlist, setAllowlist] = useState("");
   const [password, setPassword] = useState("");
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [imapHost, setImapHost] = useState("");
@@ -59,7 +58,7 @@ const EmailConnectModal = ({ isOpen, onClose, onConnected }: EmailConnectModalPr
   useEffect(() => {
     if (isOpen) {
       setBusy(false); setError(null);
-      setAddress(""); setAllowlist(""); setPassword("");
+      setAddress(""); setPassword("");
       setShowAdvanced(false); setHostsTouched(false);
       setImapHost(""); setImapPort(993); setSmtpHost(""); setSmtpPort(465);
     }
@@ -90,7 +89,6 @@ const EmailConnectModal = ({ isOpen, onClose, onConnected }: EmailConnectModalPr
     try {
       await channelsApi.post("/channels/email/connect", {
         address, password, imapHost, imapPort, smtpHost, smtpPort,
-        allowlist: allowlist.split(/[\s,;]+/).filter(Boolean),
       });
       onConnectedRef.current();
       onCloseRef.current();
@@ -130,21 +128,13 @@ const EmailConnectModal = ({ isOpen, onClose, onConnected }: EmailConnectModalPr
               <input className={inputClass} type="email" placeholder="you@gmail.com" value={address}
                 onChange={(e) => setAddress(e.target.value.trim())} autoFocus />
               <p className="text-[11px] text-light-text-secondary dark:text-dark-text-secondary mt-1 font-family-satoshi">
-                The mailbox Crux watches and replies from. It never reads mail that was already there.
+                Email yourself from this account to reach Crux; other senders are ignored. It never reads mail that was already there.
               </p>
             </div>
             <div>
               <label className={labelClass}>App password</label>
               <input className={inputClass} type="password" placeholder="app password (not your login password)" value={password}
                 onChange={(e) => setPassword(e.target.value)} />
-            </div>
-            <div>
-              <label className={labelClass}>Allowed senders</label>
-              <input className={inputClass} placeholder={address || "you@example.com"} value={allowlist}
-                onChange={(e) => setAllowlist(e.target.value)} />
-              <p className="text-[11px] text-light-text-secondary dark:text-dark-text-secondary mt-1 font-family-satoshi">
-                Only mail from these addresses reaches the agent (comma-separated). Leave empty to allow only {address || "this address"}. Everyone else is ignored and gets no reply.
-              </p>
             </div>
 
             <button type="button" onClick={() => setShowAdvanced((v) => !v)}

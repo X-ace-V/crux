@@ -61,7 +61,7 @@ const channelDetail = (s?: ChannelStatus): { text: string; error: boolean } | nu
   if (s.state === 'connecting') return { text: 'Connecting...', error: false };
   const who = s.botUsername ? `@${s.botUsername}` : s.address || '';
   if (s.phone) return { text: `+${s.phone} · listens to your "Message yourself" chat`, error: false };
-  if (s.allowlist?.length) return { text: `${who} · accepts mail from ${s.allowlist.join(', ')}`, error: false };
+  if (s.address) return { text: `${s.address} · email yourself to reach Crux`, error: false };
   if (s.paired === false) return { text: `${who} · not paired yet`, error: false };
   // Display names are sender-chosen; the handle and id are what identify the account.
   const ids = [s.pairedHandle, s.pairedId && `id ${s.pairedId}`].filter(Boolean).join(', ');
