@@ -12,7 +12,6 @@ import EmailIcon from "../../assets/email-channel.svg";
 import InfoIcon from "../../assets/i.svg";
 import WhatsAppQRModal from "./WhatsAppQRModal";
 import BotPairModal from "./BotPairModal";
-import DiscordLinkModal from "./DiscordLinkModal";
 import EmailConnectModal from "./EmailConnectModal";
 import ConnectorSetupGuideSheet from "./ConnectorSetupGuideSheet";
 import { channelsApi, broadcastChannelsChanged, onChannelsChanged, fetchChannelsStatus, type ChannelStatus, type ChannelsStatus } from "../../api/channelsClient";
@@ -334,9 +333,7 @@ const RemoteSettings = () => {
             >
               <img src={DiscordIcon} alt="Discord" className="w-6 h-6" />
             </div>
-            <span className="text-sm font-family-satoshi font-medium text-light-text-primary dark:text-white">
-              Discord
-            </span>
+            <ChannelLabel name="Discord" status={channels.discord} />
           </div>
           <div className="flex items-center gap-2">
             <button
@@ -346,6 +343,9 @@ const RemoteSettings = () => {
             >
               Setup Guide
             </button>
+            {discordLinked && !channels.discord?.paired && channels.discord?.state === 'connected' && (
+              <button onClick={() => setShowDiscordLink(true)} className={PAIR_BUTTON_CLASS}>Pair</button>
+            )}
             <button
               onClick={async () => {
                 if (discordLinked) {
@@ -446,14 +446,14 @@ const RemoteSettings = () => {
         }}
       />
 
-      <DiscordLinkModal
+      <BotPairModal
+        channel="discord"
         isOpen={showDiscordLink}
-        onClose={() => setShowDiscordLink(false)}
-        onConnected={() => {
-          setDiscordLinked(true);
-          setShowDiscordLink(false);
+        configured={discordLinked}
+        onClose={() => { setShowDiscordLink(false); loadChannelStatus(); }}
+        onPaired={() => {
           broadcastChannelsChanged();
-          showToast("Connected");
+          showToast("Paired");
         }}
       />
 

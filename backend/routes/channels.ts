@@ -4,6 +4,7 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import {
   ChannelSetupError,
+  connectDiscord,
   connectTelegram,
   disconnectChannel,
   getChannelsStatus,
@@ -26,6 +27,15 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
     try {
       await connectTelegram((req.body as { botToken?: unknown } | undefined)?.botToken);
       return getChannelsStatus().telegram;
+    } catch (err) {
+      return setupError(reply, err);
+    }
+  });
+
+  fastify.post('/api/channels/discord/connect', { config: { rateLimit: rl('write') } }, async (req, reply) => {
+    try {
+      await connectDiscord((req.body as { botToken?: unknown } | undefined)?.botToken);
+      return getChannelsStatus().discord;
     } catch (err) {
       return setupError(reply, err);
     }

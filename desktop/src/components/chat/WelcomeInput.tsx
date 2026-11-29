@@ -56,7 +56,6 @@ import { getStoredAvatar, AVATAR_CHANGE_EVENT } from '../../utils/avatarRegistry
 import type { AvatarName, AvatarState } from '../../utils/avatarRegistry';
 import WhatsAppQRModal from '../settings/WhatsAppQRModal';
 import BotPairModal from '../settings/BotPairModal';
-import DiscordLinkModal from '../settings/DiscordLinkModal';
 
 const MAX_FILES = 10;
 
@@ -163,6 +162,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
   const [telegramLinked, setTelegramLinked] = useState(false);
   const [telegramConfigured, setTelegramConfigured] = useState(false);
   const [discordLinked, setDiscordLinked] = useState(false);
+  const [discordConfigured, setDiscordConfigured] = useState(false);
 
   // Collapse the control-strip labels once the input container gets narrow
   // (e.g. the computer/files side panel is open and squeezing the chat column).
@@ -305,6 +305,7 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
       setTelegramLinked(!!status.telegram?.paired);
       setTelegramConfigured(!!status.telegram?.configured);
       setDiscordLinked(!!status.discord?.paired);
+      setDiscordConfigured(!!status.discord?.configured);
     } catch {}
   }, []);
 
@@ -1490,12 +1491,13 @@ const WelcomeInput = ({ isChatMode = false, externalFiles, onExternalFilesProces
         document.body
       )}
       {createPortal(
-        <DiscordLinkModal
+        <BotPairModal
+          channel="discord"
           isOpen={showDiscordLink}
+          configured={discordConfigured}
           onClose={() => setShowDiscordLink(false)}
-          onConnected={() => {
+          onPaired={() => {
             setDiscordLinked(true);
-            setShowDiscordLink(false);
             broadcastChannelsChanged();
             showToast("Connected");
           }}

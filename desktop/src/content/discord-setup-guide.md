@@ -1,18 +1,33 @@
 # Connect Discord
 
-Discord uses the Crux Discord bot. No app, bot, or token to create.
+You run your own Discord bot. Crux connects to it from your computer; nothing goes through a Crux server. Only you can drive the agent: the bot answers direct messages from the one Discord account you pair, and ignores servers and everyone else.
 
-## Connect
+## 1. Create the bot
 
-1. In Crux: Settings, then Remote, then Connect next to Discord. Click Authorize with Discord.
-2. Allow the `identify` permission and return to Crux. It finishes linking automatically.
-3. DM the Crux bot to start chatting. If it asks you to link, click Connect next to Discord again.
+1. Open the [Discord Developer Portal](https://discord.com/developers/applications) and click New Application. Give it any name.
+2. Open Bot in the left menu. Click Reset Token and copy the token. Treat it like a password.
+3. On the same page, under Privileged Gateway Intents, turn on Message Content Intent and save.
 
-Crux answers DMs only, not server channels.
+## 2. Connect it in Crux
+
+1. In Crux: Settings, then Remote, then Connect next to Discord.
+2. Paste the bot token and click Connect. Crux shows a pairing code like `/pair ABCDE23456`.
+
+## 3. Pair your account
+
+Discord only lets you DM a bot you share a server with.
+
+1. Click "Add the bot to your server first" in the pairing window (or open OAuth2 > URL Generator in the portal, tick `bot`, and open the link). Pick a server you own; a new empty server is fine. The bot needs no permissions.
+2. In that server, click the bot in the member list and choose Message.
+3. Send it the `/pair` line Crux shows. The code works once and expires after 10 minutes.
+
+The bot replies "Paired with Crux". From now on only your account can use it. To pair a different account, click Pair (or Disconnect and Connect) in Crux and send a new code.
+
+Crux keeps the token encrypted on this computer and runs the bot only while Crux is open. Disconnect stops the bot and deletes the token and pairing.
 
 ## Commands
 
-Type these in Discord DMs once linked.
+Type these in your DM with the bot once paired.
 
 | Command | What it does | Example |
 | --- | --- | --- |

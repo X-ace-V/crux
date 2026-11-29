@@ -26,7 +26,7 @@ const META: Record<BotChannel, { name: string; icon: string; color: string; toke
     name: "Discord",
     icon: DiscordIcon,
     color: "#5865F2",
-    tokenHint: "Create an application in the Discord Developer Portal, add a bot, turn on Message Content Intent, and paste the bot token.",
+    tokenHint: "In the Discord Developer Portal: New Application > Bot > Reset Token, turn on Message Content Intent, then paste the token here.",
     placeholder: "Bot token",
   },
 };
@@ -50,7 +50,7 @@ const BotPairModal = ({ channel, isOpen, configured, onClose, onPaired }: BotPai
   const [token, setToken] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [code, setCode] = useState<{ code: string; expiresAt: number; botUsername: string } | null>(null);
+  const [code, setCode] = useState<{ code: string; expiresAt: number; botUsername: string; botId?: string } | null>(null);
   const [now, setNow] = useState(Date.now());
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const onPairedRef = useRef(onPaired);
@@ -129,6 +129,8 @@ const BotPairModal = ({ channel, isOpen, configured, onClose, onPaired }: BotPai
   const pairCommand = code ? `/pair ${code.code}` : "";
   // Telegram deep link sends `/start <code>` to the bot, which also pairs.
   const tgLink = code && channel === "telegram" ? `tg://resolve?domain=${code.botUsername}&start=${code.code}` : null;
+  // To DM a bot you must share a server with it; this adds it to one of yours (no permissions).
+  const discordInvite = code?.botId && channel === "discord" ? `https://discord.com/oauth2/authorize?client_id=${code.botId}&scope=bot&permissions=0` : null;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center" onClick={onClose}>
@@ -193,6 +195,16 @@ const BotPairModal = ({ channel, isOpen, configured, onClose, onPaired }: BotPai
                 style={{ color: meta.color }}
               >
                 Open in Telegram
+              </button>
+            )}
+            {discordInvite && !expired && (
+              <button
+                type="button"
+                onClick={() => openExternalUrl(discordInvite)}
+                className="text-sm font-medium font-family-satoshi hover:underline cursor-pointer bg-transparent border-0"
+                style={{ color: meta.color }}
+              >
+                Add the bot to your server first (needed to DM it)
               </button>
             )}
             <p className="text-[11px] text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi text-center">

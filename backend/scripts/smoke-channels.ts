@@ -8,6 +8,7 @@ import fs from 'fs';
 import http from 'http';
 import os from 'os';
 import path from 'path';
+import { WebSocketServer } from 'ws';
 
 process.env.CRUX_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'crux-smoke-channels-'));
 process.env.CRUX_LOCAL_TOKEN = 'a'.repeat(64);
@@ -100,8 +101,69 @@ const pushButton = (fromId: number, data: string) => {
 };
 const sentTo = (chatId: number) => sent.filter((s) => s.chat_id === String(chatId));
 
+// ── Fake Discord REST + gateway (discord.js gets the gateway URL from REST /gateway/bot) ──
+const D_GOOD = `${'M'.repeat(24)}.${'G'.repeat(6)}.${'h'.repeat(27)}`;
+const D_BAD = `${'N'.repeat(24)}.${'G'.repeat(6)}.${'h'.repeat(27)}`;
+const D_BOT = { id: '900', username: 'crux_discord_bot', discriminator: '0', bot: true, avatar: null, global_name: null };
+const dSent: { channel: string; content: string }[] = [];
+let dSocket: WebSocket | null = null;
+let dSeq = 1;
+let dMsgId = 1000;
+const fakeDiscord = http.createServer((req, res) => {
+  let body = '';
+  req.on('data', (c) => { body += c; });
+  req.on('end', () => {
+    const reply = (status: number, payload: unknown) => {
+      res.writeHead(status, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(payload));
+    };
+    if (req.headers.authorization !== `Bot ${D_GOOD}`) return reply(401, { message: '401: Unauthorized', code: 0 });
+    const url = req.url ?? '';
+    if (url.startsWith('/api/v10/gateway/bot')) {
+      const port = (fakeDiscord.address() as any).port;
+      return reply(200, { url: `ws://127.0.0.1:${port}`, shards: 1, session_start_limit: { total: 1000, remaining: 1000, reset_after: 0, max_concurrency: 1 } });
+    }
+    const ch = /^\/api\/v10\/channels\/(\d+)(\/messages)?/.exec(url);
+    if (ch && req.method === 'POST' && ch[2]) {
+      const p = body ? JSON.parse(body) : {};
+      dSent.push({ channel: ch[1], content: String(p.content ?? '') });
+      return reply(200, { id: String(dMsgId++), channel_id: ch[1], author: D_BOT, content: p.content ?? '', timestamp: new Date().toISOString(), edited_timestamp: null, tts: false, mention_everyone: false, mentions: [], mention_roles: [], attachments: [], embeds: [], pinned: false, type: 0 });
+    }
+    if (ch && req.method === 'GET') return reply(200, { id: ch[1], type: 1, recipients: [], last_message_id: null });
+    if (url.startsWith('/api/v10/channels/')) return reply(200, {});
+    reply(404, { message: 'Unknown', code: 0 });
+  });
+});
+const dGateway = new WebSocketServer({ server: fakeDiscord });
+dGateway.on('connection', (sock) => {
+  sock.send(JSON.stringify({ op: 10, d: { heartbeat_interval: 45000 }, s: null, t: null }));
+  sock.on('message', (raw) => {
+    const m = JSON.parse(String(raw));
+    if (m.op === 1) sock.send(JSON.stringify({ op: 11, d: null, s: null, t: null }));
+    if (m.op === 2) {
+      // Identify: a real gateway closes 4014 when a privileged intent is off.
+      if (dDisallowIntents) return sock.close(4014, 'Disallowed intent(s).');
+      dSocket = sock as unknown as WebSocket;
+      sock.send(JSON.stringify({ op: 0, t: 'READY', s: dSeq++, d: { v: 10, user: D_BOT, guilds: [], session_id: 's1', resume_gateway_url: `ws://127.0.0.1:${(fakeDiscord.address() as any).port}`, application: { id: '900', flags: 0 } } }));
+    }
+  });
+});
+let dDisallowIntents = false;
+const dPush = (authorId: string, content: string, guildId?: string) => {
+  const d = {
+    id: String(dMsgId++), channel_id: guildId ? '7000' : `5${authorId}`,
+    author: { id: authorId, username: `duser${authorId}`, discriminator: '0', global_name: null, avatar: null },
+    content, timestamp: new Date().toISOString(), edited_timestamp: null, tts: false, mention_everyone: false,
+    mentions: [], mention_roles: [], attachments: [], embeds: [], pinned: false, type: 0,
+    ...(guildId ? { guild_id: guildId, channel_type: 0 } : { channel_type: 1 }),
+  };
+  (dSocket as any)?.send(JSON.stringify({ op: 0, t: 'MESSAGE_CREATE', s: dSeq++, d }));
+};
+const dSentTo = (authorId: string) => dSent.filter((s) => s.channel === `5${authorId}`);
+
 const main = async () => {
   await new Promise<void>((r) => fakeBotApi.listen(0, '127.0.0.1', () => r()));
+  await new Promise<void>((r) => fakeDiscord.listen(0, '127.0.0.1', () => r()));
   const apiRoot = `http://127.0.0.1:${(fakeBotApi.address() as any).port}`;
 
   // ── Pairing codes (unit) ──
@@ -164,6 +226,7 @@ const main = async () => {
   // ── Telegram end to end through the HTTP routes ──
   const manager = await import('../channels/channelManager.js');
   manager.setTelegramApiRootForTests(apiRoot);
+  manager.setDiscordRestApiForTests(`http://127.0.0.1:${(fakeDiscord.address() as any).port}/api`);
   const { default: Fastify } = await import('fastify');
   const { guardLocalRequest, LOCAL_SERVER_OPTIONS } = await import('../auth/localRequestGuard.js');
   const { registerChannelRoutes } = await import('../routes/channels.js');
@@ -244,8 +307,58 @@ const main = async () => {
   check('disconnect forgets token + pairing', after.configured === false && after.paired === false && !fs.readFileSync(cfgPath, 'utf8').includes('secretsEnc'));
   check('unknown channel -> 404', (await call('DELETE', '/api/channels/sms')).status === 404);
 
+
+  // ── Discord end to end (real discord.js against the fake REST + gateway) ──
+  check('discord: malformed token -> 400', (await call('POST', '/api/channels/discord/connect', { botToken: 'nope' })).status === 400);
+  const dRejected = await call('POST', '/api/channels/discord/connect', { botToken: D_BAD });
+  check('discord: rejected token -> 400 "rejected the bot token", not saved', dRejected.status === 400 && /rejected the bot token/.test(dRejected.body.error) && (await call('GET', '/api/channels/status')).body.discord.configured === false);
+  dDisallowIntents = true;
+  const dIntents = await call('POST', '/api/channels/discord/connect', { botToken: D_GOOD });
+  check('discord: Message Content Intent off -> 400 telling how to turn it on', dIntents.status === 400 && /Message Content Intent/.test(dIntents.body.error));
+  dDisallowIntents = false;
+  const dConn = await call('POST', '/api/channels/discord/connect', { botToken: `Bot ${D_GOOD}` });
+  check('discord: good token (with "Bot " prefix) -> connected', dConn.status === 200 && dConn.body.state === 'connected' && dConn.body.botUsername === 'crux_discord_bot' && dConn.body.paired === false);
+  const dCfgPath = (await import('../channels/channelConfig.js')).channelConfigPath('discord');
+  check('discord: token encrypted on disk', !fs.readFileSync(dCfgPath, 'utf8').includes(D_GOOD.split('.')[2]) && /secretsEnc/.test(fs.readFileSync(dCfgPath, 'utf8')));
+  const dAdapter: any = router.getOwnedAdapter(router.LOCAL_OWNER, 'discord');
+  const dReached: string[] = [];
+  const dOrig = dAdapter.onMessage;
+  dAdapter.onMessage = (m: any) => { dReached.push(`${m.channelUserId}:${m.text}`); dOrig(m); };
+  dPush('111', 'hello');
+  check('discord: unpaired DM gets "not paired", never reaches the router', await waitFor(() => dSentTo('111').some((x) => /not paired/.test(x.content))) && dReached.length === 0);
+  const dCode = (await call('POST', '/api/channels/discord/pairing-code')).body;
+  check('discord: pairing code carries bot name + id', /^[A-HJ-NP-Z2-9]{10}$/.test(dCode.code) && dCode.botUsername === 'crux_discord_bot' && dCode.botId === '900');
+  dPush('222', `/pair ${dCode.code}`, '42');
+  await sleep(300);
+  check('discord: /pair in a server is ignored (no reply, not paired)', dSent.every((x) => x.channel !== '7000') && (await call('GET', '/api/channels/status')).body.discord.paired === false);
+  dPush('222', `/pair ${dCode.code}`);
+  check('discord: owner pairs by DM', await waitFor(() => dSentTo('222').some((x) => /^Paired with Crux/.test(x.content))));
+  check('discord: status paired', (await call('GET', '/api/channels/status')).body.discord.paired === true);
+  dPush('333', `/pair ${dCode.code}`);
+  check('discord: used code does not pair another user', await waitFor(() => dSentTo('333').some((x) => /wrong or expired/.test(x.content))));
+  dPush('222', '/help');
+  check('discord: paired DM reaches the router and gets an answer', await waitFor(() => dReached.includes('222:/help')) && await waitFor(() => dSentTo('222').length >= 2));
+  const dBefore = dReached.length;
+  dPush('111', '/help');
+  dPush('222', 'owner in a server', '42');
+  await waitFor(() => dSentTo('111').length >= 2);
+  await sleep(300);
+  check('discord: stranger DM + owner in a server never reach the router', dReached.length === dBefore);
+  // discord.js already drops guild messages it can't resolve; also hit the adapter's own DM-only gate.
+  let guildReplied = false;
+  await dAdapter.handleMessage({ author: { id: '222', bot: false, username: 'o' }, channel: { type: 0, id: '7000' }, content: '/help', attachments: { size: 0 }, reply: async () => { guildReplied = true; } });
+  check('discord: adapter gate drops a resolved server message from the owner, no reply', dReached.length === dBefore && !guildReplied);
+  await manager.stopAllChannels();
+  await manager.startConfiguredChannels();
+  const dRestarted: any = router.getOwnedAdapter(router.LOCAL_OWNER, 'discord');
+  check('discord: restart keeps the pairing', !!dRestarted?.isConnected() && dRestarted.isAuthorizedSender('222') && !dRestarted.isAuthorizedSender('111'));
+  await call('DELETE', '/api/channels/discord');
+  check('discord: disconnect forgets token + pairing', !router.getOwnedAdapter(router.LOCAL_OWNER, 'discord') && !fs.readFileSync(dCfgPath, 'utf8').includes('secretsEnc'));
+
   await manager.stopAllChannels();
   await app.close();
+  dGateway.close();
+  fakeDiscord.close();
   fakeBotApi.close();
   fs.rmSync(process.env.CRUX_DATA_DIR!, { recursive: true, force: true });
   console.log(failed ? `\n${failed} check(s) failed` : '\nAll channel checks passed');

@@ -138,9 +138,6 @@ export const getUserPaths = (username: string) => {
     channelsDir: path.join(userDir, 'channels'),
     whatsappAuthDir: path.join(userDir, 'channels', 'whatsapp-auth'),
     pairingStorePath: path.join(userDir, 'channels', 'pairing-store.json'),
-    telegramConfigPath: path.join(userDir, 'channels', 'telegram-config.json'),
-    telegramSessionPath: path.join(userDir, 'channels', 'telegram-session'),
-    discordConfigPath: path.join(userDir, 'channels', 'discord-config.json'),
     browserAgentDir: path.join(userDir, 'browser-agent'),
     liveAssistPrefsPath: path.join(userDir, 'live-assist.json'),
   };

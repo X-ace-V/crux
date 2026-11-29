@@ -112,16 +112,3 @@ export interface ChannelErrorPayload {
   message: string;
   recoverable: boolean;
 }
-
-// ── Platform Config Types ──
-
-export interface TelegramConfig {
-  botToken: string;
-  botUsername: string;
-}
-
-export interface DiscordConfig {
-  botToken: string;
-  botUsername: string;
-  botId: string;
-}

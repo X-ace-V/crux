@@ -1,4 +1,6 @@
 // channels/discord/discordService.ts
+// The user's own Discord bot, run locally over the gateway. Only direct messages
+// from the paired Discord user reach the agent; servers (guilds) are ignored.
 
 import {
   Client,
@@ -8,16 +10,15 @@ import {
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
+  ChannelType as DiscordChannelType,
   Events,
 } from 'discord.js';
 import type { Message, Interaction } from 'discord.js';
 import axios from 'axios';
 import type { ChannelAdapter, ChannelMessage, ChannelType, MenuItem } from '../../types/channel.js';
-import { sendSSE } from '../../services/sse.js';
 import { sendChannelError } from '../errors/channelErrors.js';
-import { saveDiscordConfig, type DiscordConfig } from './discordConfig.js';
-import { getUser } from '../pairingStore.js';
-import { createLogger } from '../../utils/logger.js';
+import { parsePairCommand, redeemPairingCode } from '../channelPairing.js';
+import { createLogger, errMsg } from '../../utils/logger.js';
 
 const log = createLogger('DISCORD');
 
@@ -32,10 +33,32 @@ const READY_TIMEOUT_MS = 30_000;
 const SEND_QUEUE_DELAY_MS = 1_000;
 const MAX_PENDING_RETRY_MESSAGES = 50;
 
+// Gateway close codes that mean "fix the setup", not "retry".
+export const CLOSE_AUTH_FAILED = 4004;
+export const CLOSE_DISALLOWED_INTENTS = 4014;
+
+export const NOT_PAIRED_REPLY = 'This bot is not paired with you. To pair, open Crux > Settings > Remote > Discord, get a pairing code and send /pair <code> here.';
+
 interface SendQueueEntry {
   fn: () => Promise<void>;
   resolve: () => void;
   reject: (err: unknown) => void;
+}
+
+export interface DiscordServiceOptions {
+  // Discord user id of the paired owner; only their DMs reach the agent.
+  pairedUserId?: string;
+  onPaired?: (discordUserId: string, displayName: string) => void;
+  onStatus?: (status: 'connected' | 'error', error?: string) => void;
+  // Tests point REST (and through /gateway/bot, the gateway) at a fake on loopback.
+  restApi?: string;
+}
+
+/** Login failure carrying the gateway close code (or discord.js error code). */
+export class DiscordLoginError extends Error {
+  constructor(readonly code: number | string) {
+    super(`Discord login failed (${code})`);
+  }
 }
 
 export class DiscordService implements ChannelAdapter {
@@ -54,9 +77,8 @@ export class DiscordService implements ChannelAdapter {
   private hasConnectedSuccessfully = false;
   private botUsername = '';
   private botId = '';
-
-  private ownerUsername: string;
-  private suppressInitErrors: boolean;
+  private pairedUserId: string;
+  private options: DiscordServiceOptions;
   private dmChannels = new Map<string, string>();
 
   private sendQueues = new Map<string, SendQueueEntry[]>();
@@ -65,35 +87,23 @@ export class DiscordService implements ChannelAdapter {
   // Queued during disconnect — drained on ShardResume
   private pendingRetry: Array<{ userId: string; text: string }> = [];
 
-  constructor(
-    botToken: string,
-    ownerCruxUserId: string,
-    username: string = '',
-    options?: { suppressInitErrors?: boolean },
-  ) {
-    if (!botToken) {
-      throw new Error('Discord bot token is required (each Crux user supplies their own from the Developer Portal).');
-    }
-    if (!ownerCruxUserId) {
-      throw new Error('DiscordService requires a Crux user id - each user runs their own bot.');
-    }
+  constructor(botToken: string, ownerCruxUserId: string, options: DiscordServiceOptions = {}) {
+    if (!botToken) throw new Error('Discord bot token is required (create a bot in the Discord Developer Portal).');
     this.botToken = botToken;
     this.ownerCruxUserId = ownerCruxUserId;
-    this.ownerUsername = username;
-    this.suppressInitErrors = options?.suppressInitErrors ?? false;
+    this.pairedUserId = options.pairedUserId ?? '';
+    this.options = options;
     this.client = new Client({
-      intents: [
-        GatewayIntentBits.Guilds,
-        GatewayIntentBits.DirectMessages,
-        GatewayIntentBits.MessageContent,
-      ],
+      // No Guilds intent: the bot only listens to DMs.
+      intents: [GatewayIntentBits.DirectMessages, GatewayIntentBits.MessageContent],
+      // DM channels arrive uncached; partials let discord.js emit them.
       partials: [Partials.Channel, Partials.Message, Partials.User],
+      ...(options.restApi ? { rest: { api: options.restApi } } : {}),
     });
   }
 
-  // shortcut: fail closed until T7 wires this channel's local pairing, then replace.
-  isAuthorizedSender(_channelUserId: string): boolean {
-    return false;
+  isAuthorizedSender(discordUserId: string): boolean {
+    return !!this.pairedUserId && discordUserId === this.pairedUserId;
   }
 
   isConnected(): boolean {
@@ -108,146 +118,148 @@ export class DiscordService implements ChannelAdapter {
     return this.botId;
   }
 
+  /** Resolves once the gateway is ready; a bad token or missing intent rejects with DiscordLoginError. */
   async initialize(): Promise<void> {
     this.setupEventHandlers();
 
-    let readyTimeout: ReturnType<typeof setTimeout>;
-
-    const readyPromise = new Promise<void>((resolve, reject) => {
-      readyTimeout = setTimeout(() => reject(new Error('Discord client ready timeout')), READY_TIMEOUT_MS);
-      this.client.once(Events.ClientReady, () => {
-        clearTimeout(readyTimeout);
-        resolve();
-      });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let onClose: ((ev: { code: number }) => void) | undefined;
+    const ready = new Promise<void>((resolve, reject) => {
+      timer = setTimeout(() => reject(new Error('Discord did not answer in time')), READY_TIMEOUT_MS);
+      this.client.once(Events.ClientReady, () => resolve());
+      // discord.js emits ShardDisconnect only for unrecoverable close codes (bad token, intents).
+      onClose = (ev) => reject(new DiscordLoginError(ev.code));
+      this.client.once(Events.ShardDisconnect, onClose);
     });
+    ready.catch(() => {}); // observed below; avoid an unhandled rejection if login throws first
 
     try {
-      await this.client.login(this.botToken);
+      const login = this.client.login(this.botToken).catch((err) => {
+        throw new DiscordLoginError((err as { code?: string }).code ?? errMsg(err));
+      });
+      // login() can stay pending after the gateway closes, so race both.
+      await Promise.race([login.then(() => ready), ready]);
     } catch (err) {
-      clearTimeout(readyTimeout!);
-      log.error('Login failed:', err);
-      if (!this.suppressInitErrors) sendChannelError('discord', 'INIT_FAILED');
+      this.client.destroy().catch(() => {});
       throw err;
+    } finally {
+      clearTimeout(timer);
+      if (onClose) this.client.off(Events.ShardDisconnect, onClose);
     }
-
-    await readyPromise;
 
     const user = this.client.user!;
     this.botUsername = user.username;
     this.botId = user.id;
     this.connected = true;
     this.hasConnectedSuccessfully = true;
+    log.info(`Bot started: ${this.botUsername}`);
+    this.options.onStatus?.('connected');
+  }
 
-    const config: DiscordConfig = {
-      botToken: this.botToken,
-      botUsername: this.botUsername,
-      botId: this.botId,
-    };
-    if (this.ownerUsername) saveDiscordConfig(this.ownerUsername, config);
+  /** The gate in front of everything: DMs only, pairing handled here, else only the paired user. */
+  private async handleMessage(message: Message): Promise<void> {
+    if (message.author.bot) return;
+    if (message.channel.type !== DiscordChannelType.DM) return; // servers ignored, no reply
+    const userId = message.author.id;
+    const displayName = message.author.globalName || message.author.username;
+    const text = message.content.trim();
 
-    if (this.suppressInitErrors) log.debug(`Bot started: ${this.botUsername} (${this.botId}) (owner=${this.ownerCruxUserId})`);
-    else log.info(`Bot started: ${this.botUsername} (${this.botId}) (owner=${this.ownerCruxUserId})`);
-    sendSSE('discord_status', { status: 'connected', botUsername: this.botUsername, ownerCruxUserId: this.ownerCruxUserId });
+    const code = parsePairCommand(text);
+    if (code !== null) {
+      await this.handlePairAttempt(message, userId, displayName, code);
+      return;
+    }
+    if (!this.isAuthorizedSender(userId)) {
+      log.debug('Dropped a DM from an unpaired user');
+      await message.reply(NOT_PAIRED_REPLY).catch(() => {});
+      return;
+    }
+    if (!this.onMessage) return;
+
+    this.dmChannels.set(userId, message.channel.id);
+
+    if (message.attachments.size > 0) {
+      const attachment = message.attachments.first()!;
+      try {
+        const { data } = await axios.get(attachment.url, { responseType: 'arraybuffer', timeout: 30000, maxContentLength: 50 * 1024 * 1024 });
+        this.onMessage({
+          channelType: 'discord',
+          channelUserId: userId,
+          displayName,
+          text: text || attachment.name || '',
+          isCommand: false,
+          rawMessageId: message.id,
+          timestamp: message.createdTimestamp,
+          fileAttachment: {
+            buffer: Buffer.from(data),
+            mimetype: attachment.contentType || 'application/octet-stream',
+            filename: attachment.name || 'attachment',
+          },
+          ownerCruxUserId: this.ownerCruxUserId,
+        });
+        return;
+      } catch (err) {
+        log.error('Failed to download attachment:', err);
+        sendChannelError('discord', 'MEDIA_DOWNLOAD_FAILED');
+      }
+    }
+
+    if (!text) return;
+    log.debug(`Message received (len=${text.length})`);
+    this.onMessage({
+      channelType: 'discord',
+      channelUserId: userId,
+      displayName,
+      text,
+      isCommand: text.startsWith('/'),
+      rawMessageId: message.id,
+      timestamp: message.createdTimestamp,
+      ownerCruxUserId: this.ownerCruxUserId,
+    });
+  }
+
+  private async handlePairAttempt(message: Message, senderId: string, displayName: string, code: string): Promise<void> {
+    const result = redeemPairingCode('discord', senderId, code);
+    let reply: string;
+    if (result === 'paired') {
+      this.pairedUserId = senderId;
+      this.dmChannels.set(senderId, message.channel.id);
+      this.options.onPaired?.(senderId, displayName);
+      log.info('Paired a Discord user');
+      reply = 'Paired with Crux. Messages you send here now go to your Crux agent.';
+    } else if (result === 'rate_limited') {
+      reply = 'Too many pairing attempts. Wait a few minutes and try again.';
+    } else {
+      reply = 'That pairing code is wrong or expired. Get a new one in Crux > Settings > Remote > Discord.';
+    }
+    await message.reply(reply).catch((err: unknown) => log.warn(`pairing reply failed: ${errMsg(err)}`));
   }
 
   private setupEventHandlers(): void {
-    this.client.on(Events.MessageCreate, async (message: Message) => {
-      if (message.author.bot) return;
-      if (!this.onMessage) return;
-
-      const userId = message.author.id;
-      const displayName = message.author.globalName || message.author.username;
-      const isDM = !message.guild;
-
-      if (!isDM) {
-        log.debug(`Ignoring guild message from user ${userId}`);
-        return;
-      }
-
-      log.debug(`DM received from user ${userId}`);
-
-      // Gate behind auth — only linked users can chat
-      const linked = await getUser('discord', userId);
-      if (!linked?.cruxUserId) {
-        await this.sendAuthPrompt(userId, message);
-        return;
-      }
-
-      const text = message.content.trim();
-
-      this.dmChannels.set(userId, message.channel.id);
-
-      if (message.attachments.size > 0) {
-        const attachment = message.attachments.first()!;
-        try {
-          const { data } = await axios.get(attachment.url, { responseType: 'arraybuffer', timeout: 30000, maxContentLength: 50 * 1024 * 1024 });
-          const buffer = Buffer.from(data);
-
-          const channelMsg: ChannelMessage = {
-            channelType: 'discord',
-            channelUserId: userId,
-            displayName,
-            text: text || attachment.name || '',
-            isCommand: false,
-            rawMessageId: message.id,
-            timestamp: message.createdTimestamp,
-            fileAttachment: {
-              buffer,
-              mimetype: attachment.contentType || 'application/octet-stream',
-              filename: attachment.name || 'attachment',
-            },
-            ownerCruxUserId: this.ownerCruxUserId,
-          };
-
-          this.onMessage(channelMsg);
-          return;
-        } catch (err) {
-          log.error('Failed to download attachment:', err);
-          sendChannelError('discord', 'MEDIA_DOWNLOAD_FAILED');
-        }
-      }
-
-      if (!text) return;
-
-      const channelMsg: ChannelMessage = {
-        channelType: 'discord',
-        channelUserId: userId,
-        displayName,
-        text,
-        isCommand: text.startsWith('/'),
-        rawMessageId: message.id,
-        timestamp: message.createdTimestamp,
-        ownerCruxUserId: this.ownerCruxUserId,
-      };
-
-      log.debug(`Message received from user ${userId} (len=${text.length})`);
-      this.onMessage(channelMsg);
+    this.client.on(Events.MessageCreate, (message: Message) => {
+        this.handleMessage(message).catch((err) => log.error('Message handler failed:', err));
     });
 
     this.client.on(Events.InteractionCreate, async (interaction: Interaction) => {
-      if (!interaction.isButton()) return;
-      if (!this.onButtonPress) return;
-
-      const userId = interaction.user.id;
-      const buttonId = interaction.customId;
-
+      if (!interaction.isButton() || interaction.inGuild()) return;
+      if (!this.isAuthorizedSender(interaction.user.id) || !this.onButtonPress) return;
       try {
         await interaction.deferUpdate();
       } catch { /* ignore */ }
-
-      this.onButtonPress(userId, buttonId);
+      this.onButtonPress(interaction.user.id, interaction.customId);
     });
 
-    this.client.on(Events.ShardDisconnect, () => {
-      log.warn('Bot disconnected');
+    this.client.on(Events.ShardDisconnect, (ev) => {
+      if (!this.hasConnectedSuccessfully) return; // initialize() reports it
+      log.warn(`Bot disconnected (${ev.code})`);
       this.connected = false;
-      sendSSE('discord_status', { status: 'disconnected', ownerCruxUserId: this.ownerCruxUserId });
+      this.options.onStatus?.('error', `Discord closed the connection (${ev.code})`);
     });
 
     this.client.on(Events.ShardResume, () => {
       log.info('Bot reconnected');
       this.connected = true;
-      sendSSE('discord_status', { status: 'connected', botUsername: this.botUsername, ownerCruxUserId: this.ownerCruxUserId });
+      this.options.onStatus?.('connected');
 
       if (this.pendingRetry.length > 0) {
         log.info(`Draining ${this.pendingRetry.length} pending messages after reconnect`);
@@ -255,7 +267,7 @@ export class DiscordService implements ChannelAdapter {
         this.pendingRetry = [];
         for (const { userId, text } of pending) {
           this.sendTextMessage(userId, text).catch(err => {
-            log.error(`Failed to send retry message to ${userId}:`, err);
+            log.error('Failed to send retry message:', err);
           });
         }
       }
@@ -271,19 +283,12 @@ export class DiscordService implements ChannelAdapter {
     });
   }
 
-  // shortcut: no way to pair yet (the hosted account link is gone), T7 adds a local pairing code.
-  private async sendAuthPrompt(userId: string, message: Message): Promise<void> {
-    await message.reply('This chat is not paired with Crux yet. Pair it from the Crux desktop app.');
-    log.debug(`Auth prompt sent to ${userId}`);
-  }
-
   async shutdown(): Promise<void> {
     log.info('Shutting down bot...');
     try {
-      this.client.destroy();
+      await this.client.destroy();
     } catch { /* ignore */ }
     this.connected = false;
-    sendSSE('discord_status', { status: 'disconnected', ownerCruxUserId: this.ownerCruxUserId });
   }
 
   private async getReplyChannel(userId: string): Promise<string> {
