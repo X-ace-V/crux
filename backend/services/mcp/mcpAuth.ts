@@ -13,7 +13,7 @@ import { getActiveUsername } from '../storage/database.js';
 import { safeReadJSON, safeWriteJSON } from '../storage/storage.js';
 import { getAnySessionWithClient } from '../session/sessionManager.js';
 import { createLogger } from '../../utils/logger.js';
-import { backendSecret, PROJECT_ROOT } from '../../config/env.js';
+import { backendSecret, PROJECT_ROOT, type BackendSecret } from '../../config/env.js';
 import { resolveOpenComputerUseBinary } from './openComputerUseBinary.js';
 import type { GoogleCapabilityMap } from './googlePreflight.js';
 
@@ -42,7 +42,7 @@ type TokenExchangeResponse = {
 
 let runtimeMcpAuthConfigs: Record<string, MCPAuthConfig> = {};
 
-const PLATFORM_OAUTH_ENV_MAP: Record<string, { clientIdEnv: string; clientSecretEnv: string }> = {
+const PLATFORM_OAUTH_ENV_MAP: Record<string, { clientIdEnv: string; clientSecretEnv: BackendSecret }> = {
   github: { clientIdEnv: 'GITHUB_CLIENT_ID', clientSecretEnv: 'GITHUB_CLIENT_SECRET' },
   gmail:  { clientIdEnv: 'GOOGLE_CLIENT_ID', clientSecretEnv: 'GOOGLE_CLIENT_SECRET' },
 };
@@ -196,7 +196,7 @@ const withPlatformOAuthSecrets = (connectorConfig: MCPAuthConfig): MCPAuthConfig
   const configWithSecrets: MCPAuthConfig = {
     ...connectorConfig,
     clientId: process.env[platformSecretEnv.clientIdEnv],
-    clientSecret: process.env[platformSecretEnv.clientSecretEnv],
+    clientSecret: backendSecret(platformSecretEnv.clientSecretEnv),
   };
 
   if (

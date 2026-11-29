@@ -2,13 +2,14 @@
 import nodemailer from 'nodemailer';
 import { createLogger } from '../../utils/logger.js';
 import { maskEmail } from '../../utils/redact.js';
+import { backendSecret } from '../../config/env.js';
 
 const log = createLogger('MAILER');
 
 const SMTP_HOST = process.env.SMTP_HOST || 'smtpout.secureserver.net';
 const SMTP_PORT = Number(process.env.SMTP_PORT) || 465;
 const SMTP_USER = process.env.SMTP_USER || 'team@crux.org.in';
-const SMTP_PASS = process.env.SMTP_PASS || '';
+const SMTP_PASS = backendSecret('SMTP_PASS') || '';
 const EMAIL_FROM = process.env.EMAIL_FROM || 'Crux <team@crux.org.in>';
 
 // Dev-mode short-circuit: bypass SMTP entirely and log the link/OTP. GoDaddy's

@@ -117,6 +117,9 @@ export const BACKEND_ONLY_SECRETS = [
   'TELEGRAM_BOT_TOKEN',
   'DODO_API_KEY',
   'DODO_WEBHOOK_SECRET',
+  'GITHUB_CLIENT_SECRET',
+  'GOOGLE_CLIENT_SECRET',
+  'SMTP_PASS',
 ] as const;
 export type BackendSecret = typeof BACKEND_ONLY_SECRETS[number];
 
