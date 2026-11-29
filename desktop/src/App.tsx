@@ -1,4 +1,4 @@
-/** Root component — sets up routing, auth guard, context providers, and the overlay shortcut. */
+/** Root component — sets up routing, context providers, and the overlay shortcut. */
 
 import { HashRouter, Routes, Route, Navigate, useNavigate, useLocation } from 'react-router-dom';
 import { ThemeProvider } from './context/ThemeContext';
@@ -8,13 +8,8 @@ import MainLayout from './layouts/MainLayout';
 import ChatPage from './pages/ChatPage';
 import SearchPage from './pages/SearchPage';
 import SettingsPage from './pages/SettingsPage';
-import AuthPage from './pages/AuthPage';
 import TelegramAuthPage, { TELEGRAM_LINK_RESULT_EVENT, type TelegramLinkResultDetail } from './pages/TelegramAuthPage';
 import DiscordAuthPage from './pages/DiscordAuthPage';
-import AuthCallbackPage from './pages/AuthCallbackPage';
-import ForgotPasswordPage from './pages/ForgotPasswordPage';
-import SetPasswordPage from './pages/SetPasswordPage';
-import VerifyEmailPage from './pages/VerifyEmailPage';
 import { WorkspaceProvider } from './context/WorkspaceContext';
 import { TerminalProvider } from './context/TerminalContext';
 import { UserProvider } from './context/UserContext';
@@ -25,106 +20,28 @@ import TabSessionBridge from './components/TabSessionBridge';
 import { useEnvironment } from './context/EnvironmentContext';
 import { useWorkspace } from './context/WorkspaceContext';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { resolveSessionState, hasStoredToken, ensureLocalToken } from './api/authApi';
 import { useOverlayShortcut } from './hooks/useOverlayShortcut';
 import { useTabs, type Tab } from './context/TabContext';
 import { consumePendingOverlaySettings } from './lib/pendingOverlaySettings';
 import { fetchVersionPolicy, isVersionBelow } from './lib/versionPolicy';
 import IntroVideo from './components/IntroVideo';
 
-const SERVICE_UNAVAILABLE_RETRY_MS = 5000;
-
-// Shown only to never-signed-in users while the backend is unreachable, instead
-// of a login screen they couldn't complete anyway. Retries on its own; the
-// button is for impatience.
-function ServiceUnavailableScreen({ onRetry }: { onRetry: () => void }) {
-  return (
-    <div className="flex flex-col items-center justify-center h-screen gap-4 px-8 text-center bg-white dark:bg-[#1a1a1a]">
-      <h1 className="text-lg font-semibold font-family-satoshi text-black dark:text-white">
-        We can't reach our servers right now
-      </h1>
-      <p className="text-sm font-family-satoshi text-[#525252] dark:text-dark-text-secondary max-w-sm">
-        This is usually temporary. We'll reconnect automatically - or you can try again.
-      </p>
-      <button
-        type="button"
-        onClick={onRetry}
-        className="mt-2 px-5 py-2.5 rounded-xl bg-black text-white text-sm font-semibold font-family-satoshi cursor-pointer hover:opacity-90 transition-opacity"
-      >
-        Try again
-      </button>
-    </div>
-  );
-}
-
-function AuthGuard({ children }: { children: React.ReactNode }) {
-  // 'unavailable' = backend unreachable. We only show its retry screen to users
-  // who have NEVER signed in here; a returning user (has a stored token) is let
-  // straight into the app, since core features run on the local backend and the
-  // hosted calls degrade on their own.
-  const [gate, setGate] = useState<'checking' | 'authed' | 'login' | 'unavailable'>('checking');
-
-  const check = useCallback(async () => {
-    const result = await resolveSessionState();
-    if (result.status === 'authenticated') {
-      await ensureLocalToken();
-      setGate('authed');
-      return;
-    }
-    if (result.status === 'unauthenticated') {
-      setGate('login');
-      return;
-    }
-    setGate((await hasStoredToken()) ? 'authed' : 'unavailable');
-  }, []);
-
-  useEffect(() => { void check(); }, [check]);
-
-  // While the backend is unreachable for a never-signed-in user, keep retrying
-  // so they advance automatically once it recovers — without manual reload.
-  useEffect(() => {
-    if (gate !== 'unavailable') return;
-    const timer = setInterval(() => { void check(); }, SERVICE_UNAVAILABLE_RETRY_MS);
-    return () => clearInterval(timer);
-  }, [gate, check]);
-
-  if (gate === 'checking') return null;
-  if (gate === 'login') return <Navigate to="/auth/login" replace />;
-  if (gate === 'unavailable') return <ServiceUnavailableScreen onRetry={check} />;
-  return <>{children}</>;
-}
-
 // Routes `crux://*` deep links into the renderer. Must be mounted inside
-// <HashRouter> and outside any auth gate so it works from any screen
-// (including the pre-auth signup flow).
+// <HashRouter> so it works from any screen.
 function DeepLinkRouter() {
   const navigate = useNavigate();
 
   useEffect(() => {
-    const cleanupSetPassword = window.electronAPI?.onDeepLinkSetPassword?.((token) => {
-      if (!token) return;
-      navigate(`/auth/set-password?token=${encodeURIComponent(token)}`, { replace: true });
-    });
     const cleanupTelegramAuth = window.electronAPI?.onDeepLinkTelegramAuth?.((token) => {
       if (!token) return;
       navigate(`/telegram-auth/${encodeURIComponent(token)}`, { replace: true });
-    });
-    // Google OAuth completes in the user's default browser; main.js exchanges
-    // the bridge id, installs the better-auth cookie on defaultSession, and
-    // stores the JWT — so by the time we land here the session is already
-    // valid. Navigate to '/' and let AuthGuard's getSession() refresh state
-    // from the now-authenticated hosted backend.
-    const cleanupSignin = window.electronAPI?.onDeepLinkSignin?.((result) => {
-      if (result?.ok) navigate('/', { replace: true });
     });
     const cleanupBillingReturn = window.electronAPI?.onDeepLinkBillingReturn?.((result) => {
       window.dispatchEvent(new CustomEvent('crux:billing-return', { detail: result }));
       navigate('/settings/billing', { replace: false });
     });
     return () => {
-      cleanupSetPassword?.();
       cleanupTelegramAuth?.();
-      cleanupSignin?.();
       cleanupBillingReturn?.();
     };
   }, [navigate]);
@@ -297,8 +214,7 @@ function AppShell() {
 
 // First-launch-only gate. Reads the persisted "intro seen" flag before
 // rendering the router, so the video plays once on the very first launch and
-// the normal app (which then routes to login/app via AuthGuard) takes over
-// afterwards. `seen === null` means we're still resolving the flag — render
+// the normal app takes over afterwards. `seen === null` means we're still resolving the flag — render
 // nothing rather than flashing the router or the video. Falls back to
 // localStorage on the web/dev build where the Electron bridge isn't present.
 const INTRO_SEEN_KEY = 'crux_intro_seen';
@@ -347,32 +263,24 @@ function App() {
         <HashRouter>
           <DeepLinkRouter />
           <Routes>
-            {/* Public routes — no layout, no auth guard */}
-            <Route path="/auth/login" element={<AuthPage mode="login" />} />
-            <Route path="/auth/signup" element={<AuthPage mode="signup" />} />
+            {/* Standalone routes — no layout */}
             <Route path="/telegram-auth/:token" element={<TelegramAuthPage />} />
             <Route path="/discord-auth/:token" element={<DiscordAuthPage />} />
-            <Route path="/auth/forgot-password" element={<ForgotPasswordPage />} />
-            <Route path="/auth/set-password" element={<SetPasswordPage />} />
-            <Route path="/auth/verify-email" element={<VerifyEmailPage />} />
-            <Route path="/auth/callback" element={<AuthCallbackPage />} />
 
-            {/* Authenticated routes — wrapped in AuthGuard + all providers */}
+            {/* App routes — all providers */}
             <Route path="/" element={
-              <AuthGuard>
-                <UserProvider>
-                  <BillingProvider>
-                    <TabProvider>
-                      <WorkspaceProvider>
-                        <TerminalProvider>
-                          <BillingToast />
-                          <AppShell />
-                        </TerminalProvider>
-                      </WorkspaceProvider>
-                    </TabProvider>
-                  </BillingProvider>
-                </UserProvider>
-              </AuthGuard>
+              <UserProvider>
+                <BillingProvider>
+                  <TabProvider>
+                    <WorkspaceProvider>
+                      <TerminalProvider>
+                        <BillingToast />
+                        <AppShell />
+                      </TerminalProvider>
+                    </WorkspaceProvider>
+                  </TabProvider>
+                </BillingProvider>
+              </UserProvider>
             }>
               <Route index element={
                 <>

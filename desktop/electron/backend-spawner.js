@@ -179,11 +179,9 @@ const launchChild = (port, target) => {
     // Required when we spawn the bundled .mjs via the Electron binary in
     // packaged installs (so we can ship one runtime instead of bundling node).
     ...(target.runAsNode ? { ELECTRON_RUN_AS_NODE: '1' } : {}),
-    // Carry the persisted JWT through to the bundle so it boots already
-    // authenticated. Renderer's ensureLocalToken() will also POST it to
-    // /api/internal/set-token post-boot, but this eliminates the pre-login
-    // 401 window.
-    ...(startupInitialJwt ? { CRUX_INITIAL_JWT: startupInitialJwt } : {}),
+    // Per-install token from main-process safeStorage. The backend accepts a
+    // request only if it carries this; the renderer gets it via IPC.
+    ...(startupLocalToken ? { CRUX_LOCAL_TOKEN: startupLocalToken } : {}),
     // Per-install encryption key from main-process safeStorage. Override
     // any value in the bundle's bundled .env (which would be the dev-time
     // value, not safe to ship). When absent the backend's
@@ -269,7 +267,7 @@ const attachSupervisor = (proc, port, target, onCrashFatal) => {
   });
 };
 
-let startupInitialJwt = null;
+let startupLocalToken = null;
 let startupEncryptionKey = null;
 let startupOpencodeServerPassword = null;
 let startupBetterAuthSecret = null;
@@ -279,9 +277,8 @@ let startupBetterAuthSecret = null;
  * Returns the chosen port. Throws if the backend never becomes healthy.
  *
  * Options:
- *   - initialJwt              : persisted hosted-issued JWT (CRUX_INITIAL_JWT).
- *                               Backend boots already-authenticated so first paint's
- *                               API calls don't 401 before /api/internal/set-token.
+ *   - localToken              : per-install token (CRUX_LOCAL_TOKEN) every
+ *                               authenticated request must carry.
  *   - encryptionKey           : per-install AES key (ENCRYPTION_KEY, 32-byte hex).
  *                               Replaces the global env var pattern; rotation invalidates
  *                               all previously-encrypted MCP tokens.
@@ -290,13 +287,13 @@ let startupBetterAuthSecret = null;
  *                               child inherit the same value via process.env.
  *   - onCrashFatal            : called when restart budget is exhausted.
  */
-export const startBackend = async ({ onCrashFatal, initialJwt, encryptionKey, opencodeServerPassword, betterAuthSecret } = {}) => {
+export const startBackend = async ({ onCrashFatal, localToken, encryptionKey, opencodeServerPassword, betterAuthSecret } = {}) => {
   chosenPort = await findFreePort();
-  startupInitialJwt = initialJwt || null;
+  startupLocalToken = localToken || null;
   startupEncryptionKey = encryptionKey || null;
   startupOpencodeServerPassword = opencodeServerPassword || null;
   startupBetterAuthSecret = betterAuthSecret || null;
-  log(`chosen port: ${chosenPort}${initialJwt ? ' (with initial JWT)' : ' (no initial JWT)'}${encryptionKey ? ' (with per-install ENCRYPTION_KEY)' : ' (no ENCRYPTION_KEY override)'}${opencodeServerPassword ? ' (with opencode pw)' : ''}`);
+  log(`chosen port: ${chosenPort}${localToken ? ' (with local token)' : ' (no local token)'}${encryptionKey ? ' (with per-install ENCRYPTION_KEY)' : ' (no ENCRYPTION_KEY override)'}${opencodeServerPassword ? ' (with opencode pw)' : ''}`);
 
   const target = buildSpawnTarget();
   child = launchChild(chosenPort, target);

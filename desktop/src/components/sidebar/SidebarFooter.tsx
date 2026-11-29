@@ -18,7 +18,7 @@ const SidebarFooter = ({ isExpanded }: SidebarFooterProps) => {
     openSettingsTab('general');
   };
 
-  const displayName = user?.name?.trim() || user?.email?.split('@')[0] || 'Sign in';
+  const displayName = user?.name?.trim() || 'You';
   const planLabel = isPaid ? 'Crux Pro' : 'Free';
   const initial = displayName.charAt(0).toUpperCase();
 
@@ -33,18 +33,9 @@ const SidebarFooter = ({ isExpanded }: SidebarFooterProps) => {
         "
       >
         <div className="w-8 flex items-center justify-center shrink-0">
-          {user?.image ? (
-            <img
-              src={user.image}
-              alt={displayName}
-              className="w-6.25 h-6.25 rounded-full object-cover"
-              referrerPolicy="no-referrer"
-            />
-          ) : (
-            <div className="w-6.25 h-6.25 rounded-full bg-accent-surface dark:bg-accent-dark-surface flex items-center justify-center text-light-text-primary dark:text-white text-xs font-family-satoshi font-semibold leading-none">
-              {initial}
-            </div>
-          )}
+          <div className="w-6.25 h-6.25 rounded-full bg-accent-surface dark:bg-accent-dark-surface flex items-center justify-center text-light-text-primary dark:text-white text-xs font-family-satoshi font-semibold leading-none">
+            {initial}
+          </div>
         </div>
 
         <div className={`

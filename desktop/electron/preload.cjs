@@ -42,24 +42,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // approvalId (the main window AND overlay both fire it, so main ensures one).
   notifyApprovalPending: (approvalId) => ipcRenderer.send('bash-approval-pending', approvalId),
 
-  // JWT bridge — Electron stores the hosted-issued token in the OS keychain
-  // via safeStorage. C13 wires the actual login flow that produces the JWT.
-  getJwt: () => ipcRenderer.invoke('jwt-get'),
-  setJwt: (token) => ipcRenderer.invoke('jwt-set', token),
-  clearJwt: () => ipcRenderer.invoke('jwt-clear'),
-
-  // Auth lifecycle — main broadcasts sign-in/sign-out so always-alive windows
-  // (overlay) can start/stop their authenticated loops without unmounting.
-  onAuthSignedIn: (callback) => {
-    const handler = () => callback();
-    ipcRenderer.on('auth-signed-in', handler);
-    return () => ipcRenderer.removeListener('auth-signed-in', handler);
-  },
-  onAuthSignedOut: (callback) => {
-    const handler = () => callback();
-    ipcRenderer.on('auth-signed-out', handler);
-    return () => ipcRenderer.removeListener('auth-signed-out', handler);
-  },
+  // Per-install token the local backend requires on every request.
+  getLocalToken: () => ipcRenderer.invoke('local-token-get'),
 
   // Launch-at-login toggle — reads/writes app.getLoginItemSettings(). Bound
   // in main.js; the first-run consent dialog flips openAtLogin on its own,
@@ -240,15 +224,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     },
   },
 
-  // Deep-link handoff — `crux://set-password?token=…` fires once the renderer
-  // has mounted (or immediately if the deep link arrived mid-session).
-  onDeepLinkSetPassword: (callback) => {
-    const handler = (_, token) => callback(token);
-    ipcRenderer.on('deep-link-set-password', handler);
-    return () => ipcRenderer.removeListener('deep-link-set-password', handler);
-  },
-
-  // Same pattern for `crux://telegram-auth/<token>` — the api.crux.org.in
+  // Deep-link handoff — `crux://telegram-auth/<token>` — the api.crux.org.in
   // /auth/callback page fires this when a Telegram bot link is clicked in a
   // browser without a Crux session cookie. The renderer routes to
   // /telegram-auth/<token> where TelegramAuthPage completes the link.
@@ -256,19 +232,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
     const handler = (_, token) => callback(token);
     ipcRenderer.on('deep-link-telegram-auth', handler);
     return () => ipcRenderer.removeListener('deep-link-telegram-auth', handler);
-  },
-
-  // `crux://signin?bridge=<id>` — fired by the hosted /auth/callback page
-  // after Google OAuth completes in the user's default browser. Main has
-  // already exchanged the bridge for {jwt, cookies}, set the cookie on
-  // defaultSession, and stored the JWT — by the time this callback fires
-  // the renderer just needs to rehydrate its session (a soft reload to
-  // re-run AuthGuard is enough). `result.ok=false` means the exchange
-  // failed; surface the error inline rather than reloading.
-  onDeepLinkSignin: (callback) => {
-    const handler = (_, result) => callback(result);
-    ipcRenderer.on('deep-link-signin', handler);
-    return () => ipcRenderer.removeListener('deep-link-signin', handler);
   },
 
   // `crux://billing-return?...` — fired by the hosted Dodo return page after

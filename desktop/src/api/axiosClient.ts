@@ -23,25 +23,20 @@ const api = axios.create({
 
 let initPromise: Promise<void> | null = null;
 
-// Cached JWT attached to outbound local-bound requests. Updated via
-// setLocalBearer() from authApi.ensureLocalToken / clearLocalToken.
-// The local backend also caches a bootstrap token (C13) so requests still
-// work without this header, but attaching it is belt-and-suspenders for
-// overlay windows / race windows / explicit-auth flows.
-let currentJwt: string | null = null;
+// Per-install token from Electron (local-token-get IPC). The local backend
+// 401s any request without it. Seeded by initApiClient() before first render.
+let localToken: string | null = null;
 
-export const setLocalBearer = (token: string | null): void => {
-  currentJwt = token;
-};
+export const getLocalToken = (): string | null => localToken;
 
-// The same stateless JWT is also attached to hosted requests (see hostedClient)
-// so the hosted backend can authenticate from it when Postgres is unreachable.
-export const getLocalBearer = (): string | null => currentJwt;
+// For URLs the browser fetches itself (EventSource, <img src>) — no headers there.
+export const withLocalToken = (url: string): string =>
+  localToken ? `${url}${url.includes('?') ? '&' : '?'}token=${encodeURIComponent(localToken)}` : url;
 
 api.interceptors.request.use((config) => {
-  if (currentJwt) {
+  if (localToken) {
     config.headers = config.headers || {};
-    (config.headers as any).Authorization = `Bearer ${currentJwt}`;
+    (config.headers as any).Authorization = `Bearer ${localToken}`;
   }
   return config;
 });
@@ -76,9 +71,7 @@ api.interceptors.response.use(
  * VITE_API_URL. Must be awaited from main.tsx before rendering React so that
  * the first render's API calls go to the right host.
  *
- * Also seeds currentJwt from safeStorage so the very first request (e.g.
- * initial /api/sessions list on the main screen) carries the bearer token
- * even before UserContext mounts.
+ * Also seeds the install token so the very first request carries it.
  */
 export const initApiClient = async (): Promise<void> => {
   if (initPromise) return initPromise;
@@ -96,14 +89,11 @@ export const initApiClient = async (): Promise<void> => {
         console.warn('[api] failed to read backend port from Electron:', err);
       }
     }
-    // Seed the bearer cache from safeStorage. Safe to call even in browser-only
-    // dev (electronApi?.getJwt is undefined → skip).
-    if (electronApi && typeof electronApi.getJwt === 'function') {
+    if (electronApi && typeof electronApi.getLocalToken === 'function') {
       try {
-        const jwt: string | null = await electronApi.getJwt();
-        if (jwt) currentJwt = jwt;
+        localToken = (await electronApi.getLocalToken()) || null;
       } catch (err) {
-        console.warn('[api] failed to seed JWT from Electron safeStorage:', err);
+        console.warn('[api] failed to read local token from Electron:', err);
       }
     }
   })();

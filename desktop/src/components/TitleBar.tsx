@@ -7,7 +7,7 @@ import useIsMobile from '../hooks/useIsMobile';
 
 const isMac = window.electronAPI?.platform === 'darwin';
 
-const TitleBar = ({ showTabs = true, forceLight = false }: { showTabs?: boolean; forceLight?: boolean }) => {
+const TitleBar = ({ showTabs = true }: { showTabs?: boolean }) => {
   const navigate = useNavigate();
   const isMobile = useIsMobile();
   const handleMinimize = () => window.electronAPI?.minimizeWindow();
@@ -46,26 +46,14 @@ const TitleBar = ({ showTabs = true, forceLight = false }: { showTabs?: boolean;
   }, []);
   const handleRestartToUpdate = () => window.electronAPI?.restartToUpdate?.();
 
-  // When forceLight is set, lock every theme-driven token to its light variant so
-  // the bar matches a page that hardcodes a light bg (e.g. AuthPage) regardless
-  // of the user's selected theme.
-  const c = forceLight
-    ? {
-        bar: 'bg-light-bg border-b border-black/6',
-        wordmark: 'text-light-text-primary/80',
-        navHover: 'hover:bg-black/5',
-        iconInvert: 'invert',
-        winControls: 'text-light-text-primary',
-        winHover: 'hover:bg-black/5',
-      }
-    : {
-        bar: 'bg-light-bg dark:bg-dark-bg border-b border-black/6 dark:border-white/6',
-        wordmark: 'text-light-text-primary/80 dark:text-white/80',
-        navHover: 'hover:bg-black/5 dark:hover:bg-white/10',
-        iconInvert: 'invert dark:invert-0',
-        winControls: 'text-light-text-primary dark:text-white',
-        winHover: 'hover:bg-black/5 dark:hover:bg-white/10',
-      };
+  const c = {
+    bar: 'bg-light-bg dark:bg-dark-bg border-b border-black/6 dark:border-white/6',
+    wordmark: 'text-light-text-primary/80 dark:text-white/80',
+    navHover: 'hover:bg-black/5 dark:hover:bg-white/10',
+    iconInvert: 'invert dark:invert-0',
+    winControls: 'text-light-text-primary dark:text-white',
+    winHover: 'hover:bg-black/5 dark:hover:bg-white/10',
+  };
 
   return (
     <div
@@ -124,11 +112,7 @@ const TitleBar = ({ showTabs = true, forceLight = false }: { showTabs?: boolean;
         >
           {update.phase === 'downloading' ? (
             <span
-              className={`px-2.5 h-6 inline-flex items-center text-xs font-medium rounded ${
-                forceLight
-                  ? 'bg-black/8 text-light-text-primary/70'
-                  : 'bg-black/8 text-light-text-primary/70 dark:bg-white/10 dark:text-white/70'
-              }`}
+              className="px-2.5 h-6 inline-flex items-center text-xs font-medium rounded bg-black/8 text-light-text-primary/70 dark:bg-white/10 dark:text-white/70"
               title="A new version of Crux is downloading in the background"
             >
               Update · {Math.floor(update.percent)}%

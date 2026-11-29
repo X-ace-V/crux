@@ -20,8 +20,7 @@ import type {
 } from '../types/workspace';
 import type { ThinkingStep } from '../types/chat';
 import type { SessionStore } from './useSessionStore';
-import { getApiBaseUrl } from '../api/axiosClient';
-import { ensureLocalToken } from '../api/authApi';
+import { getApiBaseUrl, withLocalToken } from '../api/axiosClient';
 
 // Built per-call (not at module top) so the live binding from initApiClient()
 // is read after Electron tells us the backend port. With a const at module
@@ -29,13 +28,8 @@ import { ensureLocalToken } from '../api/authApi';
 // host inside the packaged app.
 const buildSseUrl = () => `${getApiBaseUrl()}/events`;
 
-// SSE auth note: native EventSource cannot send custom headers, but the local
-// backend (C13) authenticates via its cached bootstrap token — set by
-// /api/internal/set-token after login, no header needed. So plain EventSource
-// keeps working in the new architecture. If we ever hit a case where the
-// bootstrap cache is stale (e.g., overlay window opens before main window
-// pushed the token, or backend restart mid-session), migrate this file to
-// @microsoft/fetch-event-source which DOES support headers.
+// SSE auth note: native EventSource cannot send custom headers, so the install
+// token rides as `?token=` (the backend accepts it on GET only).
 
 // ── Reconnect Config ──
 // Flat 15s between every attempt (10 tries × 15s = 2.5 min total). A short
@@ -191,18 +185,6 @@ export const useWorkspaceSSE = (options: UseWorkspaceSSEOptions): UseWorkspaceSS
       return;
     }
 
-    // Re-bridge the local JWT before opening the stream. The local backend
-    // gates /events on its cached bootstrap token; if the token was never
-    // pushed (race at boot, cache flushed, etc.) every reconnect would 401
-    // forever. ensureLocalToken is idempotent, so calling it on every attempt
-    // lets the retry loop actually self-heal. Awaited so the EventSource
-    // open can't race ahead of the bootstrap token push.
-    try {
-      await ensureLocalToken();
-    } catch (err) {
-      console.warn('[SSE] ensureLocalToken failed pre-connect:', (err as Error)?.message || err);
-    }
-
     const sseUrl = buildSseUrl();
 
     // Build URL with lastSeq for replay on reconnect
@@ -210,7 +192,7 @@ export const useWorkspaceSSE = (options: UseWorkspaceSSEOptions): UseWorkspaceSS
       ? `${sseUrl}?lastSeq=${lastReceivedSeqRef.current}`
       : sseUrl;
 
-    const eventSource = new EventSource(connectUrl, { withCredentials: true });
+    const eventSource = new EventSource(withLocalToken(connectUrl), { withCredentials: true });
     eventSourceRef.current = eventSource;
 
     eventSource.onopen = () => {

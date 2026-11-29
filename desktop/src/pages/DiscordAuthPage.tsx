@@ -5,7 +5,6 @@
 
 import { useEffect, useRef, useState, memo} from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { getSession } from '../api/authApi';
 import { channelsApi } from '../api/channelsClient';
 import { extractErrorMessage } from '../utils/errors';
 import logoBlack from '../assets/logo-black.svg';
@@ -35,13 +34,6 @@ const DiscordAuthPage = () => {
     calledRef.current = true;
 
     const linkAccount = async () => {
-      const session = await getSession();
-      if (!session) {
-        sessionStorage.setItem('discord_auth_redirect', `/discord-auth/${token}`);
-        navigate('/auth/login', { replace: true });
-        return;
-      }
-
       setState('linking');
       try {
         const { data } = await channelsApi.get('/channels/discord/auth', {

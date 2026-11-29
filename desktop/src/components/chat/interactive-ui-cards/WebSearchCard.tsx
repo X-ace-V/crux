@@ -1,12 +1,12 @@
 import { useState, useCallback, useEffect, memo} from 'react';
 import { createPortal } from 'react-dom';
 import FadeClip from '../../common/FadeClip';
-import { API_BASE_URL } from '../../../api/axiosClient';
+import { API_BASE_URL, withLocalToken } from '../../../api/axiosClient';
 import type { McpAppCardProps } from './shared';
 
 /** Proxy remote images through the backend to avoid hotlinking and CORS issues. */
 const proxyImage = (url: string) =>
-  `${API_BASE_URL}/mcp/image-proxy?url=${encodeURIComponent(url)}`;
+  withLocalToken(`${API_BASE_URL}/mcp/image-proxy?url=${encodeURIComponent(url)}`);
 
 interface LightboxProps {
   images: { url: string; description?: string }[];

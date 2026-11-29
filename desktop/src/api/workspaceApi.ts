@@ -1,4 +1,4 @@
-import api, { API_BASE_URL } from './axiosClient';
+import api, { API_BASE_URL, withLocalToken } from './axiosClient';
 import type {
   InitResponse,
   BashMode,
@@ -193,7 +193,7 @@ export const uploadImage = async (file: File, sessionId?: string): Promise<Uploa
  * Builds a stable URL for rendering previously uploaded images from chat history.
  */
 export const getUploadedImageUrl = (imageId: string): string => {
-  return `${API_BASE_URL}/upload/image/${imageId}`;
+  return withLocalToken(`${API_BASE_URL}/upload/image/${imageId}`);
 };
 
 /**

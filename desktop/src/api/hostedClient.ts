@@ -1,11 +1,8 @@
 import axios from 'axios';
-import { getLocalBearer } from './axiosClient';
 
 // Separate axios instance for calls that MUST hit the hosted backend instead
 // of the local Electron-bundled one. Used by:
-//   - authApi.ts (better-auth login, password reset, OAuth)
-//   - any future hosted-only endpoint (license check, payment, prompts in
-//     v1.1, channel-link admin)
+//   - billing, channels and connectors (removed in T2/T6/T7)
 //
 // Hosted base URL comes from Electron IPC (which knows whether we're packaged
 // or in dev) at runtime. Browser-only dev falls back to localhost:3000.
@@ -17,18 +14,6 @@ const hostedApi = axios.create({
   baseURL: HOSTED_BASE_URL,
   withCredentials: true, // hosted uses better-auth session cookies
   timeout: 30000,
-});
-
-// Carry the stateless JWT alongside the session cookie. Normally the cookie is
-// the source of truth; this is the fallback the hosted backend verifies when
-// Postgres is down and it can't validate the session row.
-hostedApi.interceptors.request.use((config) => {
-  const token = getLocalBearer();
-  if (token) {
-    config.headers = config.headers || {};
-    (config.headers as any).Authorization = `Bearer ${token}`;
-  }
-  return config;
 });
 
 export const initHostedClient = async (): Promise<void> => {

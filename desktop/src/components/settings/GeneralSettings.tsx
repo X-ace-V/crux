@@ -1,11 +1,8 @@
-/** General profile settings — name, display name, work function, preferences, avatar buddy, and logout. */
+/** General profile settings — display name, work function, preferences, avatar buddy. */
 
 import { useState, useRef, useEffect, memo, useCallback } from "react";
 import { createPortal } from "react-dom";
-import { useNavigate } from "react-router-dom";
-import { signOut } from "../../api/authApi";
 import { getSettingsProfile, saveSettingsProfile } from "../../api/settingsProfileApi";
-import { useUser } from "../../context/UserContext";
 import { useSettingsResource, mutateResource } from "../../lib/settingsCache";
 import useIsMobile from "../../hooks/useIsMobile";
 import { AVATAR_OPTIONS, getAvatarGif, getStoredAvatar, setStoredAvatar } from "../../utils/avatarRegistry";
@@ -147,17 +144,11 @@ const AvatarBuddySection = ({ selectedAvatar, onSelect }: {
 };
 
 const GeneralSettings = () => {
-  const navigate = useNavigate();
   const isMobile = useIsMobile();
-  // Full name is read-only here — it comes from the auth session, already loaded
-  // once by UserContext at app root (no per-visit re-fetch, no name flash).
-  const { user } = useUser();
-  const fullName = user?.name ?? "";
   const [displayName, setDisplayName] = useState("");
   const [workFunction, setWorkFunction] = useState(WORK_FUNCTION_PLACEHOLDER);
   const [preferences, setPreferences] = useState("");
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
-  const [loggingOut, setLoggingOut] = useState(false);
   const [selectedAvatar, setSelectedAvatarState] = useState<AvatarName | null>(() => getStoredAvatar());
   // Stored profile (preferredName / workFunction / soul) is cached: fetched once,
   // then served instantly on every revisit, and only reloaded when we save it.
@@ -269,16 +260,6 @@ const GeneralSettings = () => {
     setUpdateCheck(result.status);
   }, []);
 
-  const handleLogout = async () => {
-    setLoggingOut(true);
-    try {
-      await signOut();
-      navigate("/auth/login", { replace: true });
-    } catch {
-      setLoggingOut(false);
-    }
-  };
-
   useEffect(() => {
     if (textareaRef.current) {
       textareaRef.current.style.height = "auto";
@@ -296,25 +277,6 @@ const GeneralSettings = () => {
         </h2>
 
         <div className={`${isMobile ? 'flex flex-col gap-4' : 'flex gap-6'} mb-6`}>
-          <div className="flex-1">
-            <label className="block text-sm text-[#808080] dark:text-dark-text-secondary font-family-satoshi mb-2">
-              Full name
-            </label>
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-lg flex items-center justify-center bg-accent-surface dark:bg-accent-dark-surface text-light-text-primary dark:text-white text-sm font-family-satoshi font-semibold leading-none shrink-0">
-                {fullName.trim().charAt(0).toUpperCase()}
-              </div>
-              <input
-                type="text"
-                value={fullName}
-                readOnly
-                placeholder={isLoadingProfile ? "Loading..." : "Your account name"}
-                title="This is the name you used when creating your account. It's read-only here."
-                className="flex-1 px-4 py-2.5 rounded-lg bg-white dark:bg-dark-input text-light-text-primary dark:text-white text-sm font-family-satoshi border border-transparent outline-none transition-colors opacity-80 cursor-not-allowed"
-              />
-            </div>
-          </div>
-
           <div className="flex-1">
             <label className="block text-sm text-[#808080] dark:text-dark-text-secondary font-family-satoshi mb-2">
               What should Crux call you?
@@ -499,26 +461,6 @@ const GeneralSettings = () => {
           </div>
         </div>
       )}
-
-      <div className="mt-8 pt-6 border-t border-[#e0e0e0] dark:border-dark-sidebar-stroke">
-        <div className="flex items-center justify-between">
-          <div>
-            <h3 className="text-sm font-medium text-light-text-primary dark:text-white font-family-satoshi">
-              Log out
-            </h3>
-            <p className="text-xs text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi mt-0.5">
-              Sign out of your account on this device
-            </p>
-          </div>
-          <button
-            onClick={handleLogout}
-            disabled={loggingOut}
-            className="w-24 py-1.5 rounded-lg text-xs font-medium font-family-satoshi cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed border border-red-500 text-red-500 hover:bg-red-100 dark:hover:bg-red-500/10"
-          >
-            {loggingOut ? <span className="shimmer-red">Logging out</span> : "Log out"}
-          </button>
-        </div>
-      </div>
 
       {appVersion !== null && (
         <div className="mt-8 pt-6 border-t border-[#e0e0e0] dark:border-dark-sidebar-stroke">

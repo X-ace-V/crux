@@ -1,5 +1,8 @@
 // electron/auth-secret.js
-// Per-install better-auth secret for the local backend. The bundled backend
+// Per-install random secrets for the local backend: the better-auth secret and
+// the local install token (CRUX_LOCAL_TOKEN) that authenticates the renderer.
+//
+// Better-auth secret: The bundled backend
 // signs the MCP custom-OAuth `state` JWT with BETTER_AUTH_SECRET (see
 // services/mcp/mcpAuth.ts). The local runtime otherwise treats this secret as
 // optional (config/env.ts skips it for CRUX_RUNTIME=local), so without this the
@@ -20,10 +23,9 @@ import fs from 'fs';
 import path from 'path';
 import { app, safeStorage } from 'electron';
 
-const SECRET_FILENAME = 'auth-secret.enc';
 const SECRET_BYTE_LENGTH = 32;
 
-const secretPath = () => path.join(app.getPath('userData'), SECRET_FILENAME);
+const secretPath = (filename) => path.join(app.getPath('userData'), filename);
 
 const generateHexSecret = () => crypto.randomBytes(SECRET_BYTE_LENGTH).toString('hex');
 
@@ -42,8 +44,15 @@ const safeStorageReady = () => {
  * handled by the user simply retrying Connect. Long-lived tokens are encrypted
  * with the separate ENCRYPTION_KEY, so they are unaffected.
  */
-export const getOrCreateBetterAuthSecret = () => {
-  const p = secretPath();
+export const getOrCreateBetterAuthSecret = () => getOrCreateSecret('auth-secret.enc');
+
+// Local install token: the backend accepts a request only if it carries this
+// (Authorization: Bearer, or ?token= on GET). Regenerating it just means the
+// next launch uses a new one — main hands it to both backend and renderer.
+export const getOrCreateLocalToken = () => getOrCreateSecret('local-token.enc');
+
+const getOrCreateSecret = (filename) => {
+  const p = secretPath(filename);
   fs.mkdirSync(path.dirname(p), { recursive: true });
 
   if (fs.existsSync(p)) {
@@ -56,9 +65,9 @@ export const getOrCreateBetterAuthSecret = () => {
         const raw = blob.toString('utf-8');
         if (/^[0-9a-fA-F]{64}$/.test(raw)) return raw;
       }
-      console.warn('[auth-secret] existing auth-secret.enc is malformed. Regenerating (any in-flight OAuth handshake must be retried)');
+      console.warn(`[auth-secret] existing ${filename} is malformed. Regenerating`);
     } catch (err) {
-      console.warn('[auth-secret] failed to read auth-secret.enc, regenerating:', err?.message || err);
+      console.warn(`[auth-secret] failed to read ${filename}, regenerating:`, err?.message || err);
     }
   }
 
@@ -69,9 +78,9 @@ export const getOrCreateBetterAuthSecret = () => {
     } else {
       fs.writeFileSync(p, secret, { mode: 0o600 });
     }
-    console.log('[auth-secret] generated new per-install better-auth secret');
+    console.log(`[auth-secret] generated new per-install secret ${filename}`);
   } catch (err) {
-    console.error('[auth-secret] failed to persist new auth secret:', err?.message || err);
+    console.error(`[auth-secret] failed to persist ${filename}:`, err?.message || err);
     // Even if write fails, return the secret for this session — a fresh one on
     // next launch is fine (only in-flight OAuth states are affected).
   }

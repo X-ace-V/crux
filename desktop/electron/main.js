@@ -87,10 +87,9 @@ if (app.isPackaged) {
   console.debug = () => {};
 }
 import { startBackend, stopBackend, getBackendPort } from './backend-spawner.js';
-import { readJwt, writeJwt, clearJwt } from './jwt-store.js';
 import { getOrCreateEncryptionKey } from './encryption-key.js';
 import { getOrCreateOpencodeServerPassword } from './opencode-password.js';
-import { getOrCreateBetterAuthSecret } from './auth-secret.js';
+import { getOrCreateBetterAuthSecret, getOrCreateLocalToken } from './auth-secret.js';
 import { startAutoUpdater, stopAutoUpdater, quitAndInstallNow, checkForUpdatesNow } from './auto-updater.js';
 import { maybePromptAutoLaunch } from './autolaunch-consent.js';
 import {
@@ -267,14 +266,18 @@ const hideOverlayWindow = (reason = 'hide') => {
   setOverlayThrottlingAllowed(overlayWindow, true); // dormant while hidden
 };
 
+// Per-install token shared by the backend (CRUX_LOCAL_TOKEN) and the renderer
+// (local-token-get IPC). Cached so both always see the same value.
+let localToken = null;
+const getLocalToken = () => (localToken ??= getOrCreateLocalToken());
+
 const ensureBackendStarted = async () => {
   if (backendPort !== null) return backendPort;
-  const initialJwt = readJwt();
   const encryptionKey = getOrCreateEncryptionKey();
   const opencodeServerPassword = getOrCreateOpencodeServerPassword();
   const betterAuthSecret = getOrCreateBetterAuthSecret();
   backendPort = await startBackend({
-    initialJwt,
+    localToken: getLocalToken(),
     encryptionKey,
     opencodeServerPassword,
     betterAuthSecret,
@@ -393,18 +396,11 @@ const showOverlayFromBackground = async () => {
   activateOverlay(currentSessionId);
 };
 
-// Holds a set-password token that arrived via deep link before the renderer
-// was ready to receive it (cold-start case). Replayed on did-finish-load.
-let pendingSetPasswordToken = null;
-// Same pattern for telegram-auth tokens — when crux://telegram-auth/<token>
+// Holds a telegram-auth token that arrived via deep link before the renderer
+// was ready to receive it (cold-start case). When crux://telegram-auth/<token>
 // fires before the React app has mounted, we stash the token and replay once
 // did-finish-load lands so the renderer can navigate into TelegramAuthPage.
 let pendingTelegramAuthToken = null;
-// Same pattern for the signin handoff result — the bridge exchange completes
-// inside main.js (we do the network call), then we tell the renderer to
-// rehydrate. If main mounts the result before the React app is ready, we
-// replay it on did-finish-load.
-let pendingSigninResult = null;
 // Browser fallback after Dodo redirects to /billing/return. The hosted page
 // fires crux://billing-return so the desktop app can focus Billing even if the
 // checkout ran in the user's system browser.
@@ -415,19 +411,6 @@ let pendingBillingReturn = null;
 // its renderer finishes loading — so the freshly-booted desktop lands on the
 // session the user was on in the overlay instead of a blank new chat.
 let pendingMainSessionRoute = null;
-
-const sendSetPasswordToken = (token) => {
-  if (!mainWindow || mainWindow.isDestroyed()) {
-    pendingSetPasswordToken = token;
-    return;
-  }
-  const deliver = () => mainWindow.webContents.send('deep-link-set-password', token);
-  if (mainWindow.webContents.isLoading()) {
-    mainWindow.webContents.once('did-finish-load', deliver);
-  } else {
-    deliver();
-  }
-};
 
 const sendBillingReturn = (payload) => {
   if (!mainWindow || mainWindow.isDestroyed()) {
@@ -454,130 +437,10 @@ const sendTelegramAuthToken = (token) => {
   }
 };
 
-const sendSigninResult = (result) => {
-  if (!mainWindow || mainWindow.isDestroyed()) {
-    pendingSigninResult = result;
-    return;
-  }
-  const deliver = () => mainWindow.webContents.send('deep-link-signin', result);
-  if (mainWindow.webContents.isLoading()) {
-    mainWindow.webContents.once('did-finish-load', deliver);
-  } else {
-    deliver();
-  }
-};
-
-// Hostnames where the desktop webview must hold a better-auth cookie. The
-// post-Google bridge ships us the cookie value the system browser received;
-// we replay it onto Electron's defaultSession so the renderer's existing
-// hostedApi (withCredentials: true) authenticates without code changes.
-//
-// Cookies arrive as a single header value ("name1=v1; name2=v2"). We parse
-// each pair and call session.cookies.set with attributes that match how
-// better-auth issued them: HttpOnly, Secure + SameSite=None on https. The
-// renderer loads via file:// in packaged builds — every fetch to api.crux
-// .org.in is therefore a cross-site request, and SameSite=Lax cookies
-// would never be sent. Electron names SameSite=None as 'no_restriction'.
-// Dev (http://localhost) stays SameSite=Lax because the renderer + backend
-// are same-site under localhost, and Chromium rejects SameSite=None on
-// non-secure cookies. Domain is left unset so the cookie installs as
-// host-only — matching how better-auth issues without a Domain attribute.
-const installSessionCookies = async (cookieHeader, maxAgeSeconds) => {
-  if (!cookieHeader || typeof cookieHeader !== 'string') return;
-  let parsed;
-  try {
-    parsed = new URL(HOSTED_URL);
-  } catch {
-    return;
-  }
-  const isHttps = parsed.protocol === 'https:';
-  // The relayed Cookie header only carries name=value (the original Max-Age is
-  // gone), so set an explicit expirationDate or Chromium treats these as
-  // session cookies and drops them on quit — that's why Google sign-in didn't
-  // persist while email (which keeps its server Max-Age) did. Mirror the
-  // backend session length; fall back to 30 days if it wasn't relayed.
-  const ttlSeconds = typeof maxAgeSeconds === 'number' && maxAgeSeconds > 0
-    ? maxAgeSeconds
-    : 60 * 60 * 24 * 30;
-  const expirationDate = Math.floor(Date.now() / 1000) + ttlSeconds;
-  const pairs = cookieHeader.split(';').map((s) => s.trim()).filter(Boolean);
-  let installed = 0;
-  for (const pair of pairs) {
-    const eq = pair.indexOf('=');
-    if (eq <= 0) continue;
-    const name = pair.slice(0, eq).trim();
-    const value = pair.slice(eq + 1).trim();
-    if (!name) continue;
-    try {
-      await session.defaultSession.cookies.set({
-        url: HOSTED_URL,
-        name,
-        value,
-        path: '/',
-        httpOnly: true,
-        secure: isHttps,
-        sameSite: isHttps ? 'no_restriction' : 'lax',
-        expirationDate,
-      });
-      installed += 1;
-    } catch (err) {
-      console.warn(`[signin] failed to set cookie ${name}:`, err?.message || err);
-    }
-  }
-  console.log(`[signin] installed ${installed} session cookie(s) on ${HOSTED_URL}`);
-};
-
-// Auth lifecycle broadcast — sign-in/sign-out happen in the main window's
-// renderer, but the pre-created overlay window never unmounts, so it must be
-// told explicitly to start/stop its authenticated loops (SSE reconnect,
-// status polls) or it hammers the backends with 401s after logout.
-const broadcastAuthState = (channel) => {
-  for (const win of BrowserWindow.getAllWindows()) {
-    if (win.isDestroyed()) continue;
-    try { win.webContents.send(channel); } catch { /* window mid-teardown */ }
-  }
-};
-
-const handleSigninBridge = async (bridgeId) => {
-  if (!bridgeId) return;
-  try {
-    const res = await fetch(`${HOSTED_URL}/api/auth/bridge/exchange`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ bridgeId }),
-    });
-    if (!res.ok) {
-      const body = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
-      throw new Error(body?.error || `HTTP ${res.status}`);
-    }
-    const { jwt, cookies, cookieMaxAgeSeconds } = await res.json();
-    if (!jwt) throw new Error('Bridge response missing jwt');
-
-    await installSessionCookies(cookies, cookieMaxAgeSeconds);
-    writeJwt(jwt);
-    broadcastAuthState('auth-signed-in');
-    if (getBackgroundMode()) {
-      try { enableBackgroundMode(); } catch (err) {
-        console.warn('[signin] enableBackgroundMode failed:', err?.message || err);
-      }
-    }
-    // Renderer drives the post-signin UI (navigate to '/', AuthGuard picks
-    // up the freshly-installed session cookie). We don't reload here — that
-    // would race the IPC delivery and the renderer would lose the event.
-    sendSigninResult({ ok: true });
-  } catch (err) {
-    const message = err?.message || String(err);
-    console.warn('[signin] bridge exchange failed:', message);
-    sendSigninResult({ ok: false, error: message });
-    dialog.showErrorBox('Sign-in failed', `Could not finish signing in.\n\n${message}`);
-  }
-};
-
 const handleDeepLink = (url) => {
   // For crux://open the action is just "foreground the app". crux://pair?id=…
   // forwards the extension's pairing request into the consent + token-mint
-  // flow. crux://set-password?token=… completes email signup by routing the
-  // renderer to the set-password screen.
+  // flow.
   if (!url || !url.startsWith(`${CRUX_PROTOCOL}://`)) return;
   focusMainWindow();
 
@@ -603,30 +466,12 @@ const handleDeepLink = (url) => {
     return;
   }
 
-  if (action === 'set-password') {
-    const token = parsed.searchParams.get('token');
-    if (token) sendSetPasswordToken(token);
-    return;
-  }
-
   // crux://telegram-auth/<token> — fired by api.crux.org.in/auth/callback when
   // a Telegram bot link is clicked in the browser. The token is in the path,
   // not the query string, so it parses out as parsed.pathname.
   if (action === 'telegram-auth') {
     const token = parsed.pathname.replace(/^\/+/, '').split(/[/?#]/)[0];
     if (token) sendTelegramAuthToken(token);
-    return;
-  }
-
-  // crux://signin?bridge=<id> — fired by api.crux.org.in/auth/callback after
-  // Google OAuth completes in the user's default browser. Trade the bridge
-  // id for {jwt, cookies} on the hosted backend and rehydrate this Electron
-  // session in place.
-  if (action === 'signin') {
-    const bridgeId = parsed.searchParams.get('bridge');
-    handleSigninBridge(bridgeId).catch((err) => {
-      console.warn('[signin] handler crashed:', err?.message || err);
-    });
     return;
   }
 
@@ -757,7 +602,7 @@ let lastOverlayRecreateAt = 0; // throttle crash-recovery recreates (anti-loop)
 const overlayPanelWindows = new Set();
 let screenStreamInterval = null; // interval ID for continuous screen capture
 
-// preload.cjs exposes a powerful electronAPI (JWT, screen capture, native file
+// preload.cjs exposes a powerful electronAPI (local token, screen capture, native file
 // open) to whatever origin the WebContents ends up on. Pinning both windows to
 // their own bundled content is what stops a stray navigation (dropped link,
 // redirect, window.open) from handing that surface to a remote origin.
@@ -807,7 +652,7 @@ function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       // DevTools are useful during development and a security risk in shipped
-      // builds (JWT visibility, source inspection, network sniffing). Enabled
+      // builds (token visibility, source inspection, network sniffing). Enabled
       // only when running unpackaged — F12 / Ctrl+Shift+I do nothing in the
       // installed app because the WebContents has no DevTools subsystem.
       devTools: !app.isPackaged,
@@ -863,22 +708,13 @@ function createWindow() {
     void performSoftShutdown();
   });
 
-  // Cold-start deep-link replay — OS-launched `crux://set-password?token=…`,
-  // `crux://telegram-auth/<token>`, and `crux://signin?bridge=…` can all
-  // arrive before the renderer has mounted, so we queue them and flush once
-  // the first load finishes.
+  // Cold-start deep-link replay — OS-launched `crux://telegram-auth/<token>`
+  // and `crux://billing-return` can arrive before the renderer has mounted, so
+  // we queue them and flush once the first load finishes.
   mainWindow.webContents.once('did-finish-load', () => {
-    if (pendingSetPasswordToken) {
-      mainWindow.webContents.send('deep-link-set-password', pendingSetPasswordToken);
-      pendingSetPasswordToken = null;
-    }
     if (pendingTelegramAuthToken) {
       mainWindow.webContents.send('deep-link-telegram-auth', pendingTelegramAuthToken);
       pendingTelegramAuthToken = null;
-    }
-    if (pendingSigninResult) {
-      mainWindow.webContents.send('deep-link-signin', pendingSigninResult);
-      pendingSigninResult = null;
     }
     if (pendingBillingReturn) {
       mainWindow.webContents.send('deep-link-billing-return', pendingBillingReturn);
@@ -1312,23 +1148,6 @@ app.whenReady().then(() => {
   // doesn't have to wait. Safe to fail silently — mic-only live-assist still works.
   initLiveAssistLoopback();
 
-  // Packaged-only: forge a real Origin header on outgoing hosted-API requests.
-  // The renderer loads via file:// in packaged builds, so browser-set Origin
-  // is null — better-auth (on api.crux.org.in) rejects null/missing origin
-  // with "Missing or null Origin". We rewrite Origin to match the request's
-  // own host (https://api.crux.org.in) — already a trusted origin in the
-  // hosted backend — only for requests targeting our hosted API. Dev paths
-  // (localhost) are untouched.
-  if (app.isPackaged) {
-    const HOSTED_API_PREFIX = 'https://api.crux.org.in/';
-    const PACKAGED_ORIGIN = 'https://api.crux.org.in';
-    session.defaultSession.webRequest.onBeforeSendHeaders((details, callback) => {
-      if (details.url.startsWith(HOSTED_API_PREFIX)) {
-        details.requestHeaders['Origin'] = PACKAGED_ORIGIN;
-      }
-      callback({ requestHeaders: details.requestHeaders });
-    });
-  }
 });
 
 // Clipboard — packaged builds load the renderer over file://, which is NOT a
@@ -1372,37 +1191,8 @@ ipcMain.on('bash-approval-pending', (_evt, approvalId) => {
   playApprovalSound();
 });
 
-// JWT bridge — wraps the safeStorage-encrypted file at userData/auth.enc.
-// Renderer never sees the file path or the raw blob.
-//
-// Background mode is gated on having a stored JWT: writing one (sign-in) arms
-// the tray + global shortcut if the user opted into background mode; clearing
-// one (sign-out) tears them down regardless of preference. The preference
-// itself stays in preferences.json, so the next sign-in re-arms automatically.
-// This keeps the global shortcut from working for a logged-out user — pressing
-// Cmd/Ctrl+Shift+Space when there's no session would just dump them at the
-// auth wall, which is a misleading affordance.
-ipcMain.handle('jwt-get', () => readJwt());
-ipcMain.handle('jwt-set', (_, token) => {
-  const ok = writeJwt(token);
-  if (ok) broadcastAuthState('auth-signed-in');
-  if (ok && getBackgroundMode()) {
-    try { enableBackgroundMode(); } catch (err) {
-      console.warn('[main] enableBackgroundMode after sign-in failed:', err?.message || err);
-    }
-  }
-  return ok;
-});
-ipcMain.handle('jwt-clear', () => {
-  const ok = clearJwt();
-  broadcastAuthState('auth-signed-out');
-  // Tear down on every sign-out, even if pref is on — the user's not
-  // authenticated anymore, the shortcut/tray must follow.
-  try { disableBackgroundMode(); } catch (err) {
-    console.warn('[main] disableBackgroundMode after sign-out failed:', err?.message || err);
-  }
-  return ok;
-});
+// Local install token — the renderer attaches it to every backend request.
+ipcMain.handle('local-token-get', () => getLocalToken());
 
 // Launch-at-login — Settings UI reads/writes this. openAsHidden only matters
 // on macOS (tray-only launch); ignored elsewhere.
@@ -1426,17 +1216,12 @@ ipcMain.handle('login-item-set', (_, enabled) => {
 // Background mode — single switch that bundles login-item, tray icon, and the
 // global shortcut. Settings UI flips this; persists to userData/preferences.json
 // so the next launch (cold-start or autolaunched) re-applies the same state.
-//
-// Auth-gated: turning it ON while logged out persists the preference but
-// doesn't actually arm the shortcut/tray — those wait for a JWT to land via
-// jwt-set. This guarantees the shortcut never works pre-login.
 ipcMain.handle('background-mode-get', () => getBackgroundMode());
 ipcMain.handle('background-mode-set', (_, enabled) => {
   try {
     const persisted = setBackgroundMode(!!enabled);
     if (enabled) {
-      if (readJwt()) enableBackgroundMode();
-      // No JWT? Persist the pref and stop. The next jwt-set will arm.
+      enableBackgroundMode();
     } else {
       disableBackgroundMode();
     }
@@ -2083,16 +1868,9 @@ const bootApp = async () => {
     }
   }
 
-  // Load any persisted JWT so the backend boots already-authenticated and
-  // SSE / session-init calls don't 401 before the renderer gets a chance
-  // to call /api/internal/set-token. Safe to read at this point — safeStorage
-  // requires whenReady which has already fired.
-  const initialJwt = readJwt();
-
   // Per-install encryption key — used by the bundled backend to encrypt
   // per-user secrets at rest (MCP tokens, future fields). Generated on
-  // first launch, persisted via safeStorage. Same OS-keychain protection
-  // as the JWT, but never leaves the main process.
+  // first launch, persisted via safeStorage; never leaves the main process.
   const encryptionKey = getOrCreateEncryptionKey();
 
   // Per-install opencode server password — protects the spawned opencode
@@ -2107,7 +1885,7 @@ const bootApp = async () => {
 
   try {
     backendPort = await startBackend({
-      initialJwt,
+      localToken: getLocalToken(),
       encryptionKey,
       opencodeServerPassword,
       betterAuthSecret,
@@ -2136,14 +1914,6 @@ const bootApp = async () => {
   // first Cmd+Shift+Space.
   const launchedHidden = wasLaunchedHidden();
   if (!launchedHidden) {
-    createWindow();
-  } else if (!readJwt()) {
-    // Edge case: OS auto-launched us hidden but the user is no longer
-    // authenticated (auth.enc deleted, session revoked from another device,
-    // etc.). A tray-only boot would be invisible AND useless since the
-    // shortcut is JWT-gated below. Force the main window so the user can
-    // re-auth instead of leaving a zombie process.
-    console.log('[main] launched hidden but no JWT. Forcing main window for re-auth');
     createWindow();
   } else {
     console.log('[main] launched hidden. Tray-only boot');
@@ -2184,12 +1954,9 @@ const bootApp = async () => {
   // No-op in dev mode.
   startAutoUpdater({ getMainWindow: () => mainWindow });
 
-  // Arm the global shortcut + tray now that the backend is healthy. Two gates:
-  // user opted into background mode (preferences.json), AND a JWT exists
-  // (so a fresh install / signed-out user never gets a working shortcut).
-  // First-launch default for the pref is ON; the JWT gate keeps things off
-  // until the user actually signs in.
-  if (getBackgroundMode() && readJwt()) {
+  // Arm the global shortcut + tray now that the backend is healthy, if the
+  // user opted into background mode (preferences.json; first-launch default ON).
+  if (getBackgroundMode()) {
     enableBackgroundMode();
   }
 };

@@ -37,7 +37,7 @@ import type { ChatImage, SelectedModel, ProviderStatus, BashMode } from '../type
 import type { Message, Attachment } from '../types/chat';
 import ApiKeyToast from '../components/ApiKeyToast';
 import WorkspaceToast, { type WorkspaceToastKind } from '../components/WorkspaceToast';
-import { API_BASE_URL } from '../api/axiosClient';
+import { API_BASE_URL, getLocalToken } from '../api/axiosClient';
 import { getAvailableImageGenOptions } from '../components/chat/ModelSelectMenu';
 import * as userStorage from '../utils/userStorage';
 import { classifyError, extractErrorMessage } from '../utils/errors';
@@ -122,7 +122,7 @@ export const WorkspaceProvider = ({ children }: WorkspaceProviderProps) => {
           method: 'POST',
           keepalive: true,
           credentials: 'include',
-          headers: { 'Content-Type': 'text/plain' },
+          headers: { 'Content-Type': 'text/plain', Authorization: `Bearer ${getLocalToken() ?? ''}` },
           body: '',
         });
       } catch {

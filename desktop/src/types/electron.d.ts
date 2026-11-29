@@ -72,17 +72,10 @@ interface ElectronAPI {
   getIntroSeen?: () => Promise<boolean>;
   /** Persist that the intro video has been seen; never plays again after. */
   markIntroSeen?: () => Promise<boolean>;
-  onDeepLinkSetPassword?: (callback: (token: string) => void) => () => void;
   onDeepLinkTelegramAuth?: (callback: (token: string) => void) => () => void;
-  onDeepLinkSignin?: (callback: (result: { ok: boolean; error?: string }) => void) => () => void;
   onDeepLinkBillingReturn?: (callback: (result: { status?: string; paymentId?: string }) => void) => () => void;
-  getJwt?: () => Promise<string | null>;
-  setJwt?: (token: string) => Promise<boolean>;
-  clearJwt?: () => Promise<boolean>;
-  /** Auth lifecycle broadcasts — fired by main whenever the stored JWT is
-   *  written (sign-in) or cleared (sign-out), in every window. */
-  onAuthSignedIn?: (callback: () => void) => () => void;
-  onAuthSignedOut?: (callback: () => void) => () => void;
+  /** Per-install token the local backend requires on every request. */
+  getLocalToken?: () => Promise<string | null>;
   getBackendPort?: () => Promise<number | null>;
   getHostedUrl?: () => Promise<string | null>;
 

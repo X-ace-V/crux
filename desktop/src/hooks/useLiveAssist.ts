@@ -21,6 +21,7 @@ import { compositeAnnotations, type AnnotationsPayload } from '../lib/annotation
 import { TtsPlayer } from '../lib/ttsPlayer';
 import { DEFAULT_TTS_VOICE, isKnownTtsVoice } from '../lib/ttsVoices';
 import { fetchProviders } from '../api/workspaceApi';
+import { getLocalToken } from '../api/axiosClient';
 import { extractErrorMessage } from '../utils/errors';
 import {
   saveLiveAssistPrefs,
@@ -832,11 +833,7 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
       return;
     }
 
-    let token = '';
-    try {
-      const j = (window as any).electronAPI?.getJwt ? await (window as any).electronAPI.getJwt() : null;
-      if (typeof j === 'string') token = j;
-    } catch { /* ignore */ }
+    const token = getLocalToken() ?? '';
 
     const client = new LiveAssistClient(handleEvent);
     clientRef.current = client;

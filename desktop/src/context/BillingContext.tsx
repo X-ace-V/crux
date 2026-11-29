@@ -34,7 +34,6 @@ import {
   type BillingStatus,
   type PaymentRow,
 } from '../api/billingApi';
-import { ensureLocalToken } from '../api/authApi';
 import { setOnPaymentRequired } from '../api/axiosClient';
 import { useUser } from './UserContext';
 
@@ -176,7 +175,7 @@ export function BillingProvider({ children }: { children: ReactNode }) {
         // send a message.
         if (!paidNow) {
           try {
-            const storageKey = `crux:billing-upgrade-seen:${user.id ?? user.email ?? ''}`;
+            const storageKey = `crux:billing-upgrade-seen:${user.id}`;
             if (!localStorage.getItem(storageKey)) {
               localStorage.setItem(storageKey, '1');
               showToast('info', 'Upgrade to Crux Pro to unlock messaging', 6000);
@@ -190,7 +189,6 @@ export function BillingProvider({ children }: { children: ReactNode }) {
         // post-checkout celebration.
         clearConfirmationTimer();
         setAwaitingConfirmation(false);
-        void ensureLocalToken({ force: true });
         void refreshPayments();
         showToast('success', 'Payment successful. Crux Pro unlocked');
       }

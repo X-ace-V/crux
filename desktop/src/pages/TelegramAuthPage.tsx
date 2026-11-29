@@ -14,7 +14,6 @@
 
 import { useEffect, useRef, memo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { getSession } from '../api/authApi';
 import { channelsApi } from '../api/channelsClient';
 import { extractErrorMessage } from '../utils/errors';
 
@@ -43,15 +42,6 @@ const TelegramAuthPage = () => {
       if (!token) {
         dispatchResult({ success: false, message: 'No link token provided.' });
         navigate('/', { replace: true });
-        return;
-      }
-
-      const session = await getSession();
-      if (!session) {
-        // Cold-start case: deeplink fired before the user signed in. Stash
-        // the redirect so login can resume the flow.
-        sessionStorage.setItem('telegram_auth_redirect', `/telegram-auth/${token}`);
-        navigate('/auth/login', { replace: true });
         return;
       }
 
