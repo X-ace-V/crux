@@ -114,6 +114,7 @@ const main = async () => {
   app.get('/api/mcp/available', getAvailableMCPsRoute);
   app.get('/api/mcp/google/oauth/callback', mcpOAuthCallbackRoute as any);
   app.get('/api/mcp/opencode-oauth/local-callback', opencodeOAuthCallbackRoute as any);
+  (await import('../routes/mcp/remoteMcpProxy.js')).registerRemoteMcpProxy(app);
 
   const headers = { host: `127.0.0.1:${port}`, authorization: `Bearer ${'a'.repeat(64)}` };
   const req = async (method: 'GET' | 'POST', url: string, payload?: unknown) => {
@@ -231,6 +232,36 @@ const main = async () => {
   await runWithUserDb(slug, () => connectMcpIfNeeded(fakeSession, 'oauth-mcp'));
   check('OAuth custom MCP registration sends the access token', added.find((b) => b.name === 'oauth-mcp')?.config?.headers?.Authorization === 'Bearer oauth-access-token');
   check('custom-mcps.json 0600 after writes', mode(legacyFile) === 0o600);
+
+  // ── Custom headers through the proxy (a localhost URL is re-pointed at /api/mcp-proxy) ──
+  const upstreamSeen: Record<string, http.IncomingHttpHeaders> = {};
+  const mcpUp = http.createServer((r, res) => {
+    upstreamSeen[r.url!] = r.headers;
+    r.resume();
+    r.on('end', () => { res.setHeader('content-type', 'application/json'); res.end('{"jsonrpc":"2.0","id":1,"result":{}}'); });
+  });
+  await new Promise<void>((r) => mcpUp.listen(0, 'localhost', r));
+  const upBase = `http://localhost:${(mcpUp.address() as AddressInfo).port}`;
+  check('add MCP A (X-Api-Key) on localhost', (await req('POST', '/api/mcp/custom', { name: 'Hdr A', url: `${upBase}/a`, headers: { 'X-Api-Key': 'key-a' } })).status === 200);
+  check('add MCP B (X-Other) on localhost', (await req('POST', '/api/mcp/custom', { name: 'Hdr B', url: `${upBase}/b`, headers: { 'X-Other': 'key-b' } })).status === 200);
+  await runWithUserDb(slug, () => connectMcpIfNeeded(fakeSession, 'hdr-a'));
+  const aCfg = added.find((b) => b.name === 'hdr-a')?.config;
+  check('localhost MCP registered via the proxy with the internal secret', aCfg?.url === `http://127.0.0.1:${port}/api/mcp-proxy/hdr-a` && aCfg?.headers?.['x-internal-secret'] === 'i'.repeat(64));
+  const viaProxy = (id: string, extra: Record<string, string> = {}) => app.inject({
+    method: 'POST', url: `/api/mcp-proxy/${id}`, payload: { jsonrpc: '2.0', id: 1, method: 'ping' },
+    headers: { host: `127.0.0.1:${port}`, 'x-internal-secret': 'i'.repeat(64), ...extra },
+  });
+  check('proxy without the internal secret -> 401', (await app.inject({ method: 'POST', url: '/api/mcp-proxy/hdr-a', headers: { host: `127.0.0.1:${port}` }, payload: {} })).statusCode === 401);
+  check('proxy -> upstream 200', (await viaProxy('hdr-a', { authorization: 'Bearer caller', 'x-evil': '1' })).statusCode === 200);
+  await viaProxy('hdr-b');
+  const seenA = upstreamSeen['/a'] || {}, seenB = upstreamSeen['/b'] || {};
+  check('X-Api-Key of A arrives upstream', seenA['x-api-key'] === 'key-a');
+  check('caller Authorization forwarded, other caller headers and the secret are not', seenA.authorization === 'Bearer caller' && !seenA['x-evil'] && !seenA['x-internal-secret']);
+  check("B gets its own header and never A's", seenB['x-other'] === 'key-b' && !seenB['x-api-key'] && !seenA['x-other']);
+  mcpUp.close();
+  for (const [what, h] of [['Host', { Host: 'x' }], ['Proxy-Authorization', { 'Proxy-Authorization': 'x' }], ['Transfer-Encoding', { 'transfer-encoding': 'x' }], ['non-Latin-1 value', { X: 'caf\u0100' }], ['oversized value', { X: 'v'.repeat(9000) }]] as const) {
+    check(`header ${what} -> 400`, (await req('POST', '/api/mcp/custom', { name: `Bad ${what}`, url: `${upBase}/z`, headers: h })).status === 400);
+  }
 
   // ── Wrong ENCRYPTION_KEY: an undecryptable secret is never dropped ──
   const foreignKey = crypto.randomBytes(32);

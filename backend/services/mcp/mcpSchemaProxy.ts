@@ -17,6 +17,7 @@
 // against the same Gemini rule.
 
 import { PORT } from '../../config.js';
+import { INTERNAL_API_SECRET } from '../../config/env.js';
 import { getMCPAuthConfig } from './mcpAuth.js';
 
 export const MCP_PROXY_PATH_PREFIX = '/api/mcp-proxy';
@@ -46,6 +47,8 @@ export const applyMcpSchemaProxy = (mcpId: string, config: any): void => {
   const staticUrl = getMCPAuthConfig(mcpId)?.url;
   if (!staticUrl || staticUrl !== url) return;
   config.url = buildRemoteMcpProxyUrl(mcpId);
+  // The proxy adds this MCP's saved headers, so only opencode (which has the secret) may call it.
+  config.headers = { ...config.headers, 'x-internal-secret': INTERNAL_API_SECRET };
 };
 
 /**

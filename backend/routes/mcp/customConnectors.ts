@@ -38,17 +38,24 @@ const sanitizeCustomMCP = (mcp: any) => {
 };
 
 const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
+// Hop-by-hop / framing headers the proxy and HTTP client own.
+const RESERVED_HEADER = /^(host|content-length|transfer-encoding|connection|keep-alive|upgrade|te|trailer|proxy-.*)$/i;
+// Visible Latin-1 plus space/tab: what an HTTP header value can carry.
+const HEADER_VALUE = /^[\t\x20-\x7e\x80-\xff]*$/;
+const MAX_HEADERS_BYTES = 8192;
 
 // undefined = absent, null = invalid.
 const parseHeaders = (headers: unknown): Record<string, string> | undefined | null => {
   if (headers === undefined) return undefined;
   if (typeof headers !== 'object' || headers === null || Array.isArray(headers)) return null;
   const out: Record<string, string> = {};
+  let size = 0;
   for (const [name, value] of Object.entries(headers)) {
-    if (!HEADER_NAME.test(name) || typeof value !== 'string' || /[\r\n\0]/.test(value)) return null;
+    if (!HEADER_NAME.test(name) || RESERVED_HEADER.test(name) || typeof value !== 'string' || !HEADER_VALUE.test(value)) return null;
+    size += name.length + value.length;
     out[name] = value;
   }
-  return out;
+  return size > MAX_HEADERS_BYTES ? null : out;
 };
 
 const isHttpUrl = (url: string): boolean => {
@@ -87,7 +94,7 @@ export const addCustomMCPRoute = async (
     return reply.code(400).send({ error: 'URL must start with http:// or https://' });
   }
   if (headers === null) {
-    return reply.code(400).send({ error: 'Headers must be name/value text pairs' });
+    return reply.code(400).send({ error: 'Headers must be text name/value pairs (Latin-1, 8 KB in total; no Host, Content-Length, Connection, Upgrade or Proxy-* headers)' });
   }
 
   const id = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
@@ -138,7 +145,7 @@ export const updateCustomMCPRoute = async (
     return reply.code(400).send({ error: 'URL must start with http:// or https://' });
   }
   if (headers === null) {
-    return reply.code(400).send({ error: 'Headers must be name/value text pairs' });
+    return reply.code(400).send({ error: 'Headers must be text name/value pairs (Latin-1, 8 KB in total; no Host, Content-Length, Connection, Upgrade or Proxy-* headers)' });
   }
 
   const urlChanged = url !== undefined && url !== existing.url;

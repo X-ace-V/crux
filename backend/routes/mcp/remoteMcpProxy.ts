@@ -7,7 +7,9 @@
 // The upstream URL is resolved server-side from the :mcpId path via the static
 // MCP auth config — never from a request header — so this can't be turned into
 // an open forward proxy. opencode forwards the Authorization header it was
-// configured with; we pass it straight through to the upstream.
+// configured with; we pass it straight through to the upstream, together with
+// that MCP's own saved headers (custom connectors), looked up by :mcpId. The
+// guard requires INTERNAL_API_SECRET here, since the proxy can now use them.
 
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import axios from 'axios';
@@ -24,13 +26,15 @@ const resolveUpstreamUrl = (mcpId: string): string | null => {
 };
 
 const pickForwardHeaders = (req: FastifyRequest): Record<string, string> => {
+  const { mcpId } = req.params as { mcpId: string };
   const out: Record<string, string> = {};
+  for (const [name, value] of Object.entries(getMCPAuthConfig(mcpId)?.headers || {})) out[name.toLowerCase()] = value;
   const accept = req.headers['accept'];
-  out['Accept'] = (typeof accept === 'string' && accept) || 'application/json, text/event-stream';
-  if (req.headers['content-type']) out['Content-Type'] = req.headers['content-type'] as string;
-  if (req.headers['authorization']) out['Authorization'] = req.headers['authorization'] as string;
-  if (req.headers['mcp-session-id']) out['mcp-session-id'] = req.headers['mcp-session-id'] as string;
-  if (req.headers['mcp-protocol-version']) out['mcp-protocol-version'] = req.headers['mcp-protocol-version'] as string;
+  out['accept'] = (typeof accept === 'string' && accept) || 'application/json, text/event-stream';
+  for (const name of ['content-type', 'authorization', 'mcp-session-id', 'mcp-protocol-version']) {
+    const value = req.headers[name];
+    if (typeof value === 'string' && value) out[name] = value;
+  }
   return out;
 };
 

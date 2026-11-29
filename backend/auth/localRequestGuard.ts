@@ -15,9 +15,6 @@ import { validateLocalToken, attachLocalIdentity } from './localTokenValidator.j
 
 const NO_AUTH_ROUTES = new Set([
   '/api/health',
-  // opencode -> remote MCP sanitizing proxy: carries the upstream's Bearer, not ours,
-  // and resolves the upstream from static config, so it holds nothing of ours.
-  '/api/mcp-proxy/:mcpId',
 ]);
 
 // OAuth providers redirect the user's browser here, so no install token rides
@@ -41,10 +38,11 @@ const EXTENSION_ROUTES = new Set([
 ]);
 const isExtensionRoute = (route: string): boolean => route.startsWith('/agent/') || EXTENSION_ROUTES.has(route);
 
-// Called by opencode (custom plugin tools, its MCP client for the Chrome bridge),
-// which gets INTERNAL_API_SECRET in its env / MCP headers instead of the install token.
+// Called by opencode (custom plugin tools, its MCP client for the Chrome bridge and
+// the remote MCP proxy, which adds that MCP's saved headers), which gets
+// INTERNAL_API_SECRET in its env / MCP headers instead of the install token.
 const isInternalSecretRoute = (route: string): boolean =>
-  route === '/api/chrome-mcp' || route.startsWith('/api/internal/');
+  route === '/api/chrome-mcp' || route === '/api/mcp-proxy/:mcpId' || route.startsWith('/api/internal/');
 
 // Electron renderer sends no Origin (file://) or the Vite dev origin; any localhost
 // port is fine in dev. Chrome extensions are pinned to our ID (config.ts). Parsed,

@@ -133,7 +133,9 @@ const guardChecks = async (token: string) => {
   check('health open', (await hit('/api/health')) === 200);
   // Crux is free: no paywall in front of the real chat route (empty body -> 400 validation).
   check('token + POST /api/chat -> 400, not 402', (await hit('/api/chat', bearer, 'POST')) === 400);
-  check('mcp-proxy open (forwards upstream auth)', (await hit('/api/mcp-proxy/x')) === 200);
+  check('mcp-proxy without internal secret -> 401', (await hit('/api/mcp-proxy/x')) === 401);
+  check('mcp-proxy with internal secret -> 200', (await hit('/api/mcp-proxy/x', { 'x-internal-secret': 'i'.repeat(64) })) === 200);
+  check('mcp-proxy with the install token only -> 401', (await hit('/api/mcp-proxy/x', { authorization: `Bearer ${'a'.repeat(64)}` })) === 401);
 
   // Host allowlist (DNS rebinding)
   for (const bad of ['evil.example', `evil.example:${port}`, '127.0.0.1:1', `127.0.0.1.nip.io:${port}`, '127.0.0.1']) {
