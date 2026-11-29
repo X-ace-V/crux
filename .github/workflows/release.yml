@@ -1,48 +1,110 @@
 # .github/workflows/release.yml
-# Builds and publishes the Crux desktop app on tag push (v*).
+# Builds Crux for macOS arm64 + Windows x64 and publishes a GitHub Release on
+# THIS repository (${{ github.repository }}). Installed apps auto-update from it
+# (desktop/package.json build.publish → X-ace-V/crux).
 #
-# Trigger: push a tag like v0.0.1 — `git tag v0.0.1 && git push --follow-tags`.
-# Outputs: .exe (Windows) and .dmg / .zip (macOS) uploaded to GitHub Releases
-#          on the same repo. electron-updater on installed apps polls Releases
-#          and silently downloads the new version.
+# Cut a release: `node scripts/release.mjs patch` (bumps desktop/package.json,
+# commits, tags vX.Y.Z), then push the branch and the tag.
 #
-# Required repo secrets (Settings → Secrets and variables → Actions):
-#   GH_TOKEN           — Personal Access Token with `repo` scope. Used to
-#                        upload release artifacts. Generate at github.com/settings/tokens.
-#   MAC_CSC_LINK        — base64 of your "Developer ID Application" .p12 export
-#                        (Keychain Access → export identity → set a password →
-#                        `base64 -i cert.p12 | pbcopy`). macOS signing only.
-#   MAC_CSC_KEY_PASSWORD — the password you set when exporting that .p12.
-#   APPLE_ID            — Apple ID email used for notarization.
-#   APPLE_APP_SPECIFIC_PASSWORD — app-specific password (account.apple.com →
-#                        Sign-In & Security → App-Specific Passwords).
-#   APPLE_TEAM_ID       — Developer Team ID (QP4SWP952W).
+# Repo secrets (Settings → Secrets and variables → Actions). All optional: without
+# the Apple ones the mac build is unsigned (fine for forks / testing, but it will
+# not auto-update existing installs and Gatekeeper blocks it on first open).
+#   MAC_CSC_LINK                 base64 of the "Developer ID Application" .p12
+#                                (`base64 -i cert.p12 | pbcopy`)
+#   MAC_CSC_KEY_PASSWORD         password of that .p12
+#   APPLE_ID                     Apple ID email used for notarization
+#   APPLE_APP_SPECIFIC_PASSWORD  app-specific password for that Apple ID
+#   APPLE_TEAM_ID                Apple Developer Team ID
+#   WIN_CSC_LINK                 base64 .pfx Windows code-signing cert (unsigned if unset)
+#   WIN_CSC_KEY_PASSWORD         password of that .pfx
+#   CRUX_RELEASES_TOKEN          fine-grained PAT with Contents: read/write on
+#                                X-ace-V/crux-releases. Only for the bridge below.
+#
+# Bridge (once): installs from before the move poll X-ace-V/crux-releases. Run
+# this workflow manually with `bridge_to_crux_releases` ticked to also publish
+# the same files there; those installs update to this version, whose updater
+# points at X-ace-V/crux. Requires the mac signing secrets (Squirrel.Mac only
+# accepts an update signed by the same team).
 
 name: Release
 
 on:
   push:
-    tags:
-      - 'v*'
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to build and publish, e.g. v0.3.0
+        required: true
+        type: string
+      bridge_to_crux_releases:
+        description: Also publish to X-ace-V/crux-releases (moves old installs over)
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
+  BRIDGE: ${{ inputs.bridge_to_crux_releases && 'true' || 'false' }}
 
 jobs:
-  release:
+  build:
     strategy:
       fail-fast: false
-      # Serialize the platform builds. Run in parallel, each platform's
-      # electron-builder independently creates its OWN draft release for the tag
-      # (a race — neither sees the other's draft yet), leaving two drafts with the
-      # same tag. The promote job then resolves two release IDs and builds an
-      # invalid URL. Serialized, the first build creates the draft and the second
-      # reuses it, so exactly one draft carries both platforms' assets.
-      max-parallel: 1
       matrix:
-        os: [windows-latest, macos-latest]
+        include:
+          - name: mac-arm64
+            os: macos-latest
+            builder_args: --mac --arm64
+            files: |
+              desktop/release/Crux-arm64.dmg
+              desktop/release/Crux-arm64.dmg.blockmap
+              desktop/release/*-arm64-mac.zip
+              desktop/release/*-arm64-mac.zip.blockmap
+              desktop/release/latest-mac.yml
+          - name: win-x64
+            os: windows-latest
+            builder_args: --win --x64
+            files: |
+              desktop/release/Crux-Setup.exe
+              desktop/release/Crux-Setup.exe.blockmap
+              desktop/release/latest.yml
     runs-on: ${{ matrix.os }}
-
+    env:
+      MAC_SIGNING: ${{ secrets.MAC_CSC_LINK != '' && secrets.MAC_CSC_KEY_PASSWORD != '' && secrets.APPLE_ID != '' && secrets.APPLE_APP_SPECIFIC_PASSWORD != '' && secrets.APPLE_TEAM_ID != '' }}
+      WIN_SIGNING: ${{ secrets.WIN_CSC_LINK != '' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v5
+        with:
+          ref: ${{ env.TAG }}
+
+      - name: Tag matches desktop version
+        shell: bash
+        run: |
+          VERSION=$(node -p "require('./desktop/package.json').version")
+          if [ "v$VERSION" != "$TAG" ]; then
+            echo "::error::tag $TAG does not match desktop/package.json version $VERSION"
+            exit 1
+          fi
+
+      - name: Mac signing check
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          if [ "$MAC_SIGNING" != "true" ]; then
+            if [ "$BRIDGE" = "true" ]; then
+              echo "::error::bridge_to_crux_releases needs the mac signing + notarization secrets"
+              exit 1
+            fi
+            echo "::warning::Apple signing secrets not set: building an unsigned, un-notarized mac app"
+          fi
 
       - name: Setup Node.js
         uses: actions/setup-node@v5
@@ -61,36 +123,22 @@ jobs:
           npm config set fetch-retry-mintimeout 20000
           npm config set fetch-retry-maxtimeout 120000
 
-      - name: Install backend dependencies
-        working-directory: backend
+      - name: Install dependencies
         shell: bash
         run: |
-          for attempt in 1 2 3; do
-            npm ci && exit 0
-            echo "::warning::backend npm ci attempt $attempt failed; retrying after backoff"
-            sleep $((attempt * 20))
+          for dir in backend desktop; do
+            ok=0
+            for attempt in 1 2 3; do
+              (cd "$dir" && npm ci) && { ok=1; break; }
+              echo "::warning::$dir npm ci attempt $attempt failed; retrying"
+              sleep $((attempt * 20))
+            done
+            [ "$ok" = 1 ] || { echo "::error::$dir npm ci failed after 3 attempts"; exit 1; }
           done
-          echo "::error::backend npm ci failed after 3 attempts"
-          exit 1
 
-      - name: Install frontend dependencies
-        working-directory: desktop
-        shell: bash
-        run: |
-          for attempt in 1 2 3; do
-            npm ci && exit 0
-            echo "::warning::frontend npm ci attempt $attempt failed; retrying after backoff"
-            sleep $((attempt * 20))
-          done
-          echo "::error::frontend npm ci failed after 3 attempts"
-          exit 1
-
-      # electron-builder downloads NSIS / app-builder / electron binaries from
-      # GitHub releases on first build and stashes them in a per-OS cache dir.
-      # Persisting that cache across runs avoids the GitHub-release-download
-      # flakes that have killed past tag releases (e.g. EOF mid-download of
-      # nsis-resources-3.4.1.7z). Only the path matching the runner OS exists;
-      # actions/cache silently ignores the others.
+      # electron-builder downloads NSIS / app-builder / electron binaries on first
+      # build; caching them avoids GitHub-download flakes. Only the path for the
+      # runner OS exists; actions/cache ignores the others.
       - name: Cache electron-builder downloads
         uses: actions/cache@v5
         with:
@@ -102,14 +150,11 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-electron-builder-
 
-      # electron-builder imports CSC_LINK into its own *temporary* keychain to
-      # sign the .app, then tears it down. The notarize-dmg.cjs hook runs a plain
-      # `security find-identity` against the default search list, so it can't see
-      # that temp keychain — hence "No Developer ID Application identity found".
-      # Import the cert into a dedicated keychain on the search list so the hook
-      # (and any standalone `security`/`codesign` call) finds the identity.
+      # electron-builder imports CSC_LINK into a temporary keychain and tears it
+      # down; build/notarize-dmg.cjs runs a plain `security find-identity`, so put
+      # the identity in a keychain on the search list.
       - name: Import code-signing certificate (macOS)
-        if: matrix.os == 'macos-latest'
+        if: runner.os == 'macOS' && env.MAC_SIGNING == 'true'
         shell: bash
         env:
           MAC_CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
@@ -125,59 +170,131 @@ jobs:
             -P "$MAC_CSC_KEY_PASSWORD" -T /usr/bin/codesign -T /usr/bin/security
           security set-key-partition-list -S apple-tool:,apple:,codesign: \
             -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
-          # Prepend our keychain to the user search list (keep the login keychain).
+          # shellcheck disable=SC2046 # one keychain path per word
           security list-keychains -d user -s "$KEYCHAIN" \
             $(security list-keychains -d user | sed s/\"//g)
           rm -f "$RUNNER_TEMP/certificate.p12"
 
-      - name: Build and publish to GitHub Releases
+      # Builds backend bundle + opencode binary + AX helper (mac) + renderer +
+      # native modules, then packages. Publishing happens in the publish job.
+      - name: Build
         shell: bash
         working-directory: desktop
-        # Retry up to 3x with backoff. electron-builder pulls several
-        # transitive binaries from GitHub releases at build time; a single
-        # EOF/timeout on any of them aborts the whole job, so a soft retry
-        # is the cheapest hedge against tagged-release downtime.
         run: |
+          EXTRA=""
+          # Unsigned: drop any partial credentials so nothing half-signs.
+          if [ "$RUNNER_OS" = "macOS" ] && [ "$MAC_SIGNING" != "true" ]; then
+            unset CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID
+            export CSC_IDENTITY_AUTO_DISCOVERY=false
+            EXTRA="-c.mac.notarize=false"
+          fi
+          if [ "$RUNNER_OS" = "Windows" ] && [ "$WIN_SIGNING" != "true" ]; then
+            unset CSC_LINK CSC_KEY_PASSWORD
+            export CSC_IDENTITY_AUTO_DISCOVERY=false
+          fi
+          npm run electron:prepare
+          # electron-builder fetches helper binaries from GitHub; retry flakes.
           for attempt in 1 2 3; do
-            npm run electron:build && exit 0
-            echo "::warning::electron:build attempt $attempt failed; retrying after backoff"
+            npx electron-builder ${{ matrix.builder_args }} --publish never $EXTRA && exit 0
+            echo "::warning::electron-builder attempt $attempt failed; retrying"
             sleep $((attempt * 30))
           done
-          echo "::error::electron:build failed after 3 attempts"
+          echo "::error::electron-builder failed after 3 attempts"
           exit 1
         env:
-          GH_TOKEN: ${{ secrets.GH_TOKEN }}
-          # macOS code-signing cert (.p12). Empty on Windows so the Windows job
-          # never tries to sign with the macOS cert (it stays unsigned for now).
-          CSC_LINK: ${{ matrix.os == 'macos-latest' && secrets.MAC_CSC_LINK || '' }}
-          CSC_KEY_PASSWORD: ${{ matrix.os == 'macos-latest' && secrets.MAC_CSC_KEY_PASSWORD || '' }}
-          # Notarization creds — used by electron-builder for the .app (notarize:true)
-          # and by the afterAllArtifactBuild hook for the .dmg.
-          APPLE_ID: ${{ matrix.os == 'macos-latest' && secrets.APPLE_ID || '' }}
-          APPLE_APP_SPECIFIC_PASSWORD: ${{ matrix.os == 'macos-latest' && secrets.APPLE_APP_SPECIFIC_PASSWORD || '' }}
-          APPLE_TEAM_ID: ${{ matrix.os == 'macos-latest' && secrets.APPLE_TEAM_ID || '' }}
-          # Windows stays unsigned (no Windows cert yet); macOS signs via CSC_LINK.
-          CSC_IDENTITY_AUTO_DISCOVERY: ${{ matrix.os == 'windows-latest' && 'false' || 'true' }}
+          CSC_LINK: ${{ runner.os == 'macOS' && secrets.MAC_CSC_LINK || secrets.WIN_CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ runner.os == 'macOS' && secrets.MAC_CSC_KEY_PASSWORD || secrets.WIN_CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ runner.os == 'macOS' && secrets.APPLE_ID || '' }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ runner.os == 'macOS' && secrets.APPLE_APP_SPECIFIC_PASSWORD || '' }}
+          APPLE_TEAM_ID: ${{ runner.os == 'macOS' && secrets.APPLE_TEAM_ID || '' }}
 
-  # Drafts publish only when both platform builds succeed.
-  promote:
-    needs: release
+      - name: Verify AX helper is signed (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          HELPER=desktop/release/mac-arm64/Crux.app/Contents/Resources/bin/crux-ax-snapshot
+          test -x "$HELPER"
+          codesign --verify --strict --verbose=2 "$HELPER"
+          codesign -dv "$HELPER" 2>&1 | grep -E "Authority|TeamIdentifier|flags" || true
+
+      - name: Upload build
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: ${{ matrix.files }}
+          if-no-files-found: error
+          retention-days: 7
+
+  extension:
     runs-on: ubuntu-latest
     steps:
-      - name: Flip draft to published
-        # gh release edit can't find drafts by tag (the by-tag API endpoint omits drafts).
-        # List all releases (includes drafts) to get the ID, then PATCH draft=false.
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.TAG }}
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: Crux-Browser-Extension-UI/package-lock.json
+      - name: Build
+        working-directory: Crux-Browser-Extension-UI
         run: |
-          # head -1 is defensive: with max-parallel:1 there is exactly one draft,
-          # but if two ever slip through, publish one rather than crashing on a
-          # multi-line RELEASE_ID (which produced an invalid PATCH URL before).
-          RELEASE_ID=$(gh api "repos/X-ace-V/crux-releases/releases" \
-            --jq ".[] | select(.tag_name == \"${{ github.ref_name }}\") | .id" | head -1)
-          if [ -z "$RELEASE_ID" ]; then
-            echo "::error::No draft release found for ${{ github.ref_name }}"
+          npm ci
+          npm run build
+      - name: Committed bundle matches source
+        run: |
+          git diff --exit-code -- Crux-Browser-MCP
+          test -z "$(git status --porcelain -- Crux-Browser-MCP)"
+      - name: Zip
+        run: zip -qr "crux-browser-extension-$TAG.zip" Crux-Browser-MCP -x '*.DS_Store'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: extension
+          path: crux-browser-extension-${{ env.TAG }}.zip
+          if-no-files-found: error
+          retention-days: 7
+
+  # Uploads everything to a draft, then publishes it, so a release only goes
+  # live (and reaches the auto-updater) once every file is there.
+  publish:
+    needs: [build, extension]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+
+      - name: List files
+        run: ls -la out
+
+      - name: Publish to ${{ github.repository }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          if gh release view "$TAG" --repo "$REPO" > /dev/null 2>&1; then
+            gh release upload "$TAG" out/* --repo "$REPO" --clobber
+          else
+            gh release create "$TAG" out/* --repo "$REPO" --draft --verify-tag \
+              --title "Crux $TAG" --generate-notes
+          fi
+          gh release edit "$TAG" --repo "$REPO" --draft=false --latest
+
+      - name: Bridge to X-ace-V/crux-releases
+        if: env.BRIDGE == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.CRUX_RELEASES_TOKEN }}
+          REPO: X-ace-V/crux-releases
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::CRUX_RELEASES_TOKEN secret is not set"
             exit 1
           fi
-          gh api --method PATCH "repos/X-ace-V/crux-releases/releases/$RELEASE_ID" \
-            -F draft=false -f make_latest=true
-        env:
-          GH_TOKEN: ${{ secrets.GH_TOKEN }}
+          NOTES="Crux has moved to https://github.com/${{ github.repository }}. This update switches the app's updater there."
+          if gh release view "$TAG" --repo "$REPO" > /dev/null 2>&1; then
+            gh release upload "$TAG" out/* --repo "$REPO" --clobber
+          else
+            gh release create "$TAG" out/* --repo "$REPO" --draft --title "Crux $TAG" --notes "$NOTES"
+          fi
+          gh release edit "$TAG" --repo "$REPO" --draft=false --latest
