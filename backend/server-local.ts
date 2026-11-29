@@ -36,7 +36,7 @@ import { loadMCPAuthConfigs } from './services/mcp/mcpAuth.js';
 
 
 
-import { ensureEncryptionKey } from './lib/encryption.js';
+import { ensureEncryptionKey, verifyEncryptionKeyCheck } from './lib/encryption.js';
 import { guardLocalRequest, isAllowedCorsOrigin, LOCAL_SERVER_OPTIONS } from './auth/localRequestGuard.js';
 import { createLogger } from './utils/logger.js';
 import { GLOBAL_RATE_LIMIT, rateLimitKeyGenerator } from './middleware/rateLimit.js';
@@ -156,6 +156,7 @@ warmUpLiveAssist();
 // desktop/electron/encryption-key.js); fail fast if it is missing.
 ensureEncryptionKey();
 ensureCruxRootDir();
+verifyEncryptionKeyCheck(CRUX_DATA_DIR);
 loadMCPAuthConfigs();
 // Reclaim ports held by zombie opencode children from a prior crashed run
 // before any new session tries to allocate.

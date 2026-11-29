@@ -73,7 +73,8 @@ const mergeAuthData = (
 ): StoredConnectorAuthData => {
   if (!existing) return next;
   const decoded = safeDecrypt(existing);
-  if (!decoded) return next;
+  // Never replace saved auth we can't read (it would be lost for good); disconnect clears it.
+  if (!decoded) throw new Error('Saved auth data for this connector cannot be decrypted; disconnect it and connect again');
   return {
     ...decoded,
     ...next,

@@ -49,6 +49,7 @@ const buildMcpInfo = (
 
   if (username && isCustomMCP(username, id)) {
     mcpInfo.isCustom = true;
+    if (MCP_AUTH_CONFIGS[id]?.secretsLocked) mcpInfo.secretsLocked = true;
   }
 
   // Google Workspace = BYOK; the UI uses these flags to swap the Connect

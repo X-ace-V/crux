@@ -39,6 +39,8 @@ export interface MCPInfo {
   hasByok?: boolean;
   // Last OAuth failure for this connector (cleared when a new sign-in starts).
   authError?: string;
+  // Custom MCP whose saved env/headers can't be decrypted with this ENCRYPTION_KEY.
+  secretsLocked?: boolean;
 }
 
 // ── Auth Types ──
@@ -56,6 +58,7 @@ export interface MCPAuthConfig {
   // Extra HTTP headers for a remote MCP (custom connectors), e.g. Authorization.
   headers?: Record<string, string>;
   isCustom?: boolean;
+  secretsLocked?: boolean;
   authorizationUrl?: string;
   tokenUrl?: string;
   scopes?: string[];
@@ -75,6 +78,8 @@ export interface CustomMCPConfig {
   command?: string[];
   env?: Record<string, string>;
   headers?: Record<string, string>;
+  /** Saved secrets blob that could not be decrypted; written back as is until new secrets replace it. */
+  lockedSecrets?: string;
   isCustom: true;
   addedAt: string;
 }

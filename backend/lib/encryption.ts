@@ -3,6 +3,8 @@
 // Uses Node.js built-in crypto — zero external dependencies
 
 import crypto from 'crypto';
+import fs from 'fs';
+import path from 'path';
 import { createLogger } from '../utils/logger.js';
 import { backendSecret } from '../config/env.js';
 
@@ -102,4 +104,30 @@ export const decrypt = (encrypted: string): string => {
   ]);
 
   return decrypted.toString('utf8');
+};
+
+// A wrong (but well-formed) key would make every saved secret unreadable, and the next save of a
+// store would replace what it can't read. So the data dir remembers HMAC(key, label) from the first
+// boot, and a later boot with a different key refuses to start.
+export const verifyEncryptionKeyCheck = (dataDir: string): void => {
+  const file = path.join(dataDir, '.system', 'key-check');
+  const expected = crypto.createHmac('sha256', getKey()).update('crux-key-check').digest('hex');
+  let stored: string;
+  try {
+    stored = fs.readFileSync(file, 'utf8').trim();
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+    fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(file, expected, { mode: 0o600, flag: 'wx' });
+    log.info('Encryption key check created');
+    return;
+  }
+  const match = stored.length === expected.length && crypto.timingSafeEqual(Buffer.from(stored), Buffer.from(expected));
+  if (!match) {
+    throw new Error(
+      `ENCRYPTION_KEY does not match the key this data folder was set up with (${dataDir}). ` +
+      `Saved connector, channel and MCP secrets cannot be read with it, so Crux will not start. ` +
+      `Restore the original key. To start over anyway (secrets saved under the old key stay unreadable), delete ${file}.`
+    );
+  }
 };

@@ -247,11 +247,13 @@ const loadStoredCustomMCPs = (username: string): Record<string, CustomMCPConfig>
     const { secrets, env, clientId, clientSecret, ...rest } = row;
     if (env || clientId || clientSecret || rest.authType === 'custom_oauth') hasPlaintext = true;
     let decrypted: { env?: Record<string, string>; headers?: Record<string, string> } = {};
+    let lockedSecrets: string | undefined;
     if (secrets) {
-      try { decrypted = JSON.parse(decrypt(secrets)); } catch { log.warn(`Could not decrypt secrets of custom MCP ${id}`); }
+      try { decrypted = JSON.parse(decrypt(secrets)); } catch { lockedSecrets = secrets; log.warn(`Could not decrypt secrets of custom MCP ${id}`); }
     }
     configs[id] = {
       ...rest,
+      ...(lockedSecrets ? { lockedSecrets } : {}),
       authType: rest.authType === 'custom_oauth' ? 'none' : rest.authType,
       ...(decrypted.env || env ? { env: decrypted.env || env } : {}),
       ...(decrypted.headers ? { headers: decrypted.headers } : {}),
@@ -271,8 +273,10 @@ const loadStoredCustomMCPs = (username: string): Record<string, CustomMCPConfig>
 const saveStoredCustomMCPs = (username: string, customMcpConfigs: Record<string, CustomMCPConfig>): void => {
   const userPaths = getUserPaths(username);
   const rows: Record<string, StoredCustomMCP> = {};
-  for (const [id, { env, headers, ...rest }] of Object.entries(customMcpConfigs)) {
-    rows[id] = env || headers ? { ...rest, secrets: encrypt(JSON.stringify({ env, headers })) } : rest;
+  for (const [id, { env, headers, lockedSecrets, ...rest }] of Object.entries(customMcpConfigs)) {
+    // New env/headers replace a locked blob; otherwise it is kept verbatim (never dropped).
+    const secrets = env || headers ? encrypt(JSON.stringify({ env, headers })) : lockedSecrets;
+    rows[id] = secrets ? { ...rest, secrets } : rest;
   }
   writeJSONAtomic(userPaths.customMcpsPath, rows, 0o600);
 };
@@ -288,6 +292,7 @@ const toRuntimeMcpAuthConfig = (customMcpConfig: CustomMCPConfig): MCPAuthConfig
     env: customMcpConfig.env,
     headers: customMcpConfig.headers,
     isCustom: true,
+    ...(customMcpConfig.lockedSecrets ? { secretsLocked: true } : {}),
   };
 };
 

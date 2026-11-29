@@ -32,8 +32,9 @@ const namesOnly = (values?: Record<string, string>) =>
   Object.entries(values || {}).map(([name, value]) => ({ name, set: !!value }));
 
 const sanitizeCustomMCP = (mcp: any) => {
-  const { command, env, headers, ...rest } = mcp;
-  return { ...rest, env: namesOnly(env), headers: namesOnly(headers) };
+  const { command, env, headers, lockedSecrets, ...rest } = mcp;
+  // Saved env/headers exist but can't be decrypted with this ENCRYPTION_KEY.
+  return { ...rest, env: namesOnly(env), headers: namesOnly(headers), secretsLocked: !!lockedSecrets };
 };
 
 const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;

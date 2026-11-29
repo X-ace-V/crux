@@ -62,9 +62,11 @@ const CustomMCPRow = ({ mcp, status, onEdit, onConnect, connecting, onRefresh, o
             </FadeClip>
           </span>
           <span className="text-xs text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi">
-            {isConnected
-              ? toolCount > 0 ? `${toolCount} tools available` : "Connected"
-              : "Not connected"}
+            {mcp.secretsLocked
+              ? "Saved headers can't be decrypted. Edit to enter them again."
+              : isConnected
+                ? toolCount > 0 ? `${toolCount} tools available` : "Connected"
+                : "Not connected"}
           </span>
         </div>
       </div>

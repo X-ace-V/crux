@@ -433,6 +433,8 @@ export interface MCPFullInfo {
   requiresExtension?: boolean;
   setupInstructions?: string;
   isCustom?: boolean;
+  // Custom MCP whose saved headers/env can't be decrypted (ENCRYPTION_KEY changed).
+  secretsLocked?: boolean;
   // BYOK-aware connectors (Google Workspace today): per-service capability
   // map populated by backend preflight after OAuth.
   byokRequired?: boolean;

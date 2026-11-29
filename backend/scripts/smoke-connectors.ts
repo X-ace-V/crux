@@ -232,6 +232,47 @@ const main = async () => {
   check('OAuth custom MCP registration sends the access token', added.find((b) => b.name === 'oauth-mcp')?.config?.headers?.Authorization === 'Bearer oauth-access-token');
   check('custom-mcps.json 0600 after writes', mode(legacyFile) === 0o600);
 
+  // ── Wrong ENCRYPTION_KEY: an undecryptable secret is never dropped ──
+  const foreignKey = crypto.randomBytes(32);
+  const foreignEncrypt = (text: string) => {
+    const iv = crypto.randomBytes(12);
+    const c = crypto.createCipheriv('aes-256-gcm', foreignKey, iv);
+    const ct = Buffer.concat([c.update(text, 'utf8'), c.final()]);
+    return [iv, c.getAuthTag(), ct].map((b) => b.toString('base64')).join(':');
+  };
+  const lockedBlob = foreignEncrypt(JSON.stringify({ headers: { 'X-Api-Key': 'k1-only' } }));
+  const rowsOnDisk = JSON.parse(fs.readFileSync(legacyFile, 'utf-8'));
+  rowsOnDisk.locked = { id: 'locked', name: 'Locked', type: 'remote', url: `${fakeBase}/l`, authType: 'none', secrets: lockedBlob, isCustom: true, addedAt: '2026-01-01T00:00:00.000Z' };
+  fs.writeFileSync(legacyFile, JSON.stringify(rowsOnDisk));
+  check('undecryptable custom MCP secrets -> secretsLocked in GET', (await req('GET', '/api/mcp/custom')).body.mcps.find((m: any) => m.id === 'locked')?.secretsLocked === true);
+  initCustomMCPs(slug);
+  check('locked custom MCP flagged in /mcp/all', (await listed('locked'))?.secretsLocked === true);
+  const afterLock = await req('POST', '/api/mcp/custom', { name: 'After Lock', url: `${fakeBase}/x`, headers: { X: '1' } });
+  check('saving another custom MCP keeps the locked blob verbatim', afterLock.status === 200 && JSON.parse(fs.readFileSync(legacyFile, 'utf-8')).locked?.secrets === lockedBlob);
+  const { upsertMcpConnection, getMcpConnection } = await import('../services/storage/database.js');
+  const lockedAuth = foreignEncrypt(JSON.stringify({ credentials: { apiKey: 'k1-pat' } }));
+  runDbContextSync(slug, () => upsertMcpConnection({ connectorId: 'github', connected: true, connectedAt: null, authDataEnc: lockedAuth }));
+  let mergeErr = '';
+  try { await runWithUserDb(slug, () => saveConnectorAuthData(userId, 'github', { credentials: { apiKey: 'k2-pat' } })); } catch (e) { mergeErr = String(e); }
+  check('saving over undecryptable connector auth throws and keeps the blob', !!mergeErr && (await runWithUserDb(slug, async () => getMcpConnection('github')))?.authDataEnc === lockedAuth);
+
+  // Key check: seeded under K1, a boot with K2 refuses to start.
+  const { execFileSync } = await import('child_process');
+  const keyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'crux-smoke-key-'));
+  const bootWith = (key: string): { ok: boolean; out: string } => {
+    const code = `import('./lib/encryption.ts').then((m) => { m.verifyEncryptionKeyCheck(${JSON.stringify(keyDir)}); console.log('BOOT_OK'); })`;
+    try {
+      const out = execFileSync(process.execPath, ['--import', 'tsx', '-e', code], { cwd: process.cwd(), env: { ...process.env, ENCRYPTION_KEY: key, CRUX_DATA_DIR: keyDir }, encoding: 'utf8', stdio: 'pipe' });
+      return { ok: out.includes('BOOT_OK'), out };
+    } catch (e: any) { return { ok: false, out: String(e.stderr || e) }; }
+  };
+  const k1 = '1'.repeat(64), k2 = '2'.repeat(64);
+  check('first boot under K1 writes .system/key-check 0600', bootWith(k1).ok && mode(path.join(keyDir, '.system', 'key-check')) === 0o600);
+  check('second boot under K1 starts', bootWith(k1).ok);
+  const wrong = bootWith(k2);
+  check('boot under K2 refuses with a clear error', !wrong.ok && wrong.out.includes('ENCRYPTION_KEY does not match'));
+  fs.rmSync(keyDir, { recursive: true, force: true });
+
   await app.close();
   fake.close();
   if (failed) {
