@@ -85,8 +85,6 @@ export const BACKEND_ONLY_SECRETS = [
   'CRUX_LOCAL_TOKEN',
   'INTERNAL_API_SECRET',
   'OPENCODE_SERVER_PASSWORD',
-  'GITHUB_CLIENT_SECRET',
-  'GOOGLE_CLIENT_SECRET',
 ] as const;
 export type BackendSecret = typeof BACKEND_ONLY_SECRETS[number];
 

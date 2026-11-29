@@ -13,7 +13,7 @@ import { getActiveUsername } from '../storage/database.js';
 import { safeReadJSON, safeWriteJSON } from '../storage/storage.js';
 import { getAnySessionWithClient } from '../session/sessionManager.js';
 import { createLogger } from '../../utils/logger.js';
-import { backendSecret, PROJECT_ROOT, type BackendSecret } from '../../config/env.js';
+import { backendSecret, PROJECT_ROOT } from '../../config/env.js';
 import { resolveOpenComputerUseBinary } from './openComputerUseBinary.js';
 import type { GoogleCapabilityMap } from './googlePreflight.js';
 
@@ -42,11 +42,6 @@ type TokenExchangeResponse = {
 
 let runtimeMcpAuthConfigs: Record<string, MCPAuthConfig> = {};
 
-const PLATFORM_OAUTH_ENV_MAP: Record<string, { clientIdEnv: string; clientSecretEnv: BackendSecret }> = {
-  github: { clientIdEnv: 'GITHUB_CLIENT_ID', clientSecretEnv: 'GITHUB_CLIENT_SECRET' },
-  gmail:  { clientIdEnv: 'GOOGLE_CLIENT_ID', clientSecretEnv: 'GOOGLE_CLIENT_SECRET' },
-};
-
 const GOOGLE_CONNECTOR_ID = 'gmail';
 
 // Playwright MCP runs over stdio via npx. On Windows `npx` is a .cmd shim that
@@ -63,11 +58,10 @@ const BUILTIN_CONNECTORS: MCPAuthConfig[] = [
   {
     id: 'github',
     name: 'GitHub',
+    // GitHub's remote MCP server accepts a personal access token as
+    // `Authorization: Bearer <PAT>` (see remoteMcpAuthHeaders).
     url: 'https://api.githubcopilot.com/mcp/',
-    authType: 'custom_oauth',
-    authorizationUrl: 'https://github.com/login/oauth/authorize',
-    tokenUrl: 'https://github.com/login/oauth/access_token',
-    scopes: ['repo', 'read:org', 'read:user', 'workflow', 'project', 'gist', 'notifications', 'copilot'],
+    authType: 'api_key',
   },
   {
     id: 'notion',
@@ -86,10 +80,6 @@ const BUILTIN_CONNECTORS: MCPAuthConfig[] = [
     name: 'Canva',
     url: 'https://mcp.canva.com/mcp',
     authType: 'opencode_oauth',
-    // Canva's MCP OAuth only allowlists loopback redirect URIs (localhost is
-    // auto-approved); DCR + PKCE + callback run on the local backend's
-    // loopback address (see getOAuthCallbackUrl).
-    localOnly: true,
   },
   {
     id: 'excalidraw',
@@ -114,8 +104,6 @@ const BUILTIN_CONNECTORS: MCPAuthConfig[] = [
     authType: 'none',
     type: 'remote',
     requiresExtension: true,
-    // Drives the user's logged-in Chrome via the desktop extension bridge.
-    localOnly: true,
     setupInstructions: 'Install and open the Chrome extension to control your logged-in Chrome browser.',
   },
   {
@@ -153,10 +141,6 @@ const BUILTIN_CONNECTORS: MCPAuthConfig[] = [
     name: 'Computer Use',
     authType: 'none',
     type: 'local',
-    // Controls the user's apps via the OS accessibility layer. On a cloud
-    // container it would drive the container, not the user's PC — so never
-    // sync/run there.
-    localOnly: true,
     // open-computer-use (@qwen-code/open-computer-use): a prebuilt native MCP
     // server that speaks stdio MCP directly, so we spawn the platform binary
     // with `mcp` — no Node loader / ELECTRON_RUN_AS_NODE needed. App-scoped +
@@ -171,8 +155,6 @@ const BUILTIN_CONNECTORS: MCPAuthConfig[] = [
     name: 'Playwright',
     authType: 'none',
     type: 'local',
-    // Spawns a headless Playwright browser on the user's machine over stdio.
-    localOnly: true,
     command: PLAYWRIGHT_MCP_COMMAND,
     setupInstructions:
       'Browser automation via Playwright. Needs Node.js installed; the first connect runs `npx @playwright/mcp@latest`, which downloads the server (and browser binaries on first use) and may take a minute.',
@@ -180,30 +162,6 @@ const BUILTIN_CONNECTORS: MCPAuthConfig[] = [
 ];
 
 // ── Helpers ──
-
-const withPlatformOAuthSecrets = (connectorConfig: MCPAuthConfig): MCPAuthConfig => {
-  const platformSecretEnv = PLATFORM_OAUTH_ENV_MAP[connectorConfig.id];
-  if (!platformSecretEnv) {
-    return { ...connectorConfig };
-  }
-
-  const configWithSecrets: MCPAuthConfig = {
-    ...connectorConfig,
-    clientId: process.env[platformSecretEnv.clientIdEnv],
-    clientSecret: backendSecret(platformSecretEnv.clientSecretEnv),
-  };
-
-  if (
-    connectorConfig.authType === 'custom_oauth'
-    && (!configWithSecrets.clientId || !configWithSecrets.clientSecret)
-  ) {
-    log.warn(
-      `Missing env vars for ${connectorConfig.id}: ${platformSecretEnv.clientIdEnv} / ${platformSecretEnv.clientSecretEnv}`,
-    );
-  }
-
-  return configWithSecrets;
-};
 
 // Tamper-proof `state` for custom_oauth round-trips. Signing with
 // OAUTH_STATE_SECRET is what stops OAuth account fixation: an attacker cannot
@@ -278,62 +236,6 @@ const saveStoredCustomMCPs = (username: string, customMcpConfigs: Record<string,
   safeWriteJSON(userPaths.customMcpsPath, customMcpConfigs);
 };
 
-// ── Reachability classification (single source of truth for localOnly) ──
-//
-// A custom MCP is "machine-bound" (localOnly) when it can only ever run on the
-// user's own machine: stdio transport, or an HTTP/SSE URL whose host is
-// loopback / link-local / private-LAN / *.local. This flag only fed the
-// dropped cloud agent's filtering; T6 decides whether to keep it.
-
-/** Extract a lowercased hostname from a possibly scheme-less URL string. */
-const extractUrlHost = (rawUrl: string): string | null => {
-  const trimmed = rawUrl.trim();
-  if (!trimmed) return null;
-  try {
-    const hasScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed);
-    // URL.hostname strips IPv6 brackets, so "[::1]" → "::1".
-    const host = new URL(hasScheme ? trimmed : `http://${trimmed}`).hostname.toLowerCase();
-    return host || null;
-  } catch {
-    return null;
-  }
-};
-
-/** True for loopback, link-local, private-LAN, and *.local / *.localhost hosts. */
-const isLoopbackOrPrivateHost = (host: string): boolean => {
-  if (!host) return false;
-  // Hostnames
-  if (host === 'localhost' || host.endsWith('.localhost')) return true;
-  if (host.endsWith('.local')) return true;                  // mDNS / Bonjour
-  // IPv4
-  if (host === '0.0.0.0') return true;                       // unspecified / "all interfaces"
-  if (/^127\./.test(host)) return true;                      // 127.0.0.0/8 loopback
-  if (/^10\./.test(host)) return true;                       // 10.0.0.0/8 private
-  if (/^192\.168\./.test(host)) return true;                 // 192.168.0.0/16 private
-  if (/^172\.(1[6-9]|2\d|3[01])\./.test(host)) return true;  // 172.16.0.0/12 private
-  if (/^169\.254\./.test(host)) return true;                 // 169.254.0.0/16 link-local
-  // IPv6 (brackets already stripped by URL.hostname)
-  if (host === '::1' || host === '::') return true;          // loopback / unspecified
-  if (/^f[cd][0-9a-f]{2}:/i.test(host)) return true;         // fc00::/7 unique-local
-  if (/^fe80:/i.test(host)) return true;                     // fe80::/10 link-local
-  return false;
-};
-
-/** Whether a custom MCP is machine-bound (see above). */
-export const isMachineBoundCustomMCP = (cfg: {
-  type?: 'local' | 'remote';
-  command?: string[];
-  url?: string;
-}): boolean => {
-  if (cfg.command && cfg.command.length > 0) return true; // stdio
-  if (cfg.type === 'local') return true;
-  if (cfg.url) {
-    const host = extractUrlHost(cfg.url);
-    if (host && isLoopbackOrPrivateHost(host)) return true;
-  }
-  return false;
-};
-
 const toRuntimeMcpAuthConfig = (customMcpConfig: CustomMCPConfig): MCPAuthConfig => {
   return {
     id: customMcpConfig.id,
@@ -345,10 +247,6 @@ const toRuntimeMcpAuthConfig = (customMcpConfig: CustomMCPConfig): MCPAuthConfig
     clientSecret: customMcpConfig.clientSecret,
     command: customMcpConfig.command,
     env: customMcpConfig.env,
-    // Effective reachability: honor the user's stored choice, but re-OR with
-    // detection so a synced/legacy def whose loopback URL was mislabeled
-    // "public" can never be downgraded to cloud-capable on this device.
-    localOnly: customMcpConfig.localOnly === true || isMachineBoundCustomMCP(customMcpConfig),
   };
 };
 
@@ -359,7 +257,7 @@ const slugify = (name: string): string =>
 
 export const loadMCPAuthConfigs = (): void => {
   for (const connectorConfig of BUILTIN_CONNECTORS) {
-    runtimeMcpAuthConfigs[connectorConfig.id] = withPlatformOAuthSecrets(connectorConfig);
+    runtimeMcpAuthConfigs[connectorConfig.id] = { ...connectorConfig };
   }
 
   log.info(`Loaded ${BUILTIN_CONNECTORS.length} built-in MCP config(s)`);
@@ -394,9 +292,19 @@ export const requiresAuth = (mcpId: string): boolean => {
   return authType !== 'none' && authType !== 'mcp_url';
 };
 
-// For Google Workspace, the user supplies their own OAuth client (BYOK) so
-// they aren't gated by Crux's Google verification status. Other custom_oauth
-// connectors (GitHub) use the GITHUB_CLIENT_ID/SECRET env vars (T6 replaces with a PAT).
+// Bearer header for a remote MCP from what the user saved: the API key / PAT
+// (api_key, e.g. GitHub) or the OAuth access token (custom_oauth / opencode_oauth).
+export const remoteMcpAuthHeaders = async (
+  userId: string,
+  config: MCPAuthConfig,
+): Promise<Record<string, string> | undefined> => {
+  const creds = (await getConnectorAuthData(userId, config.id))?.credentials;
+  const token = config.authType === 'api_key' ? creds?.apiKey : creds?.accessToken;
+  return token ? { Authorization: `Bearer ${token}` } : undefined;
+};
+
+// Every OAuth client is the user's own: Google Workspace uses the BYOK keys
+// saved for it, custom MCPs carry the Client ID/Secret the user entered.
 const resolveOAuthCredentials = async (
   mcpId: string,
   userId?: string,
@@ -404,13 +312,10 @@ const resolveOAuthCredentials = async (
   const config = runtimeMcpAuthConfigs[mcpId];
   if (!config) return {};
 
-  if (mcpId === GOOGLE_CONNECTOR_ID && userId) {
+  if (mcpId === GOOGLE_CONNECTOR_ID) {
+    if (!userId) return {};
     const stored = await getConnectorAuthData(userId, GOOGLE_CONNECTOR_ID);
-    const byokId = stored?.byok?.clientId;
-    const byokSecret = stored?.byok?.clientSecret;
-    if (byokId && byokSecret) {
-      return { clientId: byokId, clientSecret: byokSecret };
-    }
+    return { clientId: stored?.byok?.clientId, clientSecret: stored?.byok?.clientSecret };
   }
 
   return { clientId: config.clientId, clientSecret: config.clientSecret };
@@ -662,19 +567,12 @@ export const addCustomMCP = (username: string, options: {
   env?: Record<string, string>;
   clientId?: string;
   clientSecret?: string;
-  // The scope the user picked in the add form (true = "local only"). Treated as
-  // intent: we OR it with auto-detection, so a user who marks a localhost URL
-  // "public" (localOnly:false) still ends up local-only.
-  localOnly?: boolean;
 }): CustomMCPConfig => {
   const customMcpId = slugify(options.name);
   const authType: MCPAuthType = options.clientId && options.clientSecret ? 'custom_oauth' : 'none';
   const isLocal = !!options.command;
   const type: 'local' | 'remote' = isLocal ? 'local' : 'remote';
   const command = isLocal ? [options.command!, ...(options.args || [])] : undefined;
-  // Resolve the stored truth now: user choice OR machine-bound detection.
-  const resolvedLocalOnly = (options.localOnly ?? false)
-    || isMachineBoundCustomMCP({ type, command, url: options.url });
 
   const customMcpConfig: CustomMCPConfig = {
     id: customMcpId,
@@ -688,7 +586,6 @@ export const addCustomMCP = (username: string, options: {
     env: options.env,
     isCustom: true,
     addedAt: new Date().toISOString(),
-    localOnly: resolvedLocalOnly,
   };
 
   const storedCustomMcpConfigs = loadStoredCustomMCPs(username);
@@ -704,7 +601,6 @@ export const addCustomMCP = (username: string, options: {
 export const updateCustomMCP = (username: string, id: string, updates: {
   name?: string; url?: string; command?: string; args?: string[];
   env?: Record<string, string>; clientId?: string; clientSecret?: string;
-  localOnly?: boolean;
 }): CustomMCPConfig | null => {
   const storedCustomMcpConfigs = loadStoredCustomMCPs(username);
   if (!storedCustomMcpConfigs[id]) return null;
@@ -723,16 +619,6 @@ export const updateCustomMCP = (username: string, id: string, updates: {
 
   existingConfig.authType = existingConfig.clientId && existingConfig.clientSecret ? 'custom_oauth' : 'none';
   existingConfig.type = existingConfig.command?.length ? 'local' : 'remote';
-
-  // Re-resolve reachability. The intent floor is the explicit choice if the
-  // request carried one, else the previously-stored value — so a name-only
-  // edit never silently downgrades a local-only MCP to cloud. Detection is
-  // always OR'd on top, so making something public requires BOTH an explicit
-  // localOnly:false AND a non-loopback URL.
-  const intentFloor = updates.localOnly !== undefined
-    ? updates.localOnly
-    : (existingConfig.localOnly ?? false);
-  existingConfig.localOnly = intentFloor || isMachineBoundCustomMCP(existingConfig);
 
   storedCustomMcpConfigs[id] = existingConfig;
   saveStoredCustomMCPs(username, storedCustomMcpConfigs);

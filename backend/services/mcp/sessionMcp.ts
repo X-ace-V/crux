@@ -8,7 +8,7 @@
 // and the "you now have these tools" agent notification all live here.
 
 import type { SessionState } from '../../state.js';
-import { getMCPAuthConfig, getGoogleWorkspaceCredentialPaths, getGoogleCapabilities } from './mcpAuth.js';
+import { getMCPAuthConfig, getGoogleWorkspaceCredentialPaths, getGoogleCapabilities, remoteMcpAuthHeaders } from './mcpAuth.js';
 import { getConnectedMCPList } from './mcp.js';
 import { applyMcpSchemaProxy } from './mcpSchemaProxy.js';
 import {
@@ -157,14 +157,10 @@ export async function connectMcpIfNeeded(sessionState: SessionState, mcpId: stri
       mcpAddConfig.environment = authConfig.env;
     }
     // SDK OAuth is CLI-only — inject our stored Bearer token instead
-    if ((authConfig.authType === 'custom_oauth' || authConfig.authType === 'opencode_oauth') && !isLocal && userId) {
+    if ((authConfig.authType === 'custom_oauth' || authConfig.authType === 'opencode_oauth' || authConfig.authType === 'api_key') && !isLocal && userId) {
       mcpAddConfig.oauth = false;
-      const { getConnectorAuthData } = await import('./connectors.js');
-      const authData = await getConnectorAuthData(userId, mcpId);
-      const accessToken = authData?.credentials?.accessToken as string | undefined;
-      if (accessToken) {
-        mcpAddConfig.headers = { Authorization: `Bearer ${accessToken}` };
-      }
+      const headers = await remoteMcpAuthHeaders(userId, authConfig);
+      if (headers) mcpAddConfig.headers = headers;
     } else if (authConfig.authType === 'mcp_url' && !isLocal && userId) {
       // mcp_url connectors (Framer) store their real, user-pasted URL in saved
       // credentials — NOT in the static config (Framer's authConfig has no url).

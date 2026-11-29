@@ -210,8 +210,8 @@ export const registerLocalRoutes = (fastify: FastifyInstance): void => {
   // user-supplied client_secret stored in local SQLite.
   fastify.get('/api/mcp/google/oauth/callback', { config: { rateLimit: rl('unauthenticated') } }, mcpOAuthCallbackRoute);
 
-  // localOnly opencode_oauth callback (Canva) — terminates here because Canva
-  // only allowlists loopback redirect URIs. Pairs with getOAuthCallbackUrl() in oauthFlows.ts.
+  // opencode_oauth (DCR + PKCE) callback for Notion, Canva, etc. Pairs with
+  // getOAuthCallbackUrl() in oauthFlows.ts.
   fastify.get('/api/mcp/opencode-oauth/local-callback', { config: { rateLimit: rl('unauthenticated') } }, opencodeOAuthCallbackRoute);
 
   // Connect/disconnect (plus menu — actually loads/unloads tools, one at a time)

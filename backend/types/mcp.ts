@@ -31,9 +31,6 @@ export interface MCPInfo {
   available?: boolean;
   requiresExtension?: boolean;
   setupInstructions?: string;
-  // Machine-bound connector (acts on this PC). Only fed the dropped cloud agent's
-  // filtering; T6 decides whether to keep it.
-  localOnly?: boolean;
   // BYOK-aware connectors (currently just Google Workspace) attach a per-
   // service capability map computed by preflight, so the UI can show
   // "Gmail: ok, Drive: needs setup" without a second round-trip.
@@ -63,9 +60,6 @@ export interface MCPAuthConfig {
   tokenContentType?: 'json' | 'form';
   requiresExtension?: boolean;
   setupInstructions?: string;
-  // Machine-bound connectors (computer-use, Chrome extension, any local-stdio
-  // custom MCP) that act on the user's physical PC.
-  localOnly?: boolean;
 }
 
 // Custom MCP config stored per-user
@@ -81,12 +75,6 @@ export interface CustomMCPConfig {
   env?: Record<string, string>;
   isCustom: true;
   addedAt: string;
-  // Resolved reachability for this custom MCP. The user picks a scope when
-  // adding it (local vs public), but this stored value is ALWAYS the resolved
-  // truth = userChoice OR auto-detection (loopback/private URL or stdio). So a
-  // user who marks a localhost URL "public" still gets localOnly=true here.
-  // See isMachineBoundCustomMCP() in services/mcp/mcpAuth.ts.
-  localOnly?: boolean;
 }
 
 // ── Connector Types ──

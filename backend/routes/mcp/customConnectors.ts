@@ -15,10 +15,6 @@ interface AddCustomMCPBody {
   env?: Record<string, string>;
   clientId?: string;
   clientSecret?: string;
-  // User-picked scope from the add form (true = local only). Advisory: the
-  // service OR's it with auto-detection, so a localhost URL marked "public"
-  // is still forced local.
-  localOnly?: boolean;
 }
 
 interface UpdateCustomMCPBody {
@@ -29,7 +25,6 @@ interface UpdateCustomMCPBody {
   env?: Record<string, string>;
   clientId?: string;
   clientSecret?: string;
-  localOnly?: boolean;
 }
 
 // Strip clientSecret/command from API responses — internal-only fields
@@ -45,7 +40,7 @@ export const addCustomMCPRoute = async (
   const userId = (req as any).authUser?.id;
   const username = (req as any).authUser?.slug;
   if (!userId) return reply.code(401).send({ error: 'Authentication required' });
-  const { name, url, command, args, env, clientId, clientSecret, localOnly } = req.body || {};
+  const { name, url, command, args, env, clientId, clientSecret } = req.body || {};
 
   if (!name) {
     return reply.code(400).send({ error: 'name is required' });
@@ -60,7 +55,7 @@ export const addCustomMCPRoute = async (
   }
 
   try {
-    const config = addCustomMCP(username, { name, url, command, args, env, clientId, clientSecret, localOnly });
+    const config = addCustomMCP(username, { name, url, command, args, env, clientId, clientSecret });
     await markConnectorConnected(userId, id);
 
     return { success: true, mcp: sanitizeCustomMCP(config) };
@@ -89,13 +84,13 @@ export const updateCustomMCPRoute = async (
   const userId = (req as any).authUser?.id;
   const username = (req as any).authUser?.slug;
   if (!userId) return reply.code(401).send({ error: 'Authentication required' });
-  const { name, url, command, args, env, clientId, clientSecret, localOnly } = req.body || {};
+  const { name, url, command, args, env, clientId, clientSecret } = req.body || {};
 
   if (!isCustomMCP(username, id)) {
     return reply.code(404).send({ error: `Custom MCP not found: ${id}` });
   }
 
-  const updated = updateCustomMCP(username, id, { name, url, command, args, env, clientId, clientSecret, localOnly });
+  const updated = updateCustomMCP(username, id, { name, url, command, args, env, clientId, clientSecret });
   if (!updated) {
     return reply.code(500).send({ error: 'Failed to update custom MCP' });
   }

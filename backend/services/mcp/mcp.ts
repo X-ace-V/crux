@@ -30,7 +30,6 @@ const buildMcpInfo = (
   username?: string,
   requiresExtension?: boolean,
   setupInstructions?: string,
-  localOnly?: boolean,
 ): MCPInfo => {
   const mcpInfo: MCPInfo = {
     id,
@@ -44,10 +43,6 @@ const buildMcpInfo = (
   }
   if (setupInstructions) {
     mcpInfo.setupInstructions = setupInstructions;
-  }
-  // Lets the plus menu hide machine-bound connectors when the chat runs on cloud.
-  if (localOnly) {
-    mcpInfo.localOnly = true;
   }
 
   if (username && isCustomMCP(username, id)) {
@@ -106,7 +101,6 @@ export const getConnectedMCPList = async (userId?: string, username?: string): P
       username,
       authConfig.requiresExtension,
       authConfig.setupInstructions,
-      authConfig.localOnly,
     );
     connectedMcps.push(await enrichGoogleWorkspace(base, userId));
   }
@@ -129,7 +123,6 @@ export const getAllMCPList = async (userId?: string, username?: string): Promise
       username,
       authConfig.requiresExtension,
       authConfig.setupInstructions,
-      authConfig.localOnly,
     );
     allMcps.push(await enrichGoogleWorkspace(base, userId));
   }

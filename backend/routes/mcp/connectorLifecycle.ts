@@ -8,7 +8,7 @@ import { fileURLToPath } from 'url';
 import axios from 'axios';
 import { getSession as smGetSession, getAnySessionWithClient } from '../../services/session/sessionManager.js';
 import { markConnectorConnected, disconnectConnector, isConnectorConnected, saveConnectorAuthData, getConnectorAuthData } from '../../services/mcp/connectors.js';
-import { getMCPAuthConfig, isCustomMCP, hasGoogleWorkspaceCredentials, getGoogleWorkspaceCredentialPaths, generateCustomOAuthUrl, hasGoogleByokCredentials, getGoogleCapabilities } from '../../services/mcp/mcpAuth.js';
+import { getMCPAuthConfig, isCustomMCP, hasGoogleWorkspaceCredentials, getGoogleWorkspaceCredentialPaths, generateCustomOAuthUrl, hasGoogleByokCredentials, getGoogleCapabilities, remoteMcpAuthHeaders } from '../../services/mcp/mcpAuth.js';
 import { log, MCP_URL_PROBE_TIMEOUT_MS, LOCAL_MCP_TIMEOUT_MS, notifyAgentOfToolChange } from './shared.js';
 import { errMsg } from '../../utils/logger.js';
 import type { MCPParams } from '../../types/routes.js';
@@ -55,8 +55,8 @@ export const connectMCPRoute = async (
   // ── Auth Checks (no session required) ──
 
   if (config.authType === 'api_key') {
-    if (apiKey) {
-      await saveConnectorAuthData(userId, id, { credentials: { apiKey } });
+    if (typeof apiKey === 'string' && apiKey.trim()) {
+      await saveConnectorAuthData(userId, id, { credentials: { apiKey: apiKey.trim() } });
       log.info(`Saved API key for ${id}`);
     } else {
       const existing = await getConnectorAuthData(userId, id);
@@ -121,8 +121,7 @@ export const connectMCPRoute = async (
         });
       }
 
-      // Generate URL here (with correct userId) — /oauth/start runs in the
-      // system browser which doesn't have the Electron app's auth context
+      // Generate the provider URL here; the renderer opens it in the system browser.
       const callbackUrl = getCustomOAuthCallbackUrl();
       const providerUrl = await generateCustomOAuthUrl(id, callbackUrl, userId);
       if (!providerUrl) {
@@ -337,27 +336,14 @@ export const connectMCPRoute = async (
             : { type: 'remote', url: config.url }),
         };
 
-        if (config.authType === 'custom_oauth' && !isLocal) {
-          // SDK OAuth is CLI-only — inject our stored token as a Bearer header instead
+        if (!isLocal && (config.authType === 'custom_oauth' || config.authType === 'opencode_oauth' || config.authType === 'api_key')) {
+          // SDK OAuth is CLI-only — inject the user's stored token / PAT as a Bearer header instead
           enableConfig.oauth = false;
-          const authData = await getConnectorAuthData(userId, id);
-          const accessToken = authData?.credentials?.accessToken as string | undefined;
-          if (accessToken) {
-            enableConfig.headers = { Authorization: `Bearer ${accessToken}` };
-            log.debug(`${id}: injecting stored Bearer token for custom_oauth`);
+          const headers = await remoteMcpAuthHeaders(userId, config);
+          if (headers) {
+            enableConfig.headers = headers;
           } else {
-            log.warn(`${id}: no stored access token found - connection may fail`);
-          }
-        } else if (config.authType === 'opencode_oauth') {
-          // Same as custom_oauth — our DB tokens, injected as Bearer header
-          enableConfig.oauth = false;
-          const authData = await getConnectorAuthData(userId, id);
-          const accessToken = authData?.credentials?.accessToken as string | undefined;
-          if (accessToken) {
-            enableConfig.headers = { Authorization: `Bearer ${accessToken}` };
-            log.debug(`${id}: injecting stored Bearer token for opencode_oauth`);
-          } else {
-            log.warn(`${id}: no stored access token found - connection may fail`);
+            log.warn(`${id}: no stored token found - connection may fail`);
           }
         } else if (!isLocal) {
           // `oauth` is only valid on REMOTE mcp configs — opencode 400-rejects a

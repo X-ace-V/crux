@@ -14,7 +14,6 @@ process.env.INTERNAL_API_SECRET = 'i'.repeat(64);
 process.env.OAUTH_STATE_SECRET = 's'.repeat(64);
 process.env.ENCRYPTION_KEY = 'e'.repeat(64);
 process.env.OPENCODE_SERVER_PASSWORD = 'opencode-pw';
-process.env.GITHUB_CLIENT_SECRET = 'gh-secret';
 
 let failed = 0;
 const check = (name: string, cond: boolean) => {
@@ -198,7 +197,7 @@ const childEnvChecks = async () => {
   const left = BACKEND_ONLY_SECRETS.filter((key) => key in process.env);
   check(`process.env has no backend-only secrets after boot${left.length ? ` (left: ${left.join(', ')})` : ''}`, left.length === 0);
   check('backend still reads them via backendSecret', backendSecret('INTERNAL_API_SECRET') === 'i'.repeat(64)
-    && backendSecret('OPENCODE_SERVER_PASSWORD') === 'opencode-pw' && backendSecret('GITHUB_CLIENT_SECRET') === 'gh-secret');
+    && backendSecret('OPENCODE_SERVER_PASSWORD') === 'opencode-pw');
   process.env.ENCRYPTION_KEY = 'set-again-later';
   check('childProcessEnv still drops a re-set secret', !('ENCRYPTION_KEY' in childProcessEnv()) && childProcessEnv().PATH === process.env.PATH);
   delete process.env.ENCRYPTION_KEY;

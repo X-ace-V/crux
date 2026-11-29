@@ -5,7 +5,7 @@ import type { FastifyRequest, FastifyReply } from 'fastify';
 import crypto from 'crypto';
 import axios from 'axios';
 import { markConnectorConnected, saveConnectorAuthData } from '../../services/mcp/connectors.js';
-import { getMCPAuthConfig, generateCustomOAuthUrl, exchangeCodeForToken, saveGoogleCredentials, verifyCustomOAuthState } from '../../services/mcp/mcpAuth.js';
+import { getMCPAuthConfig, exchangeCodeForToken, saveGoogleCredentials, verifyCustomOAuthState } from '../../services/mcp/mcpAuth.js';
 import { runPreflightAfterConnect } from './googleByok.js';
 import { authResultPage } from '../../utils/authPages.js';
 import { getLocalBackendUrl } from '../../utils/localBackendUrl.js';
@@ -18,7 +18,6 @@ import {
   TOKEN_EXCHANGE_TIMEOUT_MS,
   DEFAULT_TOKEN_EXPIRY_MS,
 } from './shared.js';
-import type { MCPParams } from '../../types/routes.js';
 
 // ── OpenCode OAuth helpers (DCR + PKCE) ──
 // The OpenCode SDK's auth.start() is CLI-only — we implement the MCP OAuth spec
@@ -94,76 +93,6 @@ export const getCustomOAuthCallbackUrl = (): string =>
   `${getLocalBackendUrl()}/api/mcp/google/oauth/callback`;
 
 // ── Route Handlers ──
-
-// GET /api/mcp/:id/oauth/start — handles both custom_oauth and opencode_oauth.
-// Called via authenticated AJAX from the renderer (cookies attach), returns
-// { authUrl } as JSON. The renderer opens that URL in the system browser.
-// opencode_oauth keeps DCR + PKCE state in pendingOAuthFlows (in-process Map),
-// which the loopback callback in this same process resolves.
-export const mcpOAuthStartRoute = async (
-  req: FastifyRequest<{ Params: MCPParams }>,
-  reply: FastifyReply,
-) => {
-  const { id } = req.params;
-  const userId = (req as any).authUser?.id;
-  if (!userId) return reply.code(401).send({ error: 'Authentication required' });
-  const config = getMCPAuthConfig(id);
-
-  if (!config || (config.authType !== 'custom_oauth' && config.authType !== 'opencode_oauth')) {
-    return reply.code(404).send({ error: `MCP ${id} does not use OAuth` });
-  }
-
-  if (config.authType === 'custom_oauth') {
-    const callbackUrl = getCustomOAuthCallbackUrl();
-    const url = await generateCustomOAuthUrl(id, callbackUrl, userId);
-    if (!url) {
-      return reply.code(500).send({ error: 'Failed to generate OAuth URL' });
-    }
-    return { authUrl: url };
-  }
-
-  // opencode_oauth: discover endpoints via DCR, then PKCE authorize
-  try {
-    const metadata = await fetchOAuthMetadata(config.url!);
-    const redirectUri = getOAuthCallbackUrl(id);
-    const dcr = await performDCR(metadata.registration_endpoint, redirectUri, config.name);
-    const { codeVerifier, codeChallenge } = generatePKCE();
-    const stateNonce = crypto.randomBytes(16).toString('hex');
-    const statePayload = Buffer.from(JSON.stringify({ mcp: id, nonce: stateNonce })).toString('base64');
-
-    pendingOAuthFlows.set(stateNonce, {
-      mcpId: id,
-      userId,
-      codeVerifier,
-      clientId: dcr.clientId,
-      clientSecret: dcr.clientSecret,
-      tokenEndpoint: metadata.token_endpoint,
-      redirectUri,
-      createdAt: Date.now(),
-    });
-
-    const params = new URLSearchParams({
-      response_type: 'code',
-      client_id: dcr.clientId,
-      redirect_uri: redirectUri,
-      code_challenge: codeChallenge,
-      code_challenge_method: 'S256',
-      state: statePayload,
-      // Force the account chooser so a reconnect can pick a different account
-      // instead of silently reusing the provider's logged-in session.
-      prompt: 'select_account',
-    });
-    const authUrl = `${metadata.authorization_endpoint}?${params.toString()}`;
-
-    log.debug(`${id} opencode_oauth: returning authorization URL`);
-    return { authUrl };
-  } catch (err: any) {
-    log.error(`${id} OAuth start failed:`, err?.message);
-    return reply.code(500).send({
-      error: `Failed to initiate OAuth for ${config.name}: ${err?.message || 'Unknown error'}`,
-    });
-  }
-};
 
 // GET /api/mcp/oauth/callback
 export const mcpOAuthCallbackRoute = async (

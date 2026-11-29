@@ -43,22 +43,6 @@ export async function revokeUpstreamAuth(userId: string, id: string): Promise<vo
     const refreshToken = creds.refreshToken as string | undefined;
     if (!accessToken && !refreshToken) return;
 
-    // ── GitHub — OAuth App token deletion (needs the app's client credentials;
-    // skipped when they're absent). ──
-    if (id === 'github') {
-      if (config.clientId && config.clientSecret && accessToken) {
-        const basic = Buffer.from(`${config.clientId}:${config.clientSecret}`).toString('base64');
-        await axios.delete(`https://api.github.com/applications/${config.clientId}/token`, {
-          headers: { Authorization: `Basic ${basic}`, Accept: 'application/vnd.github+json' },
-          data: { access_token: accessToken },
-          timeout: TIMEOUT_MS,
-          validateStatus: () => true,
-        });
-        log.info(`Revoked GitHub grant for ${id}`);
-      }
-      return;
-    }
-
     // ── opencode_oauth (DCR clients, e.g. Notion/Canva) — discover the
     // revocation endpoint from the server's OAuth metadata, then revoke. ──
     if (config.authType === 'opencode_oauth' && config.url) {

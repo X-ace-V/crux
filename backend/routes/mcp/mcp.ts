@@ -3,7 +3,7 @@
 
 export { getAvailableMCPsRoute, getAllMCPsRoute, getMCPStatusRoute } from './connectorStatus.js';
 export { connectMCPRoute, disconnectMCPRoute } from './connectorLifecycle.js';
-export { mcpOAuthStartRoute, mcpOAuthCallbackRoute, opencodeOAuthCallbackRoute } from './oauthFlows.js';
+export { mcpOAuthCallbackRoute, opencodeOAuthCallbackRoute } from './oauthFlows.js';
 export { addCustomMCPRoute, getCustomMCPsRoute, updateCustomMCPRoute, deleteCustomMCPRoute } from './customConnectors.js';
 export { mcpImageProxyRoute } from './imageProxy.js';
 export { remotionCompileRoute } from './remotionCompile.js';
