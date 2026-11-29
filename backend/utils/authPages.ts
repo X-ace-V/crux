@@ -33,3 +33,18 @@ export const authErrorRedirect = (
   message: string,
   extra: Record<string, string | undefined> = {},
 ): string => buildCallbackUrl('error', { ...extra, message });
+
+const escapeHtml = (s: string): string =>
+  s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
+
+// Self-contained page the local backend serves straight from an OAuth callback,
+// so the browser never leaves the machine (no hosted /auth/callback).
+export const authResultPage = (status: 'success' | 'error', message?: string): string => {
+  const title = status === 'success' ? 'Connected' : 'Connection failed';
+  const body = status === 'success'
+    ? 'Connected. You can close this tab and return to Crux.'
+    : `Something went wrong${message ? `: ${escapeHtml(message)}` : '.'} Close this tab and try again in Crux.`;
+  return `<!doctype html><html><head><meta charset="utf-8"><title>${title}</title></head>`
+    + `<body style="font-family:system-ui,sans-serif;max-width:32rem;margin:4rem auto;padding:0 1rem">`
+    + `<h1>${title}</h1><p>${body}</p></body></html>`;
+};

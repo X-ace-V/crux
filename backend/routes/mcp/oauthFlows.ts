@@ -8,7 +8,7 @@ import { markConnectorConnected, saveConnectorAuthData } from '../../services/mc
 import { enqueueOAuthDelivery } from '../../services/mcp/oauthQueue.js';
 import { getMCPAuthConfig, generateCustomOAuthUrl, exchangeCodeForToken, saveGoogleCredentials, verifyCustomOAuthState } from '../../services/mcp/mcpAuth.js';
 import { runPreflightAfterConnect } from './googleByok.js';
-import { authSuccessRedirect, authErrorRedirect } from '../../utils/authPages.js';
+import { authResultPage } from '../../utils/authPages.js';
 import { getPublicBackendUrl } from '../../utils/publicBackendUrl.js';
 import { getLocalBackendUrl } from '../../utils/localBackendUrl.js';
 import {
@@ -192,7 +192,7 @@ export const mcpOAuthCallbackRoute = async (
 
   if (error) {
     log.error('OAuth auth error:', error);
-    return reply.redirect(authErrorRedirect(error));
+    return reply.code(400).type('text/html').send(authResultPage('error', error));
   }
 
   if (!code || !stateParam) {
@@ -292,11 +292,11 @@ export const mcpOAuthCallbackRoute = async (
     // (hosted as the legacy fallback, local as the new authoritative store).
     enqueueOAuthDelivery(userId, { mcpId, payload: credentialsPayload });
 
-    return reply.redirect(authSuccessRedirect());
+    return reply.type('text/html').send(authResultPage('success'));
   } catch (err) {
     const detail = (err as Error)?.message || 'Unknown error';
     log.error(`OAuth: Token exchange failed for ${mcpId}:`, detail);
-    return reply.redirect(authErrorRedirect(detail));
+    return reply.code(400).type('text/html').send(authResultPage('error', detail));
   }
 };
 
@@ -309,18 +309,18 @@ export const opencodeOAuthCallbackRoute = async (
 
   if (error) {
     log.error('OpenCode OAuth auth error:', error);
-    return reply.redirect(authErrorRedirect(error));
+    return reply.code(400).type('text/html').send(authResultPage('error', error));
   }
 
   if (!code || !stateParam) {
     return reply.code(400).send({ error: 'Missing authorization code or state' });
   }
 
-  let mcpId: string;
+  let stateMcpId: unknown;
   let stateNonce: string;
   try {
     const decoded = JSON.parse(Buffer.from(stateParam, 'base64').toString('utf-8'));
-    mcpId = decoded.mcp;
+    stateMcpId = decoded.mcp;
     stateNonce = decoded.nonce;
   } catch {
     return reply.code(400).send({ error: 'Invalid state parameter' });
@@ -332,6 +332,11 @@ export const opencodeOAuthCallbackRoute = async (
     return reply.code(400).send({ error: 'Invalid or expired OAuth state. Please try connecting again.' });
   }
   pendingOAuthFlows.delete(stateNonce);
+  // The state is unsigned base64, so only the stored flow says which connector this is.
+  if (stateMcpId !== pending.mcpId) {
+    return reply.code(400).send({ error: 'Invalid or expired OAuth state. Please try connecting again.' });
+  }
+  const mcpId = pending.mcpId;
 
   // Use the userId from the flow initiator, not the browser cookie —
   // the callback may arrive in a different browser (e.g. system browser vs Electron)
@@ -390,7 +395,7 @@ export const opencodeOAuthCallbackRoute = async (
 
     enqueueOAuthDelivery(userId, { mcpId, payload: credentialsPayload });
 
-    return reply.redirect(authSuccessRedirect());
+    return reply.type('text/html').send(authResultPage('success'));
   } catch (err) {
     const ax = err as any;
     const detail = ax?.response?.data ?? ax?.message ?? String(err);
@@ -398,6 +403,6 @@ export const opencodeOAuthCallbackRoute = async (
       `OpenCode OAuth token exchange failed for ${mcpId}:`,
       typeof detail === 'string' ? detail : JSON.stringify(detail),
     );
-    return reply.redirect(authErrorRedirect('Could not exchange authorization code for tokens.'));
+    return reply.code(400).type('text/html').send(authResultPage('error', 'Could not exchange authorization code for tokens.'));
   }
 };

@@ -1,5 +1,6 @@
 // services/mcp/mcpAuth.ts
 
+import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -228,14 +229,22 @@ const getCustomOAuthStateSecret = (): string => {
   return secret;
 };
 
-const buildCustomOAuthState = (mcpId: string, userId?: string): string => {
-  const claims = { kind: CUSTOM_OAUTH_STATE_KIND, mcp: mcpId, userId };
+// Outstanding state ids (jti -> expiry ms). A state is accepted once: verify deletes it.
+const CUSTOM_OAUTH_STATE_TTL_MS = 10 * 60 * 1000;
+const pendingCustomOAuthStates = new Map<string, number>();
+
+export const buildCustomOAuthState = (mcpId: string, userId?: string): string => {
+  const now = Date.now();
+  for (const [id, exp] of pendingCustomOAuthStates) if (exp < now) pendingCustomOAuthStates.delete(id);
+  const jti = crypto.randomUUID();
+  pendingCustomOAuthStates.set(jti, now + CUSTOM_OAUTH_STATE_TTL_MS);
+  const claims = { kind: CUSTOM_OAUTH_STATE_KIND, mcp: mcpId, userId, jti };
   const options: SignOptions = { algorithm: 'HS256', expiresIn: CUSTOM_OAUTH_STATE_EXPIRY };
   return jwt.sign(claims, getCustomOAuthStateSecret(), options);
 };
 
 // Returns { mcp, userId } from a valid signed state, or null if the state is
-// forged, tampered, or expired. userId is undefined when the flow initiator had
+// forged, tampered, expired, or already used (one-time). userId is undefined when the flow initiator had
 // no session (callback then falls back to the browser cookie).
 export const verifyCustomOAuthState = (state: string): { mcp: string; userId?: string } | null => {
   try {
@@ -244,6 +253,7 @@ export const verifyCustomOAuthState = (state: string): { mcp: string; userId?: s
     const claims = decoded as Record<string, unknown>;
     if (claims.kind !== CUSTOM_OAUTH_STATE_KIND) return null;
     if (typeof claims.mcp !== 'string') return null;
+    if (typeof claims.jti !== 'string' || !pendingCustomOAuthStates.delete(claims.jti)) return null;
     return { mcp: claims.mcp, userId: typeof claims.userId === 'string' ? claims.userId : undefined };
   } catch {
     return null;
