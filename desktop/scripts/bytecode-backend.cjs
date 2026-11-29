@@ -19,8 +19,8 @@ const resolveBackendDir = () => {
   if (process.env.CRUX_BACKEND_DEV_PATH && fs.existsSync(process.env.CRUX_BACKEND_DEV_PATH)) {
     return process.env.CRUX_BACKEND_DEV_PATH;
   }
-  // frontend/scripts -> frontend -> crux-frontend-rebrand -> <root>
-  const candidate = path.resolve(__dirname, '..', '..', '..', 'opencode-cowork', 'backend');
+  // desktop/scripts -> desktop -> <repo>/backend
+  const candidate = path.resolve(__dirname, '..', '..', 'backend');
   if (fs.existsSync(candidate)) return candidate;
   throw new Error(`backend dir not found at ${candidate} — set CRUX_BACKEND_DEV_PATH`);
 };

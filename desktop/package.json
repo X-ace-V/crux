@@ -13,11 +13,11 @@
     "electron:prod": "concurrently \"vite\" \"wait-on http://localhost:5173 && NODE_ENV=production electron .\"",
     "electron:build": "npm run prebuild:backend && npm run bytecode:backend && npm run bytecode:electron && npm run build && npm run rebuild:native && electron-builder && npm run rebuild:dev",
     "electron:preview": "npm run build && electron .",
-    "prebuild:backend": "cd ../../opencode-cowork/backend && npm run download:opencode && npm run build:local",
+    "prebuild:backend": "cd ../backend && npm run download:opencode && npm run build:local",
     "bytecode:backend": "node scripts/bytecode-backend.cjs",
     "bytecode:electron": "node scripts/bytecode-electron.cjs",
     "rebuild:native": "node scripts/rebuild-native.cjs",
-    "rebuild:dev": "cd ../../opencode-cowork/backend/node_modules/better-sqlite3 && npm run install",
+    "rebuild:dev": "cd ../backend/node_modules/better-sqlite3 && npm run install",
     "release:patch": "npm version patch -m \"%s${MSG:+ - $MSG}\" && git push --follow-tags",
     "release:minor": "npm version minor -m \"%s${MSG:+ - $MSG}\" && git push --follow-tags",
     "release:major": "npm version major -m \"%s${MSG:+ - $MSG}\" && git push --follow-tags"
@@ -49,19 +49,19 @@
     "npmRebuild": false,
     "extraResources": [
       {
-        "from": "../../opencode-cowork/backend/package.json",
+        "from": "../backend/package.json",
         "to": "package.json"
       },
       {
-        "from": "../../opencode-cowork/backend/dist-local/start.cjs",
+        "from": "../backend/dist-local/start.cjs",
         "to": "backend/start.cjs"
       },
       {
-        "from": "../../opencode-cowork/backend/dist-local/server.jsc",
+        "from": "../backend/dist-local/server.jsc",
         "to": "backend/server.jsc"
       },
       {
-        "from": "../../opencode-cowork/backend/node_modules/bytenode",
+        "from": "../backend/node_modules/bytenode",
         "to": "backend/node_modules/bytenode",
         "filter": [
           "lib/**",
@@ -69,14 +69,14 @@
         ]
       },
       {
-        "from": "../../opencode-cowork/backend/custom-plugin",
+        "from": "../backend/custom-plugin",
         "to": "custom-plugin",
         "filter": [
           "custom-tools.bundle.mjs"
         ]
       },
       {
-        "from": "../../opencode-cowork/backend/google-workspace/dist",
+        "from": "../backend/google-workspace/dist",
         "to": "google-workspace/dist",
         "filter": [
           "start.cjs",
@@ -84,39 +84,39 @@
         ]
       },
       {
-        "from": "../../opencode-cowork/backend/skills",
+        "from": "../backend/skills",
         "to": "skills"
       },
       {
-        "from": "../../opencode-cowork/backend/.agents",
+        "from": "../backend/.agents",
         "to": ".agents"
       },
       {
-        "from": "../../opencode-cowork/backend/node_modules/bindings",
+        "from": "../backend/node_modules/bindings",
         "to": "backend/node_modules/bindings"
       },
       {
-        "from": "../../opencode-cowork/backend/node_modules/file-uri-to-path",
+        "from": "../backend/node_modules/file-uri-to-path",
         "to": "backend/node_modules/file-uri-to-path"
       },
       {
-        "from": "../../opencode-cowork/backend/node_modules/sharp",
+        "from": "../backend/node_modules/sharp",
         "to": "backend/node_modules/sharp"
       },
       {
-        "from": "../../opencode-cowork/backend/node_modules/detect-libc",
+        "from": "../backend/node_modules/detect-libc",
         "to": "backend/node_modules/detect-libc"
       },
       {
-        "from": "../../opencode-cowork/backend/node_modules/semver",
+        "from": "../backend/node_modules/semver",
         "to": "backend/node_modules/semver"
       },
       {
-        "from": "../../opencode-cowork/backend/node_modules/@img/colour",
+        "from": "../backend/node_modules/@img/colour",
         "to": "backend/node_modules/@img/colour"
       },
       {
-        "from": "../../opencode-cowork/backend/node_modules/esbuild",
+        "from": "../backend/node_modules/esbuild",
         "to": "backend/node_modules/esbuild"
       }
     ],
@@ -154,11 +154,11 @@
       ],
       "extraResources": [
         {
-          "from": "../../opencode-cowork/backend/node_modules/better-sqlite3",
+          "from": "../backend/node_modules/better-sqlite3",
           "to": "backend/node_modules/better-sqlite3"
         },
         {
-          "from": "../../opencode-cowork/backend/node_modules/ffprobe-static",
+          "from": "../backend/node_modules/ffprobe-static",
           "to": "backend/node_modules/ffprobe-static",
           "filter": [
             "**/*",
@@ -167,7 +167,7 @@
           ]
         },
         {
-          "from": "../../opencode-cowork/resources/opencode",
+          "from": "../resources/opencode",
           "to": "opencode",
           "filter": [
             "**/*",
@@ -176,19 +176,19 @@
           ]
         },
         {
-          "from": "../../opencode-cowork/backend/node_modules/@img/sharp-darwin-arm64",
+          "from": "../backend/node_modules/@img/sharp-darwin-arm64",
           "to": "backend/node_modules/@img/sharp-darwin-arm64"
         },
         {
-          "from": "../../opencode-cowork/backend/node_modules/@img/sharp-libvips-darwin-arm64",
+          "from": "../backend/node_modules/@img/sharp-libvips-darwin-arm64",
           "to": "backend/node_modules/@img/sharp-libvips-darwin-arm64"
         },
         {
-          "from": "../../opencode-cowork/backend/node_modules/@esbuild/darwin-arm64",
+          "from": "../backend/node_modules/@esbuild/darwin-arm64",
           "to": "backend/node_modules/@esbuild/darwin-arm64"
         },
         {
-          "from": "../../opencode-cowork/backend/node_modules/@qwen-code/open-computer-use/dist",
+          "from": "../backend/node_modules/@qwen-code/open-computer-use/dist",
           "to": "computer-use/ocu/dist",
           "filter": [
             "Open Computer Use.app/**"
@@ -205,7 +205,7 @@
           "to": "backend/node_modules/better-sqlite3"
         },
         {
-          "from": "../../opencode-cowork/backend/node_modules/ffprobe-static",
+          "from": "../backend/node_modules/ffprobe-static",
           "to": "backend/node_modules/ffprobe-static",
           "filter": [
             "**/*",
@@ -214,7 +214,7 @@
           ]
         },
         {
-          "from": "../../opencode-cowork/resources/opencode",
+          "from": "../resources/opencode",
           "to": "opencode",
           "filter": [
             "**/*",
@@ -224,15 +224,15 @@
           ]
         },
         {
-          "from": "../../opencode-cowork/backend/node_modules/@img/sharp-win32-x64",
+          "from": "../backend/node_modules/@img/sharp-win32-x64",
           "to": "backend/node_modules/@img/sharp-win32-x64"
         },
         {
-          "from": "../../opencode-cowork/backend/node_modules/@esbuild/win32-x64",
+          "from": "../backend/node_modules/@esbuild/win32-x64",
           "to": "backend/node_modules/@esbuild/win32-x64"
         },
         {
-          "from": "../../opencode-cowork/backend/node_modules/@qwen-code/open-computer-use/dist",
+          "from": "../backend/node_modules/@qwen-code/open-computer-use/dist",
           "to": "computer-use/ocu/dist",
           "filter": [
             "windows/**"

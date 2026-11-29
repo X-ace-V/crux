@@ -8,8 +8,7 @@
 #
 # Required repo secrets (Settings → Secrets and variables → Actions):
 #   GH_TOKEN           — Personal Access Token with `repo` scope. Used to
-#                        upload release artifacts AND to clone the private
-#                        backend repo. Generate at github.com/settings/tokens.
+#                        upload release artifacts. Generate at github.com/settings/tokens.
 #   HOSTED_JWT_PUBLIC_KEY — base64 RS256 PUBLIC key (matches the private key on
 #                        Render). Baked into the local backend bundle by esbuild's
 #                        `define`. PUBLIC only — it can verify but never forge, so
@@ -46,18 +45,8 @@ jobs:
     runs-on: ${{ matrix.os }}
 
     steps:
-      - name: Checkout frontend
+      - name: Checkout
         uses: actions/checkout@v5
-        with:
-          path: crux-frontend-rebrand/frontend
-
-      - name: Checkout backend
-        uses: actions/checkout@v5
-        with:
-          repository: X-ace-V/opencode-cowork
-          ref: prod
-          path: opencode-cowork
-          token: ${{ secrets.GH_TOKEN }}
 
       - name: Setup Node.js
         uses: actions/setup-node@v5
@@ -65,8 +54,8 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: |
-            crux-frontend-rebrand/frontend/package-lock.json
-            opencode-cowork/backend/package-lock.json
+            desktop/package-lock.json
+            backend/package-lock.json
 
       - name: Configure npm network retries
         shell: bash
@@ -77,7 +66,7 @@ jobs:
           npm config set fetch-retry-maxtimeout 120000
 
       - name: Install backend dependencies
-        working-directory: opencode-cowork/backend
+        working-directory: backend
         shell: bash
         run: |
           for attempt in 1 2 3; do
@@ -95,7 +84,7 @@ jobs:
           DATABASE_URL: 'postgres://stub:stub@localhost:5432/stub'
 
       - name: Install frontend dependencies
-        working-directory: crux-frontend-rebrand/frontend
+        working-directory: desktop
         shell: bash
         run: |
           for attempt in 1 2 3; do
@@ -119,7 +108,7 @@ jobs:
             ~/.cache/electron-builder
             ~/Library/Caches/electron-builder
             ~/AppData/Local/electron-builder/Cache
-          key: ${{ runner.os }}-electron-builder-${{ hashFiles('crux-frontend-rebrand/frontend/package-lock.json') }}
+          key: ${{ runner.os }}-electron-builder-${{ hashFiles('desktop/package-lock.json') }}
           restore-keys: |
             ${{ runner.os }}-electron-builder-
 
@@ -153,7 +142,7 @@ jobs:
 
       - name: Build and publish to GitHub Releases
         shell: bash
-        working-directory: crux-frontend-rebrand/frontend
+        working-directory: desktop
         # Retry up to 3x with backoff. electron-builder pulls several
         # transitive binaries from GitHub releases at build time; a single
         # EOF/timeout on any of them aborts the whole job, so a soft retry

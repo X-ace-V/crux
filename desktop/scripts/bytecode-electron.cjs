@@ -16,7 +16,7 @@ const fs = require('fs');
 
 const frontendDir = path.resolve(__dirname, '..');
 const backendDir = process.env.CRUX_BACKEND_DEV_PATH
-  || path.resolve(frontendDir, '..', '..', 'opencode-cowork', 'backend');
+  || path.resolve(frontendDir, '..', 'backend');
 const entry = path.join(frontendDir, 'electron', 'main.js');
 const tmpBundle = path.join(frontendDir, 'electron', 'main.bundle.cjs');
 const outBytecode = path.join(frontendDir, 'electron', 'main.jsc');

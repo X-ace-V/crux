@@ -22,8 +22,6 @@ const sourceDir = path.resolve(
   __dirname,
   '..',
   '..',
-  '..',
-  'opencode-cowork',
   'backend',
   'node_modules',
   'better-sqlite3',
