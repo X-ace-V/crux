@@ -63,8 +63,8 @@ export const toUiError = (
   switch (code) {
     case 'NO_KEY':
       return {
-        title: 'No API key configured',
-        body: 'Add a key for any supported provider in Settings to use Live Assist.',
+        title: 'No Deepgram key configured',
+        body: 'Live Assist needs a Deepgram API key for speech-to-text. Add one in Settings → Keys.',
         terminal: true,
         severity: 'warning',
         action: { label: 'Open Settings', kind: 'open-settings' },
