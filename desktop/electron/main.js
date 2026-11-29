@@ -1062,6 +1062,11 @@ app.on('before-quit', async (event) => {
 app.whenReady().then(() => {
   setupApplicationMenu();
 
+  // Off the Mac the checker is Hunspell, whose dictionaries download from Google's CDN on first
+  // use. The windows already pass spellcheck: false; this also stops the session itself from
+  // fetching them. The app uses only the default session (no partitions).
+  if (!isMac) session.defaultSession.setSpellCheckerEnabled(false);
+
   // Wire background-mode callbacks once. Actual enable() happens at the end
   // of bootApp() — after the backend is healthy — so the shortcut can never
   // fire against a half-booted system.
