@@ -48,7 +48,7 @@ const UserContext = createContext<UserContextValue>({ user: localUser, authActiv
 
 export function UserProvider({ children }: { children: ReactNode }) {
   // Name comes from Settings → General ("What should Crux call you?"); same cache key, so saves show up live.
-  const { data: profile } = useSettingsResource('settings:profile', getSettingsProfile, { persist: true });
+  const { data: profile } = useSettingsResource('settings:profile', getSettingsProfile, { persist: true, revalidate: true });
   const name = profile?.preferredName.trim() || null;
   const user = useMemo(() => ({ ...localUser, name }), [name]);
 

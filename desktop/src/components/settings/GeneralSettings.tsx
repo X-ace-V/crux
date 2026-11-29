@@ -151,8 +151,8 @@ const GeneralSettings = () => {
   const [preferences, setPreferences] = useState("");
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [selectedAvatar, setSelectedAvatarState] = useState<AvatarName | null>(() => getStoredAvatar());
-  // Stored profile (preferredName / workFunction / soul) is cached: fetched once,
-  // then served instantly on every revisit, and only reloaded when we save it.
+  // Stored profile (preferredName / workFunction / soul) is cached and served instantly;
+  // UserProvider revalidates the same key on app load, and saves write through.
   const { data: profileData, isLoading: isLoadingProfile } = useSettingsResource(
     "settings:profile",
     getSettingsProfile,
