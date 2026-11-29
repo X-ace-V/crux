@@ -26,7 +26,7 @@ interface SendQueueEntry {
 export interface TelegramServiceOptions {
   // Telegram user id of the paired owner; only this private chat reaches the agent.
   pairedUserId?: string;
-  onPaired?: (telegramUserId: string, displayName: string) => void;
+  onPaired?: (telegramUserId: string, displayName: string, handle: string) => void;
   onStatus?: (status: 'connected' | 'error', error?: string) => void;
   // Tests point this at a fake Bot API on loopback.
   apiRoot?: string;
@@ -46,6 +46,7 @@ export class TelegramService implements ChannelAdapter {
   // before the bot has even finished its first successful poll.
   private hasConnectedSuccessfully = false;
   private botUsername = '';
+  private stopped = false;
   private pairedUserId: string;
   private options: TelegramServiceOptions;
 
@@ -89,8 +90,13 @@ export class TelegramService implements ChannelAdapter {
       }
     });
 
-    // Long polling, no webhook. Resolves only when polling stops.
-    this.bot.launch().catch((err: any) => {
+    // Long polling, no webhook. Not bot.launch(): it starts polling after its own
+    // awaits, so a stop() in between throws "Bot is not running!" and the poller
+    // starts anyway, orphaned. Here polling exists once initialize() resolves.
+    await this.bot.telegram.deleteWebhook();
+    if (this.stopped) return;
+    // shortcut: startPolling is private in telegraf's typings (public in its JS); re-check on telegraf upgrades.
+    (this.bot as unknown as { startPolling(): Promise<void> }).startPolling().catch((err: any) => {
       const msg = err?.message || String(err);
       log.error('Polling stopped:', msg);
       this.connected = false;
@@ -315,8 +321,9 @@ export class TelegramService implements ChannelAdapter {
     const result = redeemPairingCode('telegram', senderId, code);
     let reply: string;
     if (result === 'paired') {
+      // Persist first: if that throws, the sender is not authorized either.
+      this.options.onPaired?.(senderId, displayName, ctx.from?.username ? `@${ctx.from.username}` : '');
       this.pairedUserId = senderId;
-      this.options.onPaired?.(senderId, displayName);
       log.info('Paired a Telegram chat');
       reply = 'Paired with Crux. Messages you send here now go to your Crux agent.';
     } else if (result === 'rate_limited') {
@@ -333,9 +340,10 @@ export class TelegramService implements ChannelAdapter {
 
   async shutdown(): Promise<void> {
     log.info('Shutting down bot...');
+    this.stopped = true;
     try {
       this.bot.stop();
-    } catch {}
+    } catch { /* never started polling */ }
     this.connected = false;
   }
 

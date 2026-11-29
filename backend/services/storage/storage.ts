@@ -78,21 +78,26 @@ export const safeReadJSON = <T>(filePath: string, defaultValue: T): T => {
  * Recreates the parent directory if it was deleted.
  * Never throws.
  */
+/** Atomic JSON write that throws on failure (safeWriteJSON logs and swallows). */
+export const writeJSONAtomic = (filePath: string, data: any, mode?: number): void => {
+  ensureParentDir(filePath);
+  // Write to a temp file in the same directory, then atomically rename over
+  // the target so a crash mid-write can never leave a partial file.
+  const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+  fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2), mode === undefined ? undefined : { mode });
+  try {
+    fs.renameSync(tmpPath, filePath);
+  } catch (renameErr) {
+    // Rename failed after the temp file was written — best-effort clean up
+    // the orphan so failures don't litter .tmp files next to the target.
+    try { fs.unlinkSync(tmpPath); } catch { /* already gone */ }
+    throw renameErr;
+  }
+};
+
 export const safeWriteJSON = (filePath: string, data: any): void => {
   try {
-    ensureParentDir(filePath);
-    // Write to a temp file in the same directory, then atomically rename over
-    // the target so a crash mid-write can never leave a partial file.
-    const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
-    fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2));
-    try {
-      fs.renameSync(tmpPath, filePath);
-    } catch (renameErr) {
-      // Rename failed after the temp file was written — best-effort clean up
-      // the orphan so failures don't litter .tmp files next to the target.
-      try { fs.unlinkSync(tmpPath); } catch { /* already gone */ }
-      throw renameErr;
-    }
+    writeJSONAtomic(filePath, data);
   } catch (err) {
     log.error(`Failed to write ${filePath}:`, err);
   }

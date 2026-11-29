@@ -13,6 +13,8 @@ export interface ChannelStatus {
   botUsername?: string;
   paired?: boolean;
   pairedName?: string;
+  pairedHandle?: string;
+  pairedId?: string;
   address?: string;
 }
 export type ChannelsStatus = Partial<Record<'telegram' | 'discord' | 'whatsapp' | 'email', ChannelStatus>>;

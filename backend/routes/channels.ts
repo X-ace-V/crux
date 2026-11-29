@@ -12,6 +12,7 @@ import {
 } from '../channels/channelManager.js';
 import type { ChannelType } from '../types/channel.js';
 import { rl } from '../middleware/rateLimit.js';
+import { clearPairingCode } from '../channels/channelPairing.js';
 
 const CHANNELS: ChannelType[] = ['telegram', 'discord', 'whatsapp', 'email'];
 
@@ -55,14 +56,30 @@ export const registerChannelRoutes = (fastify: FastifyInstance): void => {
     },
   );
 
+  // The desktop revokes the pending code when the pairing window closes.
+  fastify.delete<{ Params: { channel: string } }>(
+    '/api/channels/:channel/pairing-code',
+    { config: { rateLimit: rl('write') } },
+    async (req, reply) => {
+      const { channel } = req.params;
+      if (channel !== 'telegram' && channel !== 'discord') return reply.code(404).send({ error: 'Unknown channel' });
+      clearPairingCode(channel);
+      return { ok: true };
+    },
+  );
+
   fastify.delete<{ Params: { channel: string } }>(
     '/api/channels/:channel',
     { config: { rateLimit: rl('write') } },
     async (req, reply) => {
       const channel = req.params.channel as ChannelType;
       if (!CHANNELS.includes(channel)) return reply.code(404).send({ error: 'Unknown channel' });
-      await disconnectChannel(channel);
-      return { ok: true };
+      try {
+        await disconnectChannel(channel);
+        return { ok: true };
+      } catch (err) {
+        return setupError(reply, err);
+      }
     },
   );
 };

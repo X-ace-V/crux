@@ -48,7 +48,7 @@ interface SendQueueEntry {
 export interface DiscordServiceOptions {
   // Discord user id of the paired owner; only their DMs reach the agent.
   pairedUserId?: string;
-  onPaired?: (discordUserId: string, displayName: string) => void;
+  onPaired?: (discordUserId: string, displayName: string, handle: string) => void;
   onStatus?: (status: 'connected' | 'error', error?: string) => void;
   // Tests point REST (and through /gateway/bot, the gateway) at a fake on loopback.
   restApi?: string;
@@ -222,9 +222,10 @@ export class DiscordService implements ChannelAdapter {
     const result = redeemPairingCode('discord', senderId, code);
     let reply: string;
     if (result === 'paired') {
+      // Persist first: if that throws, the sender is not authorized either.
+      this.options.onPaired?.(senderId, displayName, `@${message.author.username}`);
       this.pairedUserId = senderId;
       this.dmChannels.set(senderId, message.channel.id);
-      this.options.onPaired?.(senderId, displayName);
       log.info('Paired a Discord user');
       reply = 'Paired with Crux. Messages you send here now go to your Crux agent.';
     } else if (result === 'rate_limited') {

@@ -38,6 +38,8 @@ type Sent = { chat_id: string; text: string };
 const sent: Sent[] = [];
 const updates: any[] = [];
 let nextUpdateId = 1;
+let deleteWebhookDelayMs = 0;
+let getUpdatesCalls = 0;
 let msgId = 1;
 
 const fakeBotApi = http.createServer((req, res) => {
@@ -55,8 +57,10 @@ const fakeBotApi = http.createServer((req, res) => {
       case 'getMe':
         return reply(200, { ok: true, result: { id: 123456789, is_bot: true, first_name: 'Test', username: 'crux_test_bot' } });
       case 'deleteWebhook':
+        await sleep(deleteWebhookDelayMs);
         return reply(200, { ok: true, result: true });
       case 'getUpdates': {
+        getUpdatesCalls++;
         const offset = params.offset ?? 0;
         for (let i = 0; i < 8; i++) {
           const ready = updates.filter((u) => u.update_id >= offset);
@@ -277,7 +281,7 @@ const main = async () => {
   pushText(OWNER, `/start ${code.code}`);
   check('owner pairs with /start <code>', await waitFor(() => sentTo(OWNER).some((s) => /^Paired with Crux/.test(s.text))));
   const status = (await call('GET', '/api/channels/status')).body.telegram;
-  check('status shows paired + name', status.paired === true && status.pairedName === `User${OWNER}`);
+  check('status shows paired + name + id', status.paired === true && status.pairedName === `User${OWNER}` && status.pairedId === String(OWNER));
   pushText(333, `/pair ${code.code}`);
   check('used code does not pair a second chat', await waitFor(() => sentTo(333).some((s) => /wrong or expired/.test(s.text))));
 
@@ -307,6 +311,38 @@ const main = async () => {
   check('disconnect forgets token + pairing', after.configured === false && after.paired === false && !fs.readFileSync(cfgPath, 'utf8').includes('secretsEnc'));
   check('unknown channel -> 404', (await call('DELETE', '/api/channels/sms')).status === 404);
 
+  // Orphaned poller repros: Disconnect (or a 2nd Connect) while a bot is still starting.
+  const pollerStopped = async () => {
+    await sleep(300);
+    const n = getUpdatesCalls;
+    await sleep(600);
+    return getUpdatesCalls === n;
+  };
+  deleteWebhookDelayMs = 400;
+  const c1p = call('POST', '/api/channels/telegram/connect', { botToken: GOOD_TOKEN });
+  await sleep(150); // connect is now inside the slow deleteWebhook
+  const [c1r, d1r] = await Promise.all([c1p, call('DELETE', '/api/channels/telegram')]);
+  check('connect then immediate disconnect: both answer, no poller left', c1r.status === 200 && d1r.status === 200 && !router.getOwnedAdapter(router.LOCAL_OWNER, 'telegram') && await pollerStopped());
+  const twoConnects = [call('POST', '/api/channels/telegram/connect', { botToken: GOOD_TOKEN }), call('POST', '/api/channels/telegram/connect', { botToken: GOOD_TOKEN })];
+  await sleep(150);
+  const [, , d2r] = await Promise.all([...twoConnects, call('DELETE', '/api/channels/telegram')]);
+  check('two parallel connects then disconnect: no poller left', d2r.status === 200 && !router.getOwnedAdapter(router.LOCAL_OWNER, 'telegram') && await pollerStopped());
+  deleteWebhookDelayMs = 0;
+  const reconnect = await call('POST', '/api/channels/telegram/connect', { botToken: GOOD_TOKEN });
+  check('config file 0600 in a 0700 dir', reconnect.status === 200 && (fs.statSync(cfgPath).mode & 0o777) === 0o600 && (fs.statSync(path.dirname(cfgPath)).mode & 0o777) === 0o700);
+  const pc = await call('POST', '/api/channels/telegram/pairing-code');
+  check('cancel pairing code -> ok', (await call('DELETE', '/api/channels/telegram/pairing-code')).status === 200);
+  pushText(444, `/pair ${pc.body.code}`);
+  check('cancelled code no longer pairs', await waitFor(() => sentTo(444).some((x) => /wrong or expired/.test(x.text))));
+  // A directory where the config file should be makes the overwrite fail.
+  fs.rmSync(cfgPath);
+  fs.mkdirSync(cfgPath);
+  fs.writeFileSync(path.join(cfgPath, 'x'), '');
+  const wipeFail = await call('DELETE', '/api/channels/telegram');
+  fs.rmSync(cfgPath, { recursive: true });
+  check('disconnect reports an error when the token cannot be wiped', wipeFail.status === 400 && /couldn't delete/.test(wipeFail.body.error));
+  await call('DELETE', '/api/channels/telegram');
+
 
   // ── Discord end to end (real discord.js against the fake REST + gateway) ──
   check('discord: malformed token -> 400', (await call('POST', '/api/channels/discord/connect', { botToken: 'nope' })).status === 400);
@@ -333,7 +369,8 @@ const main = async () => {
   check('discord: /pair in a server is ignored (no reply, not paired)', dSent.every((x) => x.channel !== '7000') && (await call('GET', '/api/channels/status')).body.discord.paired === false);
   dPush('222', `/pair ${dCode.code}`);
   check('discord: owner pairs by DM', await waitFor(() => dSentTo('222').some((x) => /^Paired with Crux/.test(x.content))));
-  check('discord: status paired', (await call('GET', '/api/channels/status')).body.discord.paired === true);
+  const dStatus = (await call('GET', '/api/channels/status')).body.discord;
+  check('discord: status paired with handle + id', dStatus.paired === true && dStatus.pairedHandle === '@duser222' && dStatus.pairedId === '222');
   dPush('333', `/pair ${dCode.code}`);
   check('discord: used code does not pair another user', await waitFor(() => dSentTo('333').some((x) => /wrong or expired/.test(x.content))));
   dPush('222', '/help');

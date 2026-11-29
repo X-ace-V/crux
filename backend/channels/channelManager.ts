@@ -25,6 +25,15 @@ const CHANNELS: ChannelType[] = ['telegram', 'discord'];
 const RETRY_MS = 60_000;
 
 const states = new Map<ChannelType, StateEntry>();
+const locks = new Map<ChannelType, Promise<unknown>>();
+
+// One start/connect/disconnect at a time per channel: a Disconnect (or a second
+// Connect) waits for a starting bot instead of racing it and orphaning a poller.
+const serialized = <T>(channel: ChannelType, fn: () => Promise<T>): Promise<T> => {
+  const run = (locks.get(channel) ?? Promise.resolve()).then(fn, fn);
+  locks.set(channel, run.catch(() => {}));
+  return run;
+};
 const retryTimers = new Map<ChannelType, NodeJS.Timeout>();
 
 // Tests point Telegram / Discord at fakes on loopback.
@@ -70,6 +79,8 @@ interface TelegramPub {
   botUsername: string;
   pairedUserId?: string;
   pairedName?: string;
+  // Sender-chosen display name can be faked; handle + id let the owner spot an impostor.
+  pairedHandle?: string;
 }
 interface TelegramSecrets {
   botToken: string;
@@ -81,8 +92,8 @@ const startTelegram = async (botToken: string, pub: TelegramPub): Promise<Telegr
   const svc = new TelegramService(botToken, LOCAL_OWNER, {
     pairedUserId: pub.pairedUserId,
     apiRoot: telegramApiRoot,
-    onPaired: (pairedUserId, pairedName) => {
-      updateChannelPub<TelegramPub>('telegram', { pairedUserId, pairedName });
+    onPaired: (pairedUserId, pairedName, pairedHandle) => {
+      updateChannelPub<TelegramPub>('telegram', { pairedUserId, pairedName, pairedHandle });
       clearPairingCode('telegram');
       sendSSE('channels_changed', { channel: 'telegram', paired: true });
     },
@@ -93,7 +104,9 @@ const startTelegram = async (botToken: string, pub: TelegramPub): Promise<Telegr
   return svc;
 };
 
-export const connectTelegram = async (rawToken: unknown): Promise<void> => {
+export const connectTelegram = (rawToken: unknown): Promise<void> => serialized('telegram', () => connectTelegramNow(rawToken));
+
+const connectTelegramNow = async (rawToken: unknown): Promise<void> => {
   const botToken = typeof rawToken === 'string' ? rawToken.trim() : '';
   if (!TELEGRAM_TOKEN_RE.test(botToken)) {
     throw new ChannelSetupError('That does not look like a bot token. @BotFather sends one like 123456789:AAH...');
@@ -123,6 +136,8 @@ interface DiscordPub {
   botId?: string;
   pairedUserId?: string;
   pairedName?: string;
+  // Sender-chosen display name can be faked; handle + id let the owner spot an impostor.
+  pairedHandle?: string;
 }
 interface DiscordSecrets {
   botToken: string;
@@ -135,8 +150,8 @@ const startDiscord = async (botToken: string, pub: DiscordPub): Promise<DiscordS
   const svc = new DiscordService(botToken, LOCAL_OWNER, {
     pairedUserId: pub.pairedUserId,
     restApi: discordRestApi,
-    onPaired: (pairedUserId, pairedName) => {
-      updateChannelPub<DiscordPub>('discord', { pairedUserId, pairedName });
+    onPaired: (pairedUserId, pairedName, pairedHandle) => {
+      updateChannelPub<DiscordPub>('discord', { pairedUserId, pairedName, pairedHandle });
       clearPairingCode('discord');
       sendSSE('channels_changed', { channel: 'discord', paired: true });
     },
@@ -147,7 +162,9 @@ const startDiscord = async (botToken: string, pub: DiscordPub): Promise<DiscordS
   return svc;
 };
 
-export const connectDiscord = async (rawToken: unknown): Promise<void> => {
+export const connectDiscord = (rawToken: unknown): Promise<void> => serialized('discord', () => connectDiscordNow(rawToken));
+
+const connectDiscordNow = async (rawToken: unknown): Promise<void> => {
   const botToken = typeof rawToken === 'string' ? rawToken.trim().replace(/^Bot\s+/i, '') : '';
   if (!DISCORD_TOKEN_RE.test(botToken)) {
     throw new ChannelSetupError('That does not look like a bot token. Copy it from the Developer Portal: your app > Bot > Reset Token.');
@@ -171,8 +188,11 @@ export const connectDiscord = async (rawToken: unknown): Promise<void> => {
 
 // ── Lifecycle ──
 
-const startFromConfig = async (channel: ChannelType): Promise<void> => {
+const startFromConfig = (channel: ChannelType): Promise<void> => serialized(channel, () => startFromConfigNow(channel));
+
+const startFromConfigNow = async (channel: ChannelType): Promise<void> => {
   retryTimers.delete(channel);
+  if (getOwnedAdapter(LOCAL_OWNER, channel)) return; // a connect got there first
   const cfg = loadChannelConfig<TelegramPub | DiscordPub, TelegramSecrets | DiscordSecrets>(channel);
   if (!cfg) return;
   const start = channel === 'telegram' ? startTelegram : channel === 'discord' ? startDiscord : null;
@@ -205,16 +225,20 @@ const stopChannel = async (channel: ChannelType): Promise<void> => {
 };
 
 export const stopAllChannels = async (): Promise<void> => {
-  await Promise.all(CHANNELS.map((c) => stopChannel(c)));
+  await Promise.all(CHANNELS.map((c) => serialized(c, () => stopChannel(c))));
 };
 
-/** Stop the channel and forget its credentials and pairing. */
-export const disconnectChannel = async (channel: ChannelType): Promise<void> => {
+/** Stop the channel and forget its credentials and pairing. Throws if the wipe failed. */
+export const disconnectChannel = (channel: ChannelType): Promise<void> => serialized(channel, async () => {
   await stopChannel(channel);
   if (channel === 'telegram' || channel === 'discord') clearPairingCode(channel);
-  clearChannelConfig(channel);
+  try {
+    clearChannelConfig(channel);
+  } catch (err) {
+    throw new ChannelSetupError(`Stopped ${label(channel)}, but couldn't delete its saved credentials: ${errMsg(err)}`);
+  }
   sendSSE('channels_changed', { channel, state: 'off' });
-};
+});
 
 export const newPairingCode = (channel: PairableChannel): { code: string; expiresAt: number; botUsername: string; botId?: string } => {
   const adapter = getOwnedAdapter(LOCAL_OWNER, channel) as (ChannelAdapter & { getBotUsername(): string; getBotId?(): string }) | undefined;
@@ -229,6 +253,8 @@ export interface ChannelStatus {
   botUsername?: string;
   paired?: boolean;
   pairedName?: string;
+  pairedHandle?: string;
+  pairedId?: string;
 }
 
 export const getChannelsStatus = (): Record<string, ChannelStatus> => {
@@ -241,6 +267,8 @@ export const getChannelsStatus = (): Record<string, ChannelStatus> => {
       botUsername: cfg?.pub.botUsername,
       paired: !!cfg?.pub.pairedUserId,
       pairedName: cfg?.pub.pairedName,
+      pairedHandle: cfg?.pub.pairedHandle,
+      pairedId: cfg?.pub.pairedUserId,
     };
   }
   return out;

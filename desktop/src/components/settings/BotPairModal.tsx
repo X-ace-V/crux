@@ -93,8 +93,12 @@ const BotPairModal = ({ channel, isOpen, configured, onClose, onPaired }: BotPai
     setCode(null);
     setStep("token");
     if (configured) void requestCode();
-    return stopPolling;
-  }, [isOpen, configured, requestCode]);
+    return () => {
+      stopPolling();
+      // Closing the window revokes any code still pending (no-op once used).
+      channelsApi.delete(`/channels/${channel}/pairing-code`).catch(() => {});
+    };
+  }, [isOpen, configured, requestCode, channel]);
 
   useEffect(() => {
     if (step !== "code") return;

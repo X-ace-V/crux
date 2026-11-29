@@ -61,7 +61,10 @@ const channelDetail = (s?: ChannelStatus): { text: string; error: boolean } | nu
   if (s.state === 'connecting') return { text: 'Connecting...', error: false };
   const who = s.botUsername ? `@${s.botUsername}` : s.address || '';
   if (s.paired === false) return { text: `${who} · not paired yet`, error: false };
-  return { text: s.pairedName ? `${who} · paired with ${s.pairedName}` : who || 'Connected', error: false };
+  // Display names are sender-chosen; the handle and id are what identify the account.
+  const ids = [s.pairedHandle, s.pairedId && `id ${s.pairedId}`].filter(Boolean).join(', ');
+  const paired = [s.pairedName, ids && `(${ids})`].filter(Boolean).join(' ');
+  return { text: paired ? `${who} · paired with ${paired}` : who || 'Connected', error: false };
 };
 
 const ChannelLabel = ({ name, status }: { name: string; status?: ChannelStatus }) => {
