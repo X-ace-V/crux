@@ -116,7 +116,8 @@ export const isAutomated = (parsed: ParsedMail): boolean => {
   const precedence = header(parsed, 'precedence').toLowerCase();
   if (/bulk|list|junk|auto_reply/.test(precedence)) return true;
 
-  if (header(parsed, 'list-id') || header(parsed, 'list-unsubscribe')) return true;
+  // mailparser folds List-* headers into one `list` entry, so read the raw lines.
+  if (parsed.headerLines?.some((h) => h.key === 'list-id' || h.key === 'list-unsubscribe')) return true;
   if (header(parsed, 'x-autoreply') || header(parsed, 'x-autorespond')) return true;
   if (header(parsed, 'x-auto-response-suppress')) return true;
 
@@ -135,8 +136,8 @@ export const isAutomated = (parsed: ParsedMail): boolean => {
 //           aligned to it, or spf=pass with smtp.mailfrom aligned to it.
 //   'none': no header, or no aligned pass. Only accepted if the account's own Sent
 //           mailbox holds the same message (Gmail doesn't stamp mail to yourself).
-// Aligned = same domain or one is a subdomain of the other (relaxed alignment
-// without the public-suffix lookup).
+// Aligned = the signing/envelope domain has at least two labels and equals the From
+// domain or is its parent (no public-suffix list, so `com` never aligns).
 export type AuthVerdict = 'pass' | 'fail' | 'none';
 
 /** First Authentication-Results field of a raw header block, unfolded. */
@@ -145,16 +146,43 @@ export const topAuthResults = (rawHeaders: string): string | undefined => {
   return m ? m[1].replace(/\r?\n[ \t]+/g, ' ') : undefined;
 };
 
+// RFC 5322 comments (nested) and quoted strings removed: both can carry sender-chosen
+// text (e.g. a quoted local part with `;dkim=pass ...` inside) that must not read as a result.
+const stripCommentsAndQuotes = (v: string): string => {
+  let out = '';
+  let depth = 0;
+  let quoted = false;
+  for (let i = 0; i < v.length; i++) {
+    const c = v[i];
+    if ((quoted || depth) && c === '\\') { i++; continue; }
+    if (quoted) { if (c === '"') { quoted = false; out += '""'; } continue; }
+    if (c === '(') { depth++; continue; }
+    if (depth) { if (c === ')') depth--; continue; }
+    if (c === '"') { quoted = true; continue; }
+    out += c;
+  }
+  return out;
+};
+
+const domainOf = (v?: string): string | undefined => v?.slice(v.lastIndexOf('@') + 1) || undefined;
+
 export const authVerdict = (arValue: string | undefined, fromDomain: string): AuthVerdict => {
   const from = fromDomain.toLowerCase();
   if (!arValue || !from) return 'none';
-  const results = arValue.toLowerCase().split(';').map((r) => r.trim());
-  if (results.some((r) => /^dmarc=fail\b/.test(r))) return 'fail';
-  const aligned = (d?: string) => !!d && (d === from || from.endsWith(`.${d}`) || d.endsWith(`.${from}`));
-  const pass = results.some((r) => {
-    if (/^dmarc=pass\b/.test(r)) return aligned(/header\.from=([^\s;]+)/.exec(r)?.[1]);
-    if (/^dkim=pass\b/.test(r)) return aligned(/header\.[di]=(?:[^@\s;]*@)?([^\s;]+)/.exec(r)?.[1]);
-    if (/^spf=pass\b/.test(r)) return aligned(/smtp\.mailfrom=(?:[^@\s;]*@)?([^\s;]+)/.exec(r)?.[1]);
+  // authserv-id; resinfo; resinfo ...  Each resinfo: method=result then ptype.prop=value pairs.
+  const results = stripCommentsAndQuotes(arValue.toLowerCase()).split(';').slice(1).map((r) => {
+    const [head = '', ...props] = r.trim().split(/\s+/);
+    const [method, result] = head.split('=');
+    const p = new Map(props.map((x) => [x.slice(0, x.indexOf('=')), x.slice(x.indexOf('=') + 1)]));
+    return { method, result, p };
+  });
+  if (results.some((r) => r.method === 'dmarc' && r.result === 'fail')) return 'fail';
+  const aligned = (d?: string) => !!d && d.split('.').filter(Boolean).length >= 2 && (d === from || from.endsWith(`.${d}`));
+  const pass = results.some(({ method, result, p }) => {
+    if (result !== 'pass') return false;
+    if (method === 'dmarc') return aligned(p.get('header.from'));
+    if (method === 'dkim') return aligned(domainOf(p.get('header.d') ?? p.get('header.i')));
+    if (method === 'spf') return aligned(domainOf(p.get('smtp.mailfrom')));
     return false;
   });
   return pass ? 'pass' : 'none';

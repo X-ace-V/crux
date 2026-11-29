@@ -2,6 +2,8 @@
 
 You run your own Discord bot. Crux connects to it from your computer; nothing goes through a Crux server. Only you can drive the agent: the bot answers direct messages from the one Discord account you pair, and ignores servers and everyone else.
 
+**Know this first:** a message on this channel runs the agent with full access to this computer, including shell commands, and Crux does not ask you to approve each command. Who can reach it (the account you pair) is the only control, so keep it to yourself.
+
 ## 1. Create the bot
 
 1. Open the [Discord Developer Portal](https://discord.com/developers/applications) and click New Application. Give it any name.

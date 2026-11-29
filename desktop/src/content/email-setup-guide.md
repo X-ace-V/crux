@@ -2,6 +2,8 @@
 
 Email Crux a task from your own mailbox and it emails back the answer. Crux runs the mailbox connection on your computer. Nothing goes through a Crux server.
 
+**Know this first:** a message on this channel runs the agent with full access to this computer, including shell commands, and Crux does not ask you to approve each command. Who can reach it (the allowed senders list) is the only control, so keep it to yourself.
+
 ## What you need
 
 A mailbox (your own or a spare one just for Crux) and an **app password** for it. Your normal login password won't work with most providers.

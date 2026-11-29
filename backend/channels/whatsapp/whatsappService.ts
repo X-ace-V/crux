@@ -174,6 +174,8 @@ export class WhatsAppService implements ChannelAdapter {
   onButtonPress: ((userId: string, buttonId: string) => void) | null = null;
 
   private socket: any = null;
+  /** Unix seconds when the current socket was created; older notify messages are offline-queue replays. */
+  connectedAt = 0;
   private connected = false;
   private currentQR: string | null = null;
   private lastQrFetchAt = 0;
@@ -296,6 +298,7 @@ export class WhatsAppService implements ChannelAdapter {
       throw err;
     }
 
+    this.connectedAt = Math.floor(Date.now() / 1000);
     this.socket = makeWASocket({
       version,
       auth: authState,
@@ -455,6 +458,10 @@ export class WhatsAppService implements ChannelAdapter {
         if (!msg?.key?.fromMe || !msg.key.id || this.sentIds.has(msg.key.id)) continue;
         const chat = bareJid(resolveSenderJid(msg.key));
         if (!this.selfJid || !(this.ownJids.has(chat) || this.ownJids.has(bareJid(msg.key.remoteJid)))) continue;
+        // Sent before this connection (replayed from the offline queue): never act on it.
+        // (Timestamps may be protobuf Longs; a missing/unreadable one fails closed.)
+        const ts = Number(msg.messageTimestamp?.toNumber?.() ?? msg.messageTimestamp ?? 0);
+        if (!(ts >= this.connectedAt)) continue;
 
         const channelUserId = this.selfJid;
         const displayName = msg.pushName || 'You';

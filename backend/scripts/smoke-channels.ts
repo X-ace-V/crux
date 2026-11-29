@@ -243,14 +243,17 @@ const fakeImap = tls.createServer(tlsOpts, (sock) => {
           if (!inSet(set, m.uid, box)) return;
           if (/^STORE$/i.test(rest[1])) { flagged.push(m.uid); sock.write(`* ${idx + 1} FETCH (UID ${m.uid} FLAGS (\\Seen))\r\n`); return; }
           if (items.includes('HEADER.FIELDS')) {
-            const ar = m.src.split('\r\n\r\n')[0].split('\r\n').filter((l) => /^authentication-results:/i.test(l)).map((l) => `${l}\r\n`).join('') + '\r\n';
-            sock.write(`* ${idx + 1} FETCH (UID ${m.uid} BODY[HEADER.FIELDS (AUTHENTICATION-RESULTS)] {${Buffer.byteLength(ar)}}\r\n${ar})\r\n`);
+            const fields = /HEADER\.FIELDS \(([^)]*)\)/.exec(items)?.[1] ?? '';
+            const ar = m.src.split('\r\n\r\n')[0].split('\r\n').filter((l) => fields.split(' ').includes(l.split(':')[0].toUpperCase())).map((l) => `${l}\r\n`).join('') + '\r\n';
+            sock.write(`* ${idx + 1} FETCH (UID ${m.uid} BODY[HEADER.FIELDS (${fields})] {${Buffer.byteLength(ar)}}\r\n${ar})\r\n`);
           } else if (items.includes('BODY')) {
             if (box === mailbox) fullFetched.push(m.uid);
             sock.write(`* ${idx + 1} FETCH (UID ${m.uid} BODY[] {${Buffer.byteLength(m.src)}}\r\n${m.src})\r\n`);
           } else {
-            const [local, host] = m.from.split('@');
-            sock.write(`* ${idx + 1} FETCH (UID ${m.uid} ENVELOPE ("Mon, 1 Jan 2024 00:00:00 +0000" "hi" ((NIL NIL "${local}" "${host}")) ((NIL NIL "${local}" "${host}")) ((NIL NIL "${local}" "${host}")) ((NIL NIL "me" "example.com")) NIL NIL NIL "${/^message-id:\s*(\S+)/im.exec(m.src)?.[1] ?? ''}"))\r\n`);
+            // Like a real server: envelope From = every address in the first From header.
+            const addrs = (/^from:(.*)$/im.exec(m.src)?.[1] ?? m.from).match(/[\w.+-]+@[\w.-]+/g) ?? [];
+            const env = `(${addrs.map((a) => `(NIL NIL "${a.split('@')[0]}" "${a.split('@')[1]}")`).join('')})`;
+            sock.write(`* ${idx + 1} FETCH (UID ${m.uid} ENVELOPE ("Mon, 1 Jan 2024 00:00:00 +0000" "hi" ${env} ${env} ${env} ((NIL NIL "me" "example.com")) NIL NIL NIL "${/^message-id:\s*(\S+)/im.exec(m.src)?.[1] ?? ''}"))\r\n`);
           }
         });
         ok();
@@ -529,10 +532,19 @@ const main = async () => {
   check('email auth: no Authentication-Results -> none (needs the Sent check)', ar('') === 'none');
   check('email auth: dmarc=pass aligned -> pass', ar('Authentication-Results: mx.example.com; dmarc=pass header.from=example.com\r\n') === 'pass');
   check('email auth: dkim=pass aligned (header.i=@example.com, folded header) -> pass', ar('Authentication-Results: mx.example.com;\r\n dkim=pass header.i=@example.com header.s=x; spf=fail smtp.mailfrom=a@evil.com\r\n') === 'pass');
-  check('email auth: spf=pass on a subdomain -> pass', ar('Authentication-Results: mx.example.com; spf=pass (ok) smtp.mailfrom=bounce@mail.example.com\r\n') === 'pass');
+  check('email auth: spf=pass on a sub-domain of From -> none (only From or its parent aligns)', ar('Authentication-Results: mx.example.com; spf=pass (ok) smtp.mailfrom=bounce@mail.example.com\r\n') === 'none');
+  check('email auth: From on a subdomain, dkim d= its parent -> pass', authVerdict(topAuthResults('Authentication-Results: mx; dkim=pass header.d=example.com\r\n'), 'mail.example.com') === 'pass');
+  check('email auth: quoted local part is fine', ar('Authentication-Results: mx; spf=pass smtp.mailfrom="john doe"@example.com\r\n') === 'pass');
+  check('email auth: header.d=com (one label) never aligns', authVerdict(topAuthResults('Authentication-Results: mx; dkim=pass header.d=com\r\n'), 'gmail.com') === 'none');
+  check('email auth: results injected via a quoted local part + comment are ignored', ar('Authentication-Results: mx; spf=pass (mx: domain of "a;dkim=pass header.d=example.com x"@evil.com designates 1.2.3.4) smtp.mailfrom="a;dkim=pass header.d=example.com x"@evil.com; dmarc=none\r\n') === 'none');
+  check('email auth: results injected via a quoted header.i are ignored', ar('Authentication-Results: mx; dkim=pass header.i="x;spf=pass smtp.mailfrom=example.com y"@evil.com\r\n') === 'none');
+  check('email auth: nested comment with a fake result is ignored', ar('Authentication-Results: mx; spf=neutral (a (b) ; dkim=pass header.d=example.com ) smtp.mailfrom=x@evil.com\r\n') === 'none');
   check('email auth: dkim+spf pass for ANOTHER domain -> none', ar('Authentication-Results: mx.example.com; dkim=pass header.d=evil.com; spf=pass smtp.mailfrom=x@evil.com\r\n') === 'none');
   check('email auth: dmarc=fail -> fail even with aligned dkim', ar('Authentication-Results: mx; dkim=pass header.d=example.com; dmarc=fail header.from=example.com\r\n') === 'fail');
   check('email auth: only the topmost header counts (forged lower pass)', ar('Authentication-Results: mx.example.com; spf=fail smtp.mailfrom=x@evil.com\r\nAuthentication-Results: mx.example.com; dkim=pass header.d=example.com\r\n') === 'none');
+  const { isAutomated } = await import('../channels/email/emailParse.js');
+  const { simpleParser } = await import('mailparser');
+  check('email: List-Id / List-Unsubscribe mail counts as automated', isAutomated(await simpleParser('List-Id: <news.example.com>\r\nFrom: a@example.com\r\n\r\nx\r\n')) && isAutomated(await simpleParser('List-Unsubscribe: <mailto:u@example.com>\r\nFrom: a@example.com\r\n\r\nx\r\n')) && !isAutomated(await simpleParser('From: a@example.com\r\n\r\nx\r\n')));
   check('email auth: lookalike domain notexample.com is not aligned', ar('Authentication-Results: mx; dkim=pass header.d=notexample.com\r\n') === 'none');
 
   // ── Email end to end: real imapflow + nodemailer against the fakes ──
@@ -579,7 +591,13 @@ const main = async () => {
   // Message-ID copied from a real Sent mail, new body: dropped.
   addSent(mkMail({ from: E_OWNER, id: 'real-1@example.com', text: 'lunch at noon?' }));
   addMail(E_OWNER, mkMail({ from: E_OWNER, id: 'real-1@example.com', text: '/help' }));
+  // Ambiguous From (two addresses, or two From headers), even with a passing header.
+  const pass = 'Authentication-Results: mx.example.com; dmarc=pass header.from=example.com\r\n';
+  addMail(E_OWNER, mkMail({ from: `${E_OWNER}, evil@evil.com`, id: 'multi-1@example.com', text: '/help', extra: pass }));
+  addMail(E_OWNER, mkMail({ from: E_OWNER, id: 'multi-2@example.com', text: '/help', extra: pass }).replace(/^(From: .*\r\n)/m, '$1From: evil@evil.com\r\n'));
+  const multiUid = nextUid - 1;
   await sleep(800);
+  check('email: two From addresses or two From headers dropped before the body is fetched', !fullFetched.includes(multiUid) && !fullFetched.includes(multiUid - 1));
   check('email: spoofed owner (no auth, not in Sent) dropped without downloading the body, no reply', eReached.length === 0 && smtpSent.length === 0 && !fullFetched.includes(forgedUid) && !flagged.includes(forgedUid));
   check('email: dmarc=fail dropped even when in Sent; copied Message-ID with another body dropped', eReached.length === 0 && smtpSent.length === 0);
   // Self-sent mail without Authentication-Results (Gmail) passes via its Sent copy.
@@ -624,7 +642,8 @@ const main = async () => {
   const waSvc: any = new wa.WhatsAppService(router.LOCAL_OWNER, waDir);
   waSvc.onMessage = (m: any) => waGot.push(m);
   const SELF = '15551234567@s.whatsapp.net';
-  const up = (key: any, text: string, type = 'notify') => waSvc.handleUpsert({ type, messages: [{ key, message: { conversation: text }, messageTimestamp: 1 }] });
+  waSvc.connectedAt = Math.floor(Date.now() / 1000) - 60;
+  const up = (key: any, text: string, type = 'notify', ts = waSvc.connectedAt + 1) => waSvc.handleUpsert({ type, messages: [{ key, message: { conversation: text }, messageTimestamp: ts }] });
   await up({ id: 'a0', fromMe: true, remoteJid: SELF }, 'before link');
   check('whatsapp: nothing is authorized before the phone is linked', waGot.length === 0 && !waSvc.isAuthorizedSender(SELF));
   waSvc.learnOwnJids({ id: '15551234567:7@s.whatsapp.net', lid: '987654:7@lid', name: 'Me' });
@@ -637,7 +656,8 @@ const main = async () => {
   await up({ id: 'b4', fromMe: true, remoteJid: '120363@g.us', participant: SELF }, 'owner in a group');
   await up({ id: 'b5', fromMe: true, remoteJid: 'status@broadcast' }, 'status');
   await up({ id: 'b6', fromMe: true, remoteJid: SELF }, 'history sync', 'append');
-  check('whatsapp: strangers, owner-to-others, groups, status, history all dropped', waGot.length === 2 && !waSvc.isAuthorizedSender('15550000000@s.whatsapp.net'));
+  await up({ id: 'b7', fromMe: true, remoteJid: SELF }, 'sent while Crux was offline', 'notify', waSvc.connectedAt - 5);
+  check('whatsapp: strangers, owner-to-others, groups, status, history, offline-queue replays all dropped', waGot.length === 2 && !waSvc.isAuthorizedSender('15550000000@s.whatsapp.net'));
   waSvc.socket = { sendMessage: async () => ({ key: { id: 'sent-1' } }), ev: { removeAllListeners() {} }, end() {} };
   await waSvc.sendTextMessage(SELF, 'agent reply');
   await up({ id: 'sent-1', fromMe: true, remoteJid: SELF }, 'agent reply');

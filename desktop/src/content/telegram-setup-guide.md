@@ -2,6 +2,8 @@
 
 Crux runs your own Telegram bot on this computer. Telegram messages go straight from Telegram to Crux; no Crux server is involved.
 
+**Know this first:** a message on this channel runs the agent with full access to this computer, including shell commands, and Crux does not ask you to approve each command. Who can reach it (the account you pair) is the only control, so keep it to yourself.
+
 ## 1. Create your bot
 
 1. In Telegram, open a chat with **@BotFather** (the blue check mark one).

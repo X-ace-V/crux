@@ -2,6 +2,8 @@
 
 Crux links your own WhatsApp as a linked device, like WhatsApp Web. No API key or developer app. The link runs on your computer; nothing goes through a Crux server.
 
+**Know this first:** a message on this channel runs the agent with full access to this computer, including shell commands, and Crux does not ask you to approve each command. Who can reach it (your Message yourself chat) is the only control, so keep it to yourself.
+
 **Only you can drive Crux.** It listens to your **Message yourself** chat (the chat with your own number) and nothing else. Messages from other people, groups and status updates are ignored and get no reply.
 
 WhatsApp has no official API for this. Crux uses Baileys, an unofficial library, so WhatsApp could limit an account that uses it. Use it at your own risk.

@@ -245,7 +245,9 @@ export class EmailService implements ChannelAdapter {
       const fresh: { uid: number; from: string; messageId: string }[] = [];
       for await (const msg of client.fetch(`${this.seen.lastSeenUid + 1}:*`, { uid: true, envelope: true }, { uid: true })) {
         // IMAP `N:*` returns the highest UID when N exceeds it: skip anything at/below the watermark.
-        if (msg.uid > this.seen.lastSeenUid) fresh.push({ uid: msg.uid, from: normalizeAddress(msg.envelope?.from?.[0]?.address), messageId: msg.envelope?.messageId ?? '' });
+        // More than one From address is ambiguous (which one sent it?): never allowlisted.
+        const froms = msg.envelope?.from ?? [];
+        if (msg.uid > this.seen.lastSeenUid) fresh.push({ uid: msg.uid, from: froms.length === 1 ? normalizeAddress(froms[0].address) : '', messageId: msg.envelope?.messageId ?? '' });
       }
       for (const { uid, from, messageId } of fresh.sort((a, b) => a.uid - b.uid)) {
         let out: ChannelMessage | null = null;
@@ -253,7 +255,7 @@ export class EmailService implements ChannelAdapter {
           try {
             const proof = await this.verifySender(client, uid, from, messageId);
             const full = proof && await client.fetchOne(String(uid), { uid: true, source: true }, { uid: true });
-            if (proof && full && full.source) out = await this.handleRaw(uid, full.source, proof.sentText);
+            if (proof && full && full.source) out = await this.handleRaw(uid, full.source, from, proof.sentText);
           } catch (err) {
             log.warn(`failed to handle uid=${uid}: ${errMsg(err)}`);
           }
@@ -278,8 +280,14 @@ export class EmailService implements ChannelAdapter {
   // or (no pass, no dmarc=fail) the mail is from this account and its own Sent
   // mailbox holds it. Anything else is dropped silently.
   private async verifySender(client: ImapFlow, uid: number, from: string, messageId: string): Promise<{ sentText?: string } | null> {
-    const hdr = await client.fetchOne(String(uid), { uid: true, headers: ['authentication-results'] }, { uid: true });
-    const verdict = authVerdict(topAuthResults(hdr && hdr.headers ? hdr.headers.toString('utf8') : ''), from.split('@')[1] ?? '');
+    const hdr = await client.fetchOne(String(uid), { uid: true, headers: ['authentication-results', 'from'] }, { uid: true });
+    const raw = hdr && hdr.headers ? hdr.headers.toString('utf8') : '';
+    // Two From headers: parsers disagree on which one counts.
+    if ((raw.match(/(?:^|\n)from:/gi) ?? []).length !== 1) {
+      log.warn(`drop uid=${uid}: not exactly one From header`);
+      return null;
+    }
+    const verdict = authVerdict(topAuthResults(raw), from.split('@')[1] ?? '');
     if (verdict === 'pass') return {};
     if (verdict === 'none' && from === normalizeAddress(this.account.address)) {
       const sentText = await this.findSentCopy(client, messageId);
@@ -316,10 +324,11 @@ export class EmailService implements ChannelAdapter {
     }
   }
 
-  private async handleRaw(uid: number, source: Buffer, sentText?: string): Promise<ChannelMessage | null> {
+  private async handleRaw(uid: number, source: Buffer, envelopeFrom: string, sentText?: string): Promise<ChannelMessage | null> {
     const parsed = await simpleParser(source);
     const from = normalizeAddress(parsed.from?.value?.[0]?.address);
-    if (!this.allow.has(from)) return null;
+    // The parsed From must be the single address the gate checked on the envelope.
+    if (parsed.from?.value?.length !== 1 || from !== envelopeFrom || !this.allow.has(from)) return null;
     // Our own replies (and auto-responders) carry Auto-Submitted: dropping them stops mail loops.
     if (isAutomated(parsed)) {
       log.info(`drop uid=${uid}: automated mail`);
