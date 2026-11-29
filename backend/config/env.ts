@@ -65,9 +65,9 @@ if (!process.env.LOG_LEVEL) {
 
 export const LOG_LEVEL = process.env.LOG_LEVEL;
 
-// ── 5. App version (read from package.json via npm) ──
-// Falls back to '0.0.0' if not running via npm/tsx.
-export const APP_VERSION = process.env.npm_package_version || '0.0.0';
+// ── 5. App version ──
+// The desktop app passes its own version (app.getVersion()); standalone `npm run` gets npm's.
+export const APP_VERSION = process.env.CRUX_APP_VERSION || process.env.npm_package_version || '0.0.0';
 
 // Shared secret for /api/internal/* and /api/chrome-mcp (x-internal-secret).
 // Random per boot unless set; opencode gets it via env (services/session/opencode.ts)

@@ -158,6 +158,7 @@ const launchChild = (port, target) => {
     ...process.env,
     NODE_ENV: process.env.NODE_ENV || (app.isPackaged ? 'production' : 'development'),
     CRUX_BACKEND_PORT: String(port),
+    CRUX_APP_VERSION: app.getVersion(),
     // CRUX_DATA_DIR is set by electron/main.js to the single shared Crux root
     // (identical in dev and packaged) and already inherited above via
     // ...process.env. Forward it explicitly so the backend never falls back to
