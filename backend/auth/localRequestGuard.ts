@@ -8,6 +8,7 @@
 //      "install token required"; exemptions are listed by exact pattern.
 
 import crypto from 'crypto';
+import http from 'http';
 import type { FastifyRequest, FastifyReply, FastifyError } from 'fastify';
 import { createLogger } from '../utils/logger.js';
 import { INTERNAL_API_SECRET } from '../config/env.js';
@@ -54,16 +55,22 @@ export const LOCAL_SERVER_OPTIONS = { logger: false, trustProxy: false } as cons
 
 const errorLog = createLogger('SERVER-LOCAL');
 /** fastify.setErrorHandler for the local server (shared with the smoke test). Thrown plain
- *  objects (the rate limiter's 429 body) would otherwise go out as HTTP 200. */
+ *  objects (the rate limiter's 429 body) keep their status instead of going out as HTTP 200.
+ *  5xx bodies are generic (details stay in the log); 4xx keep a string message only. */
 export const localErrorHandler = (err: FastifyError | Record<string, unknown>, req: FastifyRequest, reply: FastifyReply): void => {
-  const status = Number((err as { statusCode?: unknown }).statusCode);
-  if (status >= 400 && status < 600) reply.code(status);
-  else if (!(err instanceof Error)) reply.code(500);
+  const thrown = Number((err as { statusCode?: unknown }).statusCode);
+  const status = thrown >= 400 && thrown < 600 ? thrown : 500;
   if (status !== 429) {
     const errMsg = err instanceof Error ? err.message : JSON.stringify(err);
     errorLog.error(`Route handler error on ${req.method} ${req.url.split('?')[0]}: ${errMsg}`, err);
   }
-  reply.send(err);
+  const { message, code } = err as { message?: unknown; code?: unknown };
+  reply.code(status).send({
+    statusCode: status,
+    ...(status < 500 && typeof code === 'string' ? { code } : {}),
+    error: http.STATUS_CODES[status] ?? 'Error',
+    message: status >= 500 ? 'Internal error' : typeof message === 'string' ? message : http.STATUS_CODES[status],
+  });
 };
 
 export const isAllowedCorsOrigin = (origin?: string): boolean => {

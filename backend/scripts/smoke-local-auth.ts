@@ -98,10 +98,20 @@ const errorStatusChecks = async () => {
   app.setErrorHandler(localErrorHandler);
   app.get('/x', async () => ({ ok: true }));
   app.get('/boom', { config: { rateLimit: false } }, async () => { throw new Error('boom'); });
+  app.get('/boom-secret', { config: { rateLimit: false } }, async () => { throw new Error('/Users/x/secret path'); });
+  app.get('/bad', { config: { rateLimit: false } }, async () => { throw Object.assign(new Error('name is required'), { statusCode: 400 }); });
+  app.get('/obj', { config: { rateLimit: false } }, async () => { throw { statusCode: 403, secret: 'leak', message: { nested: 1 } }; });
   check('first request -> 200', (await app.inject({ url: '/x' })).statusCode === 200);
   const limited = await app.inject({ url: '/x' });
   check('rate-limited request -> HTTP 429', limited.statusCode === 429 && limited.json().statusCode === 429);
   check('thrown Error -> 500', (await app.inject({ url: '/boom' })).statusCode === 500);
+  const boom = await app.inject({ url: '/boom-secret' });
+  check('500 body is generic', boom.json().message === 'Internal error' && !boom.body.includes('secret'));
+  const bad = await app.inject({ url: '/bad' });
+  check('4xx Error keeps its message', bad.statusCode === 400 && bad.json().message === 'name is required');
+  const obj = await app.inject({ url: '/obj' });
+  check('thrown plain object not sent verbatim', obj.statusCode === 403 && !obj.body.includes('leak') && obj.json().message === 'Forbidden');
+  check('429 body keeps the rate-limit message', /Rate limit|Too Many|exceeded/i.test(limited.json().message ?? ''));
   await app.close();
 };
 
