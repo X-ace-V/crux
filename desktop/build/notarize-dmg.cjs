@@ -8,6 +8,10 @@
 // software" wall. This hook closes that gap by signing, notarizing, and
 // stapling every .dmg artifact.
 //
+// Re-signing + stapling changes the DMG bytes, so package.json sets
+// dmg.writeUpdateInfo=false: no DMG blockmap, and latest-mac.yml lists only the
+// zip (all electron-updater uses on macOS), so no published hash goes stale.
+//
 // Runs only on macOS, and only when Apple credentials are present — so local
 // or unsigned builds (and the Windows job) skip it cleanly without failing.
 //

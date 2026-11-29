@@ -64,7 +64,6 @@ jobs:
             builder_args: --mac --arm64
             files: |
               desktop/release/Crux-arm64.dmg
-              desktop/release/Crux-arm64.dmg.blockmap
               desktop/release/*-arm64-mac.zip
               desktop/release/*-arm64-mac.zip.blockmap
               desktop/release/latest-mac.yml

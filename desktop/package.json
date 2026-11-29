@@ -263,7 +263,8 @@
     },
     "dmg": {
       "icon": "build/icon.icns",
-      "artifactName": "Crux-${arch}.${ext}"
+      "artifactName": "Crux-${arch}.${ext}",
+      "writeUpdateInfo": false
     },
     "publish": {
       "provider": "github",
