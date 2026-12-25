@@ -57,8 +57,10 @@ export const startEventListener = async (sessionState: SessionState): Promise<vo
       const { type, properties } = event;
 
       // A subagent's own idle/error is not the end of the turn: the parent goes on with its result.
-      if ((type === 'session.idle' || type === 'session.error') && isChildSessionEvent(properties, sessionState)) {
-        log.debug(`Child session ${type} (${properties.sessionID}) for ${sessionState.sessionId}, turn continues`);
+      // Its message.updated error too: the task tool hands that error to the parent.
+      const childError = type === 'message.updated' && properties.info?.error && isChildSessionEvent(properties.info, sessionState);
+      if (childError || ((type === 'session.idle' || type === 'session.error') && isChildSessionEvent(properties, sessionState))) {
+        log.debug(`Child session ${type} (${properties.sessionID ?? properties.info?.sessionID}) for ${sessionState.sessionId}, turn continues`);
         continue;
       }
 

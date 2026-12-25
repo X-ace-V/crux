@@ -78,8 +78,9 @@ export const startExtensionEventListener = async (
           break;
 
         case 'message.updated':
-          if (eventProperties.info?.error) handleTurnError(eventProperties.info.error, extensionSession, sessionState);
-          else handleMessageUpdated(eventProperties, extensionSession);
+          if (!eventProperties.info?.error) handleMessageUpdated(eventProperties, extensionSession);
+          // A subagent's error goes to the parent through the task tool; it does not end the turn.
+          else if (!isChildSessionEvent(eventProperties.info, sessionState)) handleTurnError(eventProperties.info.error, extensionSession, sessionState);
           break;
 
         case 'session.error':
