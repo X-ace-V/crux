@@ -102,17 +102,6 @@ const MODEL_CONFIGS: Record<string, ModelConfig> = {
     temperature: true,
     limit: { context: 262144, output: 32768 },
   },
-  // OpenRouter Fusion — multi-model deliberation router (1M context). Text-only
-  // and advertises no sampling/tool params, so temperature + tools are disabled
-  // (sending them errors): it answers/deliberates, it does not drive tools.
-  'openrouter/fusion': {
-    options: {},
-    tool_call: false,
-    reasoning: false,
-    attachment: false,
-    temperature: false,
-    limit: { context: 1000000, output: 32768 },
-  },
   // Claude Fable 5 — Anthropic's newest flagship (Mythos-class, a tier above Opus).
   // Brand new, so not in the bundled opencode's built-in catalog; declare it
   // explicitly (native + OpenRouter) to avoid ProviderModelNotFoundError. Same
@@ -278,7 +267,8 @@ export const PROVIDER_MODEL_MAP: Record<string, string[]> = {
     'gemini-3.1-pro-preview', 'gemini-3-flash-preview', 'gemini-2.5-pro', 'gemini-3.5-flash',
   ],
   openrouter: [
-    'openrouter/fusion',
+    // OpenRouter's free router ($0, tool calling) is the default; Fusion is paid and tool-less, so it comes last.
+    'openrouter/free',
     'openai/gpt-5.6-sol', 'openai/gpt-5.6-sol-pro',
     'openai/gpt-5.6-terra', 'openai/gpt-5.6-terra-pro',
     'openai/gpt-5.6-luna', 'openai/gpt-5.6-luna-pro',
@@ -303,6 +293,7 @@ export const PROVIDER_MODEL_MAP: Record<string, string[]> = {
     'qwen/qwen3.5-9b', 'qwen/qwen3.5-35b-a3b', 'qwen/qwen3.5-27b',
     'qwen/qwen3.5-122b-a10b', 'qwen/qwen3.5-plus-02-15', 'qwen/qwen3.5-397b-a17b',
     'minimax/minimax-m3', 'minimax/minimax-m2.7', 'minimax/minimax-m2.5',
+    'openrouter/fusion',
   ],
 };
 

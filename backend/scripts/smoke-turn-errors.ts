@@ -1,6 +1,6 @@
 // scripts/smoke-turn-errors.ts
 // Turn errors: a subagent's message.updated error does not end the parent turn (desktop,
-// channel and extension listeners). No network, no opencode:
+// channel and extension listeners), and the OpenRouter default. No network, no opencode:
 //   npx tsx scripts/smoke-turn-errors.ts
 
 import fs from 'fs';
@@ -73,6 +73,16 @@ const main = async () => {
     check('extension: a child message.updated error sends no error and keeps the turn active', child.errors === 0 && child.ext.activeRequestId === 'req-1');
     const root = await run('ext-root-msg-error-smoke', [updated('oc-root', 'root provider failed')]);
     check('extension: the root message.updated error still ends the turn', root.errors === 1 && root.ext.activeRequestId === null);
+  }
+
+  // ── OpenRouter default: the free router, not paid, tool-less Fusion ──
+  {
+    const { PROVIDER_MODEL_MAP, getDynamicDefaults, getOpencodeDefaultModel, buildProviderModelConfig } = await import('../config/modelConfig.js');
+    const only = () => [{ id: 'openrouter' }];
+    check('openrouter-only key: desktop/channel default and opencode default are openrouter/free',
+      getDynamicDefaults(only).model === 'openrouter/free' && getOpencodeDefaultModel(only()) === 'openrouter/openrouter/free');
+    check('openrouter: fusion stays as a later option, not first', PROVIDER_MODEL_MAP.openrouter.indexOf('openrouter/fusion') > 0);
+    check('openrouter/free resolves from opencode\'s built-in catalog (no tool-less override)', !buildProviderModelConfig().openrouter?.models['openrouter/free']);
   }
 
   fs.rmSync(tmp, { recursive: true, force: true });

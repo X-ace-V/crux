@@ -510,7 +510,7 @@ export const WorkspaceProvider = ({ children }: WorkspaceProviderProps) => {
             anthropic:  ['claude-fable-5', ['claude-opus-4-5', 'claude-sonnet-4-5', 'claude-opus-4-1', 'claude-sonnet-4-0', 'claude-opus-4-0']],
             openai:     ['gpt-5.6-sol', ['gpt-5.4-nano', 'gpt-5.3-codex', 'gpt-5', 'gpt-5-mini', 'gpt-5-nano']],
             xai:        ['grok-4.5', ['grok-build-0.1', 'grok-4.20', 'grok-4.20-multi-agent', 'grok-4', 'grok-3-mini']],
-            openrouter: ['openrouter/fusion', [
+            openrouter: ['openrouter/free', [
               'openai/gpt-5.3-chat', 'openai/gpt-5.2-chat', 'openai/gpt-5', 'openai/gpt-5-nano',
               'anthropic/claude-opus-4.8-fast', 'anthropic/claude-opus-4.7-fast', 'x-ai/grok-build-0.1', 'x-ai/grok-4',
               'z-ai/glm-5-turbo', 'moonshotai/kimi-k2.5', 'moonshotai/kimi-k2-thinking', 'qwen/qwen3.6-max-preview',

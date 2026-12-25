@@ -48,7 +48,7 @@ const main = async () => {
   // (`opencode models <provider>`, scratch HOME). Changing a default means re-verifying it and updating this list.
   const VERIFIED_DEFAULTS: Record<string, string> = {
     google: 'gemini-3.8-flash', anthropic: 'claude-fable-5', openai: 'gpt-5.6-sol', xai: 'grok-4.5',
-    'github-copilot': 'claude-sonnet-4.6', openrouter: 'openrouter/fusion',
+    'github-copilot': 'claude-sonnet-4.6', openrouter: 'openrouter/free',
   };
   for (const [provider, models] of Object.entries(PROVIDER_MODEL_MAP)) {
     check(`${provider} default ${models[0]} is a verified model`, VERIFIED_DEFAULTS[provider] === models[0]);

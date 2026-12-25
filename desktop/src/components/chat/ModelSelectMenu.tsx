@@ -87,7 +87,7 @@ export const MODEL_PROVIDERS: ModelProvider[] = [
   {
     id: 'openrouter', name: 'OpenRouter', darkIcon: OpenRouterWhite, lightIcon: OpenRouterBlack,
     models: [
-      'openrouter/fusion',
+      'openrouter/free',
       'openai/gpt-5.6-sol', 'openai/gpt-5.6-sol-pro',
       'openai/gpt-5.6-terra', 'openai/gpt-5.6-terra-pro',
       'openai/gpt-5.6-luna', 'openai/gpt-5.6-luna-pro',
@@ -112,6 +112,7 @@ export const MODEL_PROVIDERS: ModelProvider[] = [
       'qwen/qwen3.5-9b', 'qwen/qwen3.5-35b-a3b', 'qwen/qwen3.5-27b',
       'qwen/qwen3.5-122b-a10b', 'qwen/qwen3.5-plus-02-15', 'qwen/qwen3.5-397b-a17b',
       'minimax/minimax-m3', 'minimax/minimax-m2.7', 'minimax/minimax-m2.5',
+      'openrouter/fusion',
     ],
   },
 ];
