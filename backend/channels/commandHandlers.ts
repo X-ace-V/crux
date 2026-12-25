@@ -41,7 +41,7 @@ import {
   getConnectorAuthData,
 } from '../services/mcp/connectors.js';
 import { exitCurrentSession, injectSystemPrompt, resolveSlug } from './sessionHelpers.js';
-import { clearSessionBuffer, markSessionNeedsTitle, LOCAL_OWNER } from './channelRouter.js';
+import { clearSessionBuffer, markSessionNeedsTitle, LOCAL_OWNER, resolveChannelChat } from './channelRouter.js';
 import type {
   ChannelAdapter,
   ChannelMessage,
@@ -104,13 +104,14 @@ export const executeCommand = async (
     }
 
     case 'status': {
+      const chat = await effectiveChat(ctx.sessionState);
       await adapter.sendTextMessage(
         msg.channelUserId,
         generateStatusText(
           ctx.user?.status === 'approved',
           ctx.user?.cruxSessionId || null,
-          ctx.sessionState?.currentModel || '',
-          ctx.sessionState?.currentProvider || '',
+          chat.model || '',
+          chat.provider || '',
         ),
       );
       break;
@@ -147,8 +148,9 @@ export const executeCommand = async (
       break;
 
     case 'current': {
-      if (ctx.sessionState?.currentProvider && ctx.sessionState?.currentModel) {
-        await adapter.sendTextMessage(msg.channelUserId, `*Provider:* ${ctx.sessionState.currentProvider}\n*Model:* ${ctx.sessionState.currentModel}`);
+      const chat = await effectiveChat(ctx.sessionState);
+      if (chat.provider && chat.model) {
+        await adapter.sendTextMessage(msg.channelUserId, `*Provider:* ${chat.provider}\n*Model:* ${chat.model}`);
       } else {
         await adapter.sendTextMessage(msg.channelUserId, 'No provider/model active yet. Send a message to start a session.');
       }
@@ -197,6 +199,10 @@ export const executeCommand = async (
 
 // ── Provider / Model Commands ──
 
+// The provider/model this chat's next message will use (auto defaults re-resolve).
+const effectiveChat = async (s?: SessionState | null): Promise<{ provider: string | undefined; model: string | undefined }> =>
+  s ? resolveChannelChat(s, getAllProviderKeys(s.username ?? undefined)) : { provider: undefined, model: undefined };
+
 // Chat models a channel can switch to: the static map, or the keyless opencode Free models.
 const chatModelsFor = async (provider: string, username?: string | null): Promise<string[]> =>
   provider === 'opencode' ? getOpencodeFreeModels(username) : (PROVIDER_MODEL_MAP[provider] || []);
@@ -237,7 +243,7 @@ const handleProviderCommand = async (
     return;
   }
 
-  const current = sessionState?.currentProvider || 'none';
+  const current = (await effectiveChat(sessionState)).provider || 'none';
   const items = configuredProviders.map(p => ({
     id: `provider:${p}`,
     title: p === current ? `${p} (current)` : p,
@@ -253,8 +259,7 @@ const handleModelCommand = async (
   ctx?: ChannelContext,
 ): Promise<void> => {
   const { sessionState } = ctx || await resolveChannelContext(msg.channelType, msg.channelUserId);
-  const currentProvider = sessionState?.currentProvider;
-  const currentModel = sessionState?.currentModel;
+  const { provider: currentProvider, model: currentModel } = await effectiveChat(sessionState);
 
   if (!currentProvider) {
     await adapter.sendTextMessage(msg.channelUserId, 'No provider active. Use /provider to set one first.');
@@ -272,7 +277,7 @@ const handleModelCommand = async (
       return;
     }
 
-    await switchModel(match, msg, adapter, sessionState);
+    await switchModel(currentProvider, match, msg, adapter, sessionState);
     return;
   }
 
@@ -310,6 +315,18 @@ const switchProvider = async (
     return;
   }
 
+  await pinChoice(sessionState, providerId, defaultModel, storedKeys);
+  await adapter.sendTextMessage(msg.channelUserId, `Switched to *${providerId}* / *${defaultModel}*`);
+};
+
+// A user's /provider or /model choice: explicit, so it beats a newly saved key,
+// and persisted so /continue resumes this chat with it.
+const pinChoice = async (
+  sessionState: SessionState,
+  providerId: string,
+  modelId: string,
+  storedKeys: { id: string; apiKey: string }[],
+): Promise<void> => {
   const key = storedKeys.find(k => k.id === providerId);
   if (key) {
     await authenticate(sessionState, providerId, key.apiKey).catch(err => {
@@ -317,14 +334,13 @@ const switchProvider = async (
     });
   }
   sessionState.currentProvider = providerId;
-  sessionState.currentModel = defaultModel;
-  // Remember the switch so /continue resumes this chat with this provider/model.
-  updateSession(sessionState.sessionId, { provider: providerId, model: defaultModel }).catch(() => {});
-
-  await adapter.sendTextMessage(msg.channelUserId, `Switched to *${providerId}* / *${defaultModel}*`);
+  sessionState.currentModel = modelId;
+  sessionState.modelExplicit = true;
+  updateSession(sessionState.sessionId, { provider: providerId, model: modelId, modelExplicit: true }).catch(() => {});
 };
 
 const switchModel = async (
+  providerId: string,
   modelId: string,
   msg: ChannelMessage,
   adapter: ChannelAdapter,
@@ -335,8 +351,7 @@ const switchModel = async (
     return;
   }
 
-  sessionState.currentModel = modelId;
-  updateSession(sessionState.sessionId, { model: modelId }).catch(() => {});
+  await pinChoice(sessionState, providerId, modelId, getAllProviderKeys(sessionState.username ?? undefined));
   await adapter.sendTextMessage(msg.channelUserId, `Switched to model: *${modelId}*`);
 };
 
@@ -546,19 +561,20 @@ const handleContinueCommand = async (
 
     const storedKeys = getAllProviderKeys(continueSlug);
     const freeModels = await getOpencodeFreeModels(continueSlug);
-    // Restore the provider/model this chat last used, as long as the key still
-    // exists and is chat-capable (or it's a keyless opencode Free model);
-    // otherwise fall back to the account default.
+    // Restore this chat's explicit /provider or /model choice, as long as the key
+    // still exists and is chat-capable (or it's a keyless opencode Free model);
+    // otherwise re-resolve the account default.
     let provider: string | undefined;
     let model: string | undefined;
-    if (
-      match.provider && match.model && (
+    const restore = !!(
+      match.modelExplicit && match.provider && match.model && (
         (isChatProvider(match.provider) && storedKeys.some((k) => k.id === match.provider)) ||
         (match.provider === 'opencode' && freeModels.includes(match.model))
       )
-    ) {
-      provider = match.provider;
-      model = match.model;
+    );
+    if (restore) {
+      provider = match.provider!;
+      model = match.model!;
     } else {
       ({ provider, model } = getDynamicDefaults(() => storedKeys, freeModels));
     }
@@ -578,6 +594,7 @@ const handleContinueCommand = async (
       provider,
       model,
     });
+    sessionState.modelExplicit = restore;
 
     const storedOpencodeSessionId = match.opencodeSessionId;
     let opencodeSessionId: string;

@@ -376,6 +376,14 @@ const createTablesOn = (database: Database.Database) => {
   } catch {
     // Column already exists — ignore
   }
+  // 1 only when provider/model came from a channel /provider or /model choice;
+  // older rows (0) held auto-picked defaults, which /continue re-resolves.
+  try {
+    database.exec(`ALTER TABLE sessions ADD COLUMN model_explicit INTEGER NOT NULL DEFAULT 0`);
+    log.info('Added model_explicit column to sessions table');
+  } catch {
+    // Column already exists — ignore
+  }
   // Cumulative USD cost for the session — the durable backing for the session-cost
   // meter (survives reload AND backend restart, unlike the in-memory context map).
   try {
@@ -606,6 +614,7 @@ const rowToSession = (row: any, messages: Message[]): ChatSession => ({
   originChannel: row.origin_channel ?? null,
   provider: row.provider ?? null,
   model: row.model ?? null,
+  modelExplicit: !!row.model_explicit,
   cost: row.cost ?? 0,
   createdAt: row.created_at,
   updatedAt: row.updated_at,
@@ -817,7 +826,7 @@ export const getSessionsPaginated = async (
 
 export const updateSession = async (
   id: string,
-  updates: Partial<Pick<ChatSession, 'title' | 'opencodeSessionId' | 'opencodeProjectId' | 'folderPath' | 'mode' | 'sandboxPath' | 'provider' | 'model'>>
+  updates: Partial<Pick<ChatSession, 'title' | 'opencodeSessionId' | 'opencodeProjectId' | 'folderPath' | 'mode' | 'sandboxPath' | 'provider' | 'model' | 'modelExplicit'>>
 ): Promise<ChatSession | null> => {
   const { db, stmts } = active();
   const row = stmts.getSession.get(id) as any;
@@ -835,6 +844,7 @@ export const updateSession = async (
   if (updates.sandboxPath !== undefined) { setClauses.push('sandbox_path = @sandboxPath'); params.sandboxPath = updates.sandboxPath; }
   if (updates.provider !== undefined) { setClauses.push('provider = @provider'); params.provider = updates.provider; }
   if (updates.model !== undefined) { setClauses.push('model = @model'); params.model = updates.model; }
+  if (updates.modelExplicit !== undefined) { setClauses.push('model_explicit = @modelExplicit'); params.modelExplicit = updates.modelExplicit ? 1 : 0; }
 
   db.prepare(`UPDATE sessions SET ${setClauses.join(', ')} WHERE id = @id`).run(params);
 

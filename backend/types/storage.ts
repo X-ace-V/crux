@@ -106,10 +106,11 @@ export interface ChatSession {
   // Remote channel this session was started from; NULL for app-created sessions.
   // Immutable origin — not the channel of the latest message.
   originChannel: 'whatsapp' | 'telegram' | 'discord' | null;
-  // Last provider/model this chat used, so resuming it restores that choice
-  // instead of the account default. NULL until the session resolves one.
+  // Provider/model picked in a channel via /provider or /model, so /continue
+  // restores that choice. Only trusted when modelExplicit (older rows hold auto defaults).
   provider?: string | null;
   model?: string | null;
+  modelExplicit?: boolean;
   // Cumulative USD cost across the whole session (all turns incl. compaction).
   // Durable + monotonic — never reset by context compaction.
   cost?: number;

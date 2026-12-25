@@ -438,11 +438,12 @@ const sendToAI = async (
 
 // An explicit /provider or /model choice wins; else a saved chat key; else the
 // keyless opencode Free model. Both undefined only when none of those exist.
+// An auto-picked default is re-resolved each time, so a newly saved key wins.
 export const resolveChannelChat = async (
-  s: Pick<SessionState, 'username' | 'currentProvider' | 'currentModel'>,
+  s: Pick<SessionState, 'username' | 'currentProvider' | 'currentModel' | 'modelExplicit'>,
   storedKeys: { id: string }[],
 ): Promise<{ provider: string | undefined; model: string | undefined }> =>
-  s.currentProvider && s.currentModel
+  s.modelExplicit && s.currentProvider && s.currentModel
     ? { provider: s.currentProvider, model: s.currentModel }
     : getDynamicDefaults(() => storedKeys, await getOpencodeFreeModels(s.username));
 
@@ -483,10 +484,6 @@ const firePrompt = async (
 
   sessionState.currentProvider = provider;
   sessionState.currentModel = model;
-  // Persist the chat's provider/model so a later /continue resumes with this
-  // choice instead of the account default. (Channel messages are human-paced,
-  // so this extra cheap UPDATE per message is negligible.)
-  updateSession(sessionState.sessionId, { provider, model }).catch(() => {});
   ensureMarkdownMemoryFiles(sessionState.username);
 
   const userMessageId = `user-${Date.now()}`;

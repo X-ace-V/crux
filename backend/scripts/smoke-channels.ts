@@ -246,6 +246,48 @@ const main = async () => {
   check('router: authorized sender is handled', await waitFor(() => replies.length > 0));
   emit('owner', '/provider');
   check('/provider with no keys offers the keyless opencode Free models', await waitFor(() => replies.some((r) => /^Switch Provider .*provider:opencode/.test(r))));
+
+  // ── Auto Free default vs a newly saved key vs an explicit /provider choice ──
+  {
+    const slug = (await import('../auth/localTokenValidator.js')).getLocalIdentity().slug;
+    const db = await import('../services/storage/database.js');
+    const { createSessionState, globalState } = await import('../state.js');
+    const { bindSession } = await import('../channels/pairingStore.js');
+    const apiKeys = await import('../services/storage/apiKeys.js');
+    const free = await (await import('../routes/models.js')).getOpencodeFreeModels(slug);
+    const sid = `channel-smoke-${Date.now()}`;
+    await db.runWithUserDb(slug, () => db.createSession(sid, 'sandbox', null, null, slug, 'discord'));
+    // What resolveSession leaves behind on a fresh install: the auto-picked Free default.
+    const st = createSessionState(sid, 0);
+    st.username = slug; st.currentProvider = 'opencode'; st.currentModel = free[0];
+    globalState.sessions.set(sid, st);
+    await db.runWithUserDb(slug, () => bindSession('discord', 'owner', sid));
+    const resolveNow = () => router.resolveChannelChat(st, apiKeys.getAllProviderKeys(slug));
+    check('auto default: no key -> opencode Free', (await resolveNow()).provider === 'opencode');
+    apiKeys.saveProviderKey('google', 'fake-google-key', slug);
+    check('auto Free default re-resolves: a newly saved key wins on the next message', (await resolveNow()).provider === 'google');
+    replies.length = 0;
+    emit('owner', '/current');
+    check('/current shows the provider the next message will use', await waitFor(() => replies.some((r) => /Provider:\* google/.test(r))));
+    emit('owner', '/provider opencode');
+    check('/provider opencode switches', await waitFor(() => replies.some((r) => /Switched to \*opencode\*/.test(r))));
+    check('explicit /provider opencode still wins after a key is saved', st.modelExplicit === true && (await resolveNow()).provider === 'opencode');
+    emit('owner', `/model ${free[1] ?? free[0]}`);
+    check('/model keeps the choice explicit', await waitFor(() => replies.some((r) => /Switched to model/.test(r))) && st.currentModel === (free[1] ?? free[0]));
+    await sleep(100);
+    const row = await db.runWithUserDb(slug, () => db.getSession(sid));
+    check('explicit choice persisted for /continue (provider, model, flag)', row?.modelExplicit === true && row.provider === 'opencode' && row.model === (free[1] ?? free[0]));
+    const sid2 = `channel-smoke-legacy-${Date.now()}`;
+    const legacy = await db.runWithUserDb(slug, async () => {
+      await db.createSession(sid2, 'sandbox', null, null, slug, 'discord');
+      await db.updateSession(sid2, { provider: 'opencode', model: free[0] });
+      return db.getSession(sid2);
+    });
+    check('a row with provider/model but no flag (older rows) is not treated as explicit', legacy?.modelExplicit === false);
+    apiKeys.deleteProviderKey('google', slug);
+    globalState.sessions.delete(sid);
+    await db.runWithUserDb(slug, () => bindSession('discord', 'owner', ''));
+  }
   router.removeAdapter(router.LOCAL_OWNER, 'discord');
 
   // ── Chat provider/model resolution for channel messages ──
@@ -258,8 +300,10 @@ const main = async () => {
   check('no keys -> first keyless opencode Free model', noKeys.provider === 'opencode' && noKeys.model === free[0]);
   const keyed = await router.resolveChannelChat(fresh, [{ id: 'deepgram' }, { id: 'google' }]);
   check('saved chat key wins over the Free fallback', keyed.provider === 'google' && !!keyed.model);
-  const chosen = await router.resolveChannelChat({ ...fresh, currentProvider: 'opencode', currentModel: free[0] }, [{ id: 'google' }]);
+  const chosen = await router.resolveChannelChat({ ...fresh, currentProvider: 'opencode', currentModel: free[0], modelExplicit: true }, [{ id: 'google' }]);
   check('explicit /provider or /model choice wins over saved keys', chosen.provider === 'opencode' && chosen.model === free[0]);
+  const auto = await router.resolveChannelChat({ ...fresh, currentProvider: 'opencode', currentModel: free[0] }, [{ id: 'google' }]);
+  check('an auto-picked current provider is not a choice: saved key wins', auto.provider === 'google');
   const unavailable = getDynamicDefaults(() => [], []);
   check('no keys and no Free models -> unresolved, help text points to Settings → Keys', unavailable.provider === undefined && unavailable.model === undefined
     && /Settings → Keys/.test(NO_CHAT_PROVIDER_HELP) && !/web app/.test(NO_CHAT_PROVIDER_HELP));

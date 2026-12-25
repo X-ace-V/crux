@@ -120,6 +120,9 @@ export interface SessionState {
   agentActivatedMcpIds: Set<string>;
   currentModel: string;
   currentProvider: string;
+  // Channels: true only after a /provider or /model choice; otherwise the
+  // current provider/model is an automatic default, re-resolved every message.
+  modelExplicit?: boolean;
   currentImageModel: string;
   messageStates: Map<string, MessageState>;
   pendingMessageIds: Set<string>;
