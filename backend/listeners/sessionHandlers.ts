@@ -344,6 +344,7 @@ export const clearNoProgressWatchdog = (sessionState: SessionState): void => {
 export const armNoProgressWatchdog = (sessionState: SessionState): void => {
   clearNoProgressWatchdog(sessionState);
   sessionState.lastRetryError = null;
+  sessionState.turnError = null;
   const sessionId = sessionState.sessionId;
   sessionState.noProgressWatchdog = setTimeout(() => {
     sessionState.noProgressWatchdog = null;
@@ -355,6 +356,7 @@ export const armNoProgressWatchdog = (sessionState: SessionState): void => {
     log.warn(`[NO_PROGRESS] ${sessionId} produced no events for ${NO_PROGRESS_WINDOW_MS / 1000}s - surfacing synthetic stuck error`);
 
     const { lastRetryError } = sessionState;
+    sessionState.turnError ??= "The model didn't respond." + (lastRetryError ? ` Last error: ${lastRetryError}` : '');
     sendSSE('error', {
       sessionId,
       // A known retry reason gets the same code a session.error with that text would.

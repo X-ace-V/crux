@@ -13,7 +13,6 @@ import {
 } from '../services/session/sessionManager.js';
 import { startEventListener } from '../listeners/index.js';
 import {
-  authenticate,
   getSession as getOpencodeSession,
   createSession as createOpencodeSession,
 } from '../services/session/opencode.js';
@@ -239,7 +238,7 @@ const handleProviderCommand = async (
       return;
     }
 
-    await switchProvider(match, msg, adapter, sessionState, storedKeys);
+    await switchProvider(match, msg, adapter, sessionState);
     return;
   }
 
@@ -302,7 +301,6 @@ const switchProvider = async (
   msg: ChannelMessage,
   adapter: ChannelAdapter,
   sessionState: SessionState | null | undefined,
-  storedKeys: { id: string; apiKey: string }[],
 ): Promise<void> => {
   const defaultModel = (await chatModelsFor(providerId, sessionState?.username))[0];
   if (!defaultModel) {
@@ -315,24 +313,18 @@ const switchProvider = async (
     return;
   }
 
-  await pinChoice(sessionState, providerId, defaultModel, storedKeys);
+  await pinChoice(sessionState, providerId, defaultModel);
   await adapter.sendTextMessage(msg.channelUserId, `Switched to *${providerId}* / *${defaultModel}*`);
 };
 
 // A user's /provider or /model choice: explicit, so it beats a newly saved key,
-// and persisted so /continue resumes this chat with it.
+// and persisted so /continue resumes this chat with it. The key is applied by
+// the next prompt (firePrompt), under the busy lock.
 const pinChoice = async (
   sessionState: SessionState,
   providerId: string,
   modelId: string,
-  storedKeys: { id: string; apiKey: string }[],
 ): Promise<void> => {
-  const key = storedKeys.find(k => k.id === providerId);
-  if (key) {
-    await authenticate(sessionState, providerId, key.apiKey).catch(err => {
-      log.error(`Auth failed switching to ${providerId}:`, err);
-    });
-  }
   sessionState.currentProvider = providerId;
   sessionState.currentModel = modelId;
   sessionState.modelExplicit = true;
@@ -351,7 +343,7 @@ const switchModel = async (
     return;
   }
 
-  await pinChoice(sessionState, providerId, modelId, getAllProviderKeys(sessionState.username ?? undefined));
+  await pinChoice(sessionState, providerId, modelId);
   await adapter.sendTextMessage(msg.channelUserId, `Switched to model: *${modelId}*`);
 };
 

@@ -220,6 +220,8 @@ export const createSession = async (options: CreateSessionOptions): Promise<Sess
     if (model) sessionState.currentModel = model;
     if (provider) sessionState.currentProvider = provider;
 
+    // Snapshot before spawn: a key saved after this is not in the server's env.
+    sessionState.liveKeys = new Map(getAllProviderKeys(username).map((k) => [k.id, k.apiKey]));
     const workingDirectory = getSessionWorkingDirectory(sandboxMode, folderPath, sandboxPath);
 
     const serverUrl = await startOpencodeServer(sessionState, workingDirectory, sandboxMode);

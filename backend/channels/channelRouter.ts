@@ -14,6 +14,7 @@ import {
 import { startEventListener } from '../listeners/index.js';
 import { armNoProgressWatchdog } from '../listeners/sessionHandlers.js';
 import { authenticate } from '../services/session/opencode.js';
+import { connectMcpIfNeeded } from '../services/mcp/sessionMcp.js';
 import {
   createSession as dbCreateSession,
   addMessages,
@@ -256,12 +257,7 @@ const onSessionIdleInner = async (
       allParts = allParts.concat(parts);
     }
 
-    if (!combinedText && allParts.length === 0) {
-      busySessions.delete(sessionId);
-      drainPromptBuffer(sessionId);
-      cleanupSession(sessionId);
-      return;
-    }
+    if (!combinedText && allParts.length === 0) return; // finally relays any error and frees the session
 
     const formatted = formatAIResponse(combinedText, allParts);
 
@@ -289,9 +285,48 @@ const onSessionIdleInner = async (
   } catch (err) {
     log.error(`Failed to deliver response to ${binding.channelUserId}:`, err);
   } finally {
+    // One plain message per failed prompt; '' marks it delivered so a second idle stays quiet.
+    if (sessionState.turnError) {
+      const text = formatTurnError(sessionState.turnError, sessionState.currentProvider);
+      sessionState.turnError = '';
+      await adapter.sendTextMessage(binding.channelUserId, text).catch(() => {});
+    }
     busySessions.delete(sessionId);
     drainPromptBuffer(sessionId);
     cleanupSession(sessionId);
+  }
+};
+
+// Key-like tokens (provider key prefixes, or 24+ chars mixing letters and digits).
+const KEY_LIKE = /\b(?:sk-|AIza|xai-|gsk_)[\w-]{8,}|\b(?=[\w-]*\d)(?=[\w-]*[A-Za-z])[\w-]{24,}/g;
+export const redactKeys = (text: string): string => text.replace(KEY_LIKE, '[redacted]');
+
+// The provider's own error text: first line only (no stack), trimmed, keys redacted.
+export const formatTurnError = (raw: string, provider: string): string => {
+  const text = redactKeys(raw.split('\n')[0].trim()).slice(0, ERROR_MESSAGE_TRUNCATE_LENGTH);
+  const { userMessage } = classifyPromptError(text, provider);
+  return userMessage.includes(text) ? userMessage : `${userMessage}\n${text}`;
+};
+
+// opencode loads provider keys once per instance, so a key saved after the
+// server started only applies after auth.set + instance.dispose. dispose also
+// ends the event stream and drops MCPs added at runtime, so both are restored.
+export const applyProviderKey = async (s: SessionState, provider: string, apiKey: string): Promise<void> => {
+  if (s.liveKeys?.get(provider) === apiKey) return;
+  try {
+    await authenticate(s, provider, apiKey);
+    await s.client!.instance.dispose();
+    (s.liveKeys ??= new Map()).set(provider, apiKey);
+    void startEventListener(s); // the old event stream goes silent after dispose
+  } catch (err) {
+    log.error(`Applying the ${provider} key failed:`, err);
+    return;
+  }
+  const mcps = [...s.activeMcpIds];
+  s.activeMcpIds.clear();
+  s.connectedMcpIds.clear();
+  for (const id of mcps) {
+    await connectMcpIfNeeded(s, id).catch((err) => log.warn(`Reconnecting MCP ${id} after key change failed:`, err));
   }
 };
 
@@ -471,16 +506,9 @@ const firePrompt = async (
     return;
   }
   log.info(`${tag} firePrompt: provider=${provider} model=${model}`);
-  // Skip redundant auth — session is already authenticated during creation (smCreateSession)
-  // Only re-auth if the provider changed since session creation
-  if (sessionState.currentProvider !== provider) {
-    const providerKey = storedKeys.find((k) => k.id === provider);
-    if (providerKey) {
-      await authenticate(sessionState, provider, providerKey.apiKey).catch((err) => {
-        log.error(`Auth failed for ${provider}:`, err);
-      });
-    }
-  }
+  // Runs under the busy lock, so the instance reset in applyProviderKey can't abort a reply.
+  const providerKey = storedKeys.find((k) => k.id === provider);
+  if (providerKey) await applyProviderKey(sessionState, provider, providerKey.apiKey);
 
   sessionState.currentProvider = provider;
   sessionState.currentModel = model;
@@ -596,7 +624,8 @@ const firePrompt = async (
     log.info(`${tag} ← opencode prompt() completed for session=${sessionState.sessionId}`);
   } catch (err: any) {
     log.error(`${tag} opencode prompt() threw:`, err);
-    const { userMessage, errorCode } = classifyPromptError(err?.message || '', provider!);
+    sessionState.turnError = ''; // reported here; the idle path must not repeat it
+    const { userMessage, errorCode } = classifyPromptError(redactKeys(err?.message || ''), provider!);
     if (errorCode) {
       sendChannelError(msg.channelType as 'whatsapp' | 'telegram' | 'discord', errorCode);
     }

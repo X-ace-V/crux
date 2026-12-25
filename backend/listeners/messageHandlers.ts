@@ -610,6 +610,7 @@ export const handleSessionError = (properties: SessionErrorProperties, sessionSt
   sessionState.lastErrorDedupKey = dedupKey;
 
   log.error(`Session error: ${rawMsg}`);
+  sessionState.turnError ??= rawMsg;
 
   sendSSE('error', {
     sessionId: sessionState.sessionId,
@@ -681,6 +682,7 @@ export const handleMessageUpdated = (properties: MessageUpdatedProperties, sessi
     sessionState.lastErrorDedupKey = dedupKey;
 
     log.error(`Provider error: ${rawMsg}`);
+    sessionState.turnError ??= rawMsg;
 
     sendSSE('error', {
       sessionId: sessionState.sessionId,

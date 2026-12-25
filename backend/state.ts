@@ -123,6 +123,9 @@ export interface SessionState {
   // Channels: true only after a /provider or /model choice; otherwise the
   // current provider/model is an automatic default, re-resolved every message.
   modelExplicit?: boolean;
+  // Provider keys this opencode instance has loaded (env at spawn, or applied
+  // later with auth.set + instance.dispose). opencode reads keys once per instance.
+  liveKeys?: Map<string, string>;
   currentImageModel: string;
   messageStates: Map<string, MessageState>;
   pendingMessageIds: Set<string>;
@@ -155,6 +158,9 @@ export interface SessionState {
   // Latest opencode retry reason (session.status type "retry") for the in-flight prompt,
   // e.g. "Unable to connect". The watchdog shows it instead of guessing a cause.
   lastRetryError: string | null;
+  // First provider error of the in-flight prompt, for channels to relay. Reset to
+  // null when a prompt is armed; '' once delivered so a re-emit isn't sent twice.
+  turnError?: string | null;
   // Last Markdown memory block injected into this OpenCode session.
   // Used to avoid appending identical memory snapshots on every turn.
   lastMarkdownMemoryPrompt: string | null;

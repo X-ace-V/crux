@@ -284,9 +284,42 @@ const main = async () => {
       return db.getSession(sid2);
     });
     check('a row with provider/model but no flag (older rows) is not treated as explicit', legacy?.modelExplicit === false);
+    // ── A failed prompt reaches the chat as one plain, redacted message ──
+    globalState.channelSessions.set(sid, { channelType: 'discord', channelUserId: 'owner', adapterKey: 'discord', ownerCruxUserId: router.LOCAL_OWNER });
+    replies.length = 0;
+    st.turnError = 'API key not valid: AIzaSyD-abcdefghijklmnop1234 sk-proj-ZZZZ9999zzzz\n    at Object.<anonymous> (/x/provider.js:1:1)';
+    await router.onSessionIdle(st);
+    await router.onSessionIdle(st); // opencode can go idle twice for one failure
+    check('prompt failure: exactly one chat message with the provider text', replies.length === 1 && /API key not valid/.test(replies[0]));
+    check('prompt failure: keys redacted, no stack trace', !/AIza|sk-proj|provider\.js/.test(replies[0]) && /\[redacted\]/.test(replies[0]));
+    check('prompt failure: plain words like GOOGLE_GENERATIVE_AI_API_KEY are kept', router.redactKeys('set GOOGLE_GENERATIVE_AI_API_KEY') === 'set GOOGLE_GENERATIVE_AI_API_KEY');
+    st.turnError = "The model didn't respond. Last error: Unable to connect";
+    await router.onSessionIdle(st);
+    check('no-progress stall reaches the chat too', replies.length === 2 && /didn't respond/.test(replies[1]));
+    globalState.channelSessions.delete(sid);
     apiKeys.deleteProviderKey('google', slug);
     globalState.sessions.delete(sid);
     await db.runWithUserDb(slug, () => bindSession('discord', 'owner', ''));
+  }
+
+  // ── A key saved after the server started is applied by resetting the opencode instance ──
+  {
+    const { createSessionState } = await import('../state.js');
+    const calls: string[] = [];
+    const ks = createSessionState('channel-smoke-key', 0);
+    ks.client = {
+      auth: { set: async () => { calls.push('auth.set'); } },
+      instance: { dispose: async () => { calls.push('dispose'); } },
+      event: { subscribe: async () => { calls.push('subscribe'); return { stream: (async function* () {})() }; } },
+    } as any;
+    ks.liveKeys = new Map([['google', 'k1']]);
+    await router.applyProviderKey(ks, 'google', 'k1');
+    check('a key loaded at spawn is not re-applied', calls.length === 0);
+    await router.applyProviderKey(ks, 'google', 'k2');
+    await sleep(50);
+    check('a newly saved key: auth.set, then instance reset, then events resubscribed', calls.join() === 'auth.set,dispose,subscribe');
+    await router.applyProviderKey(ks, 'google', 'k2');
+    check('the same key is applied only once', calls.length === 3);
   }
   router.removeAdapter(router.LOCAL_OWNER, 'discord');
 
