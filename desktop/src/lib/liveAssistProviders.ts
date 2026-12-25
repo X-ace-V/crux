@@ -82,6 +82,8 @@ export const LIVE_ASSIST_AVAILABLE_MODELS: Record<LiveAssistProviderId, readonly
   ],
   openrouter: [
     'google/gemini-3.1-flash-lite',
+    // $0 free router; OpenRouter routes image requests only to vision-capable free models.
+    'openrouter/free',
     'openai/gpt-5.6-sol', 'openai/gpt-5.6-sol-pro',
     'openai/gpt-5.6-terra', 'openai/gpt-5.6-terra-pro',
     'openai/gpt-5.6-luna', 'openai/gpt-5.6-luna-pro',

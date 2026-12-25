@@ -137,8 +137,10 @@ export type LiveAssistOutbound =
 
 // Retryable error codes — transient stuff that's likely to clear up if we wait.
 // 4xx (auth / model-not-found / quota) are NOT retried because retrying won't
-// fix a wrong key or a deprecated model.
-const RETRYABLE_CODES = new Set(['NETWORK', 'TIMEOUT', 'RATE_LIMIT', 'INTERNAL']);
+// fix a wrong key or a deprecated model. RATE_LIMIT isn't either: a daily cap (OpenRouter
+// free: 50/day) never clears in the 10x15s window, and exhaustion would replace the
+// provider's text with "Connection timed out". Show it now; the next utterance retries.
+const RETRYABLE_CODES = new Set(['NETWORK', 'TIMEOUT', 'INTERNAL']);
 const MAX_RETRY_ATTEMPTS = 10;
 const RETRY_WAIT_MS = 15_000;
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
