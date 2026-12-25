@@ -32,7 +32,7 @@ export const isLoopback = (req: FastifyRequest): boolean => {
 // connectors the user has ALREADY authenticated, and (2) activate one into the
 // live session on demand — mirroring the find_skills/use_skill pattern but for
 // MCPs. Connecting reuses the exact per-turn logic in services/mcp/sessionMcp,
-// so OAuth token injection / Chrome handling / agent notification are shared
+// so OAuth token injection / agent notification are shared
 // with the plus-menu path. We never authenticate here: an unauthenticated
 // connector is refused and the agent is told to point the user at Settings.
 
@@ -47,7 +47,6 @@ const CONNECTOR_HINTS: Record<string, string> = {
   excalidraw: 'Draw and edit Excalidraw diagrams.',
   remotion: 'Programmatic video generation with Remotion.',
   framer: 'Framer site/design operations.',
-  'chrome-browser': 'Control the user\'s logged-in Chrome browser (open tabs, click, fill, extract).',
   gmail: 'Google Workspace — Gmail, Calendar, Drive, Docs, Sheets.',
 };
 

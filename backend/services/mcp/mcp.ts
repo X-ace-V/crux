@@ -29,7 +29,6 @@ const buildMcpInfo = (
   connected: boolean,
   authType: string,
   username?: string,
-  requiresExtension?: boolean,
   setupInstructions?: string,
 ): MCPInfo => {
   const mcpInfo: MCPInfo = {
@@ -39,9 +38,6 @@ const buildMcpInfo = (
     authType: sanitizeAuthType(authType),
   };
 
-  if (requiresExtension) {
-    mcpInfo.requiresExtension = true;
-  }
   if (setupInstructions) {
     mcpInfo.setupInstructions = setupInstructions;
   }
@@ -103,7 +99,6 @@ export const getConnectedMCPList = async (userId?: string, username?: string): P
       true,
       authConfig.authType,
       username,
-      authConfig.requiresExtension,
       authConfig.setupInstructions,
     );
     connectedMcps.push(await enrichGoogleWorkspace(base, userId));
@@ -125,7 +120,6 @@ export const getAllMCPList = async (userId?: string, username?: string): Promise
       connected,
       authConfig.authType,
       username,
-      authConfig.requiresExtension,
       authConfig.setupInstructions,
     );
     const authError = connected ? undefined : getConnectorAuthError(id);

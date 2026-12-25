@@ -119,7 +119,7 @@ const sanitizeLogMessage = (logMessage: string): string => {
 // values even though they're discoverable via the live agent listing.
 // `gateBash` (desktop/overlay only) flips bash to opencode's 'ask' so every
 // command emits a permission.asked event our handler resolves — full_access
-// auto-approves, no_access prompts the user Allow/Deny. Channels/extension pass
+// auto-approves, no_access prompts the user Allow/Deny. Channels pass
 // false and keep bash 'allow' (no prompt), exactly as before.
 const buildFullModeConfig = async (cwd: string, username?: string | null, gateBash: boolean = false) => ({
   permission: {

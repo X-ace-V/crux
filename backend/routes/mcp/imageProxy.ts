@@ -30,8 +30,6 @@ export const mcpImageProxyRoute = async (
   // The response is shown as an <img>; never let it run as a document if opened directly.
   reply.header('X-Content-Type-Options', 'nosniff');
   reply.header('Content-Security-Policy', 'sandbox');
-  // Required for Chrome extensions with cross_origin_embedder_policy: require-corp
-  reply.header('Cross-Origin-Resource-Policy', 'cross-origin');
   if (!url) {
     return reply.code(400).send({ error: 'url query parameter required' });
   }

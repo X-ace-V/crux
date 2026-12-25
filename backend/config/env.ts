@@ -75,7 +75,7 @@ if (!isTest) {
 // Non-secret config the code reads from process.env (CRUX_* named one by one: the per-spawn
 // ones like CRUX_SESSION_ID/CRUX_USERNAME must not come from a file), plus the provider API keys the agent
 // needs (same as keys saved in the UI, which opencode gets in its env anyway).
-const ENV_FILE_KEYS = /^(LOG_LEVEL|PORT|CORS_ORIGIN|CHROME_PATH|OPENCODE_SERVER_USERNAME|CRUX_(DATA_DIR|BACKEND_PORT|APP_VERSION|IMAGE_MODEL|OPENCODE_PATH|OPENCODE_BASE_PORT|AGENT_OPENCODE_BASE_PORT|LOCAL_LLM_HOSTS|AX_HELPER_PATH|SKIP_CHROME_BRIDGE)|(GEMINI|OPENAI|ANTHROPIC|XAI|OPENROUTER|OPENCODE|TAVILY)_API_KEY)$/;
+const ENV_FILE_KEYS = /^(LOG_LEVEL|PORT|CORS_ORIGIN|CHROME_PATH|OPENCODE_SERVER_USERNAME|CRUX_(DATA_DIR|BACKEND_PORT|APP_VERSION|IMAGE_MODEL|OPENCODE_PATH|OPENCODE_BASE_PORT|LOCAL_LLM_HOSTS|AX_HELPER_PATH)|(GEMINI|OPENAI|ANTHROPIC|XAI|OPENROUTER|OPENCODE|TAVILY)_API_KEY)$/;
 const ignoredFileKeys: string[] = [];
 for (const [key, value] of Object.entries(fileEnv)) {
   if ((BACKEND_ONLY_SECRETS as readonly string[]).includes(key)) continue;
@@ -101,7 +101,7 @@ export const LOG_LEVEL = process.env.LOG_LEVEL;
 // The desktop app passes its own version (app.getVersion()); standalone `npm run` gets npm's.
 export const APP_VERSION = process.env.CRUX_APP_VERSION || process.env.npm_package_version || '0.0.0';
 
-// Shared secret for /api/internal/* and /api/chrome-mcp (x-internal-secret).
+// Shared secret for /api/internal/* and /api/mcp-proxy/* (x-internal-secret).
 // Random per boot unless set; opencode gets it via env (services/session/opencode.ts)
 // so its plugin tools and MCP client can call back. Never log it.
 export const INTERNAL_API_SECRET = process.env.INTERNAL_API_SECRET || fileEnv.INTERNAL_API_SECRET || crypto.randomBytes(32).toString('hex');

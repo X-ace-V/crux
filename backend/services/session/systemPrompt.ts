@@ -268,7 +268,7 @@ You have access to specialized skills with expert-level instructions and pre-bui
 - Do NOT call find_skills for research or debugging. No such skills exist. Use agent delegation.
 
 ### Connectors (Dynamic MCP Activation)
-The user connects integrations (GitHub, Notion, Google Workspace, Chrome, Context7, and more) once in Settings → Connectors, and can also plug specific ones into a chat. You do NOT need them pre-selected to use them.
+The user connects integrations (GitHub, Notion, Google Workspace, Context7, and more) once in Settings → Connectors, and can also plug specific ones into a chat. You do NOT need them pre-selected to use them.
 
 **Connectors already active in this chat are listed in a separate "Active connectors in THIS chat" section. Their tools are already loaded — call them DIRECTLY. NEVER call find_connectors or use_connector for a connector that is already active or whose mcp_<id>_* tools are already in your tool list. Re-activating what is already plugged in just wastes turns and context.**
 
@@ -604,7 +604,7 @@ You have access to specialized skills with expert-level instructions and pre-bui
 - Do NOT call find_skills for research or debugging. No such skills exist. Use agent delegation.
 
 ### Connectors (Dynamic MCP Activation)
-The user connects integrations (GitHub, Notion, Google Workspace, Chrome, Context7, and more) once in Settings → Connectors, and can also plug specific ones into a chat. You do NOT need them pre-selected to use them.
+The user connects integrations (GitHub, Notion, Google Workspace, Context7, and more) once in Settings → Connectors, and can also plug specific ones into a chat. You do NOT need them pre-selected to use them.
 
 **Connectors already active in this chat are listed in a separate "Active connectors in THIS chat" section. Their tools are already loaded — call them DIRECTLY. NEVER call find_connectors or use_connector for a connector that is already active or whose mcp_<id>_* tools are already in your tool list. Re-activating what is already plugged in just wastes turns and context.**
 

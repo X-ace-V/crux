@@ -7,7 +7,6 @@ import { createLogger } from '../utils/logger.js';
 import { acquireSSESlot, releaseSSESlot } from '../middleware/rateLimit.js';
 import { stopSession } from '../services/session/sessionManager.js';
 import { getPrimaryCorsOrigin, getCorsOrigins } from '../utils/corsOrigins.js';
-import { isAllowedExtensionOrigin } from '../config.js';
 
 const log = createLogger('SSE');
 
@@ -35,9 +34,7 @@ export const eventsRoute = (req: FastifyRequest, reply: FastifyReply): void => {
   // Only reflect the Origin into ACAO if it passes the CORS allowlist . Never echo an arbitrary
   // origin alongside Allow-Credentials — that would defeat the allowlist.
   const requestOrigin = req.headers.origin;
-  const originAllowed = requestOrigin
-    ? (getCorsOrigins().includes(requestOrigin) || isAllowedExtensionOrigin(requestOrigin))
-    : true;
+  const originAllowed = requestOrigin ? getCorsOrigins().includes(requestOrigin) : true;
   const responseHeaders: Record<string, string> = {
     'Content-Type': 'text/event-stream',
     'Cache-Control': 'no-cache',

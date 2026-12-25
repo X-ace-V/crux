@@ -4,23 +4,12 @@
 // Extracted from routes/sessions/chat.ts so BOTH the per-turn plus-menu path
 // (chat.ts, driven by the frontend's mcpIds[]) and the agent self-service path
 // (routes/internal.ts → use_connector tool) connect MCPs through ONE
-// implementation. No logic fork: OAuth token injection, Chrome special-casing,
-// and the "you now have these tools" agent notification all live here.
+// implementation. No logic fork: OAuth token injection and the "you now have these tools" agent notification all live here.
 
 import type { SessionState } from '../../state.js';
 import { getMCPAuthConfig, getGoogleWorkspaceCredentialPaths, getGoogleCapabilities, remoteMcpAuthHeaders } from './mcpAuth.js';
 import { getConnectedMCPList } from './mcp.js';
 import { applyMcpSchemaProxy } from './mcpSchemaProxy.js';
-import {
-  buildChromeBrowserConnectedPrompt,
-  connectChromeBrowserMcpForSession,
-  isChromeBrowserMcp,
-} from './chromeBrowserMcp.js';
-import { releaseBrowserControl } from './browserControlLock.js';
-import {
-  disableBrowserSkillsForSession,
-  enableBrowserSkillsForSession,
-} from './browserSkillGate.js';
 import { createLogger } from '../../utils/logger.js';
 import { contextModel } from '../../config/modelConfig.js';
 
@@ -99,11 +88,6 @@ export async function reconcileActiveMcps(sessionState: SessionState, requestedM
         body: { name: id, config: disabledConfig },
       });
 
-      if (isChromeBrowserMcp(id)) {
-        disableBrowserSkillsForSession(sessionState.spawnSessionId);
-        releaseBrowserControl('desktop', sessionState.sessionId);
-      }
-
       sessionState.connectedMcpIds.delete(id);
       sessionState.activeMcpIds.delete(id);
       log.info(`Reconcile: disabled ${id} for this turn (not in mcpIds)`);
@@ -118,29 +102,6 @@ export async function connectMcpIfNeeded(sessionState: SessionState, mcpId: stri
 
   if (sessionState.connectedMcpIds.has(mcpId)) {
     log.debug(`MCP ${mcpId} already connected, reusing`);
-    if (isChromeBrowserMcp(mcpId)) {
-      enableBrowserSkillsForSession(sessionState.spawnSessionId);
-    }
-    return;
-  }
-
-  if (isChromeBrowserMcp(mcpId)) {
-    const chromeTools = await connectChromeBrowserMcpForSession(sessionState, 'desktop');
-    enableBrowserSkillsForSession(sessionState.spawnSessionId);
-
-    const opcSessionId = sessionState.opencodeSession?.id;
-    if (opcSessionId) {
-      await sessionState.client.session.prompt({
-        path: { id: opcSessionId },
-        body: {
-          noReply: true,
-          model: contextModel(sessionState.currentProvider, sessionState.currentModel),
-          parts: [{ type: 'text', text: buildChromeBrowserConnectedPrompt(chromeTools) }],
-        },
-      }).catch((err) => {
-        log.warn(`Failed to notify agent of Chrome connect:`, (err as Error)?.message);
-      });
-    }
     return;
   }
 
@@ -261,7 +222,7 @@ export async function connectMcpIfNeeded(sessionState: SessionState, mcpId: stri
 
 // Match a tool id/name to an MCP. opencode names MCP tools inconsistently
 // across SDK versions (mcp_<id>_x, <id>_x, or <id>-x), so match by substring on
-// a separator-normalized id — same lenient approach the Chrome path uses.
+// a separator-normalized id (lenient: MCP tool prefixes vary).
 const toolBelongsToMcp = (raw: unknown, mcpId: string): boolean => {
   if (typeof raw !== 'string') return false;
   const norm = raw.toLowerCase().replace(/[-\s]/g, '_');
@@ -280,7 +241,7 @@ const listMcpToolIds = async (sessionState: SessionState, mcpId: string): Promis
     for (const id of ids) if (toolBelongsToMcp(id, mcpId)) seen.add(id);
   } catch { /* tool.ids() is experimental */ }
 
-  // tool.list({provider,model}) — the per-model registry. Mirrors chromeBrowserMcp.
+  // tool.list({provider,model}) — the per-model registry.
   if (seen.size === 0 && sessionState.currentProvider && sessionState.currentModel) {
     try {
       const result = await (sessionState.client.tool.list as any)({
@@ -307,7 +268,7 @@ const listMcpToolIds = async (sessionState: SessionState, mcpId: string): Promis
  * NOTE: opencode only surfaces freshly-added MCP tools into its tool registry
  * at PROMPT time, not the instant mcp.connect() resolves — so this immediate
  * query often returns []. That's cosmetic: the tools ARE available to the model
- * on its next step regardless (same caveat the Chrome path documents). We do a
+ * on its next step regardless. We do a
  * single best-effort query and don't block/poll waiting for a list that won't
  * appear until the model runs.
  */
@@ -372,7 +333,7 @@ export async function buildAvailableConnectorsPrompt(
   return [
     '### Connected connectors available on demand',
     'The user has these connected in Settings; their tools are not loaded in this',
-    'chat yet. The moment a task needs one (mail, calendar, docs, browser, ...),',
+    'chat yet. The moment a task needs one (mail, calendar, docs, ...),',
     'call use_connector with its id and then use its tools. Do not run',
     'find_connectors for these and never tell the user such a task is impossible.',
     '',

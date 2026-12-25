@@ -77,7 +77,7 @@ Does NOT load any tools into context; it only lists what is available.`,
         const connectors: Array<{ id: string; name: string; hint: string; active: boolean }> =
           body?.connectors || [];
         if (connectors.length === 0) {
-          return 'No connectors are currently connected. The user can connect integrations (GitHub, Notion, Google Workspace, Chrome, etc.) in Settings → Connectors.';
+          return 'No connectors are currently connected. The user can connect integrations (GitHub, Notion, Google Workspace, etc.) in Settings → Connectors.';
         }
         const list = connectors
           .map((c, i) => `${i + 1}. ${c.id}${c.active ? ' (already active)' : ''}\n   ${c.name} — ${c.hint}`)

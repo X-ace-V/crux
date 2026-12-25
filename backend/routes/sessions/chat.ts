@@ -36,12 +36,6 @@ import { buildConversationReplay } from '../../services/session/contextReplay.js
 import { contextModel, getDefaultModelForProvider } from '../../config/modelConfig.js';
 import { getAgentIds, getAgentDefinition } from '../../config/agentRegistry.js';
 import {
-  isChromeBrowserMcp,
-} from '../../services/mcp/chromeBrowserMcp.js';
-import {
-  releaseBrowserControl,
-} from '../../services/mcp/browserControlLock.js';
-import {
   reconcileActiveMcps,
   connectMcpIfNeeded,
   buildActiveConnectorsPrompt,
@@ -239,7 +233,6 @@ export const cancelRoute = async (req: FastifyRequest<{ Body: CancelBody }>, rep
     await sessionState.client.session.abort({
       path: { id: sessionState.opencodeSession.id },
     });
-    releaseBrowserControl('desktop', sessionId);
     log.debug(`Cancelled generation for session: ${sessionId}`);
     return { success: true };
   } catch (error: unknown) {
@@ -467,7 +460,6 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
         if (activeState.client) {
           await reconcileActiveMcps(activeState, mcpIds);
           for (const id of mcpIds) {
-            if (isChromeBrowserMcp(id)) continue;
             try {
               await connectMcpIfNeeded(activeState, id);
             } catch (err) {
@@ -530,7 +522,6 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
         if (newState.client) {
           await reconcileActiveMcps(newState, mcpIds);
           for (const id of mcpIds) {
-            if (isChromeBrowserMcp(id)) continue;
             try {
               await connectMcpIfNeeded(newState, id);
             } catch (err) {
@@ -674,13 +665,6 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
         try {
           await connectMcpIfNeeded(activeState, id);
         } catch (err) {
-          if (isChromeBrowserMcp(id)) {
-            const message = errMsg(err);
-            return reply.code(400).send({
-              error: 'browser_unavailable',
-              message,
-            });
-          }
           log.warn(`Failed to connect MCP ${id}:`, err);
         }
       }
@@ -892,7 +876,6 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
         }
         const promptMsg = errMsg(err);
         log.error(`Prompt error: ${promptMsg}`);
-        releaseBrowserControl('desktop', sessionId);
         sendSSE('error', { sessionId, message: promptMsg });
       });
 

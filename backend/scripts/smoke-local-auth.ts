@@ -130,9 +130,9 @@ const guardChecks = async (token: string) => {
   app.get('/api/health/ip', async (req) => ({ ip: req.ip, loopback: isLoopback(req) }));
   app.addHook('onRequest', async (req, reply) => { await guardLocalRequest(req, reply, port); });
   const ok = async () => ({ ok: true });
-  for (const r of ['/api/health', '/api/sessions', '/api/live-assist', '/api/internal/connectors', '/agent/sessions', '/api/mcp-proxy/:mcpId']) app.get(r, ok);
+  for (const r of ['/api/health', '/api/sessions', '/api/live-assist', '/api/internal/connectors', '/api/mcp-proxy/:mcpId']) app.get(r, ok);
   app.post('/api/chat', chatRoute as any);
-  for (const r of ['/api/chrome-mcp', '/api/internal/connectors/:id/activate']) app.post(r, ok);
+  app.post('/api/internal/connectors/:id/activate', ok);
   app.get('/api/mcp/opencode-oauth/local-callback', opencodeOAuthCallbackRoute as any);
   app.get('/api/mcp/google/oauth/callback', mcpOAuthCallbackRoute as any);
 
@@ -143,13 +143,13 @@ const guardChecks = async (token: string) => {
 
   // Path tricks without a token: the router may decode them to a real route, but never 200.
   const tricks = ['/%61pi/sessions', '/api/%73essions', '/%41PI/sessions', '/api%2Fsessions', '/api%2fsessions', '//api/sessions',
-    '/api//sessions', '/api/sessions.', '/api/./sessions', '/api/x/../sessions', '/%61gent/sessions', '/%61pi/live-assist',
+    '/api//sessions', '/api/sessions.', '/api/./sessions', '/api/x/../sessions', '/%61pi/live-assist',
     '/%61pi/internal/connectors', '/api/%69nternal/connectors', '/nope'];
   for (const url of tricks) {
     const status = await hit(url);
     check(`GET ${url} without token -> ${status} (401/404)`, status === 401 || status === 404);
   }
-  for (const url of ['/%61pi/chat', '/api/%63hat', '/%61pi/chrome-mcp', '/%61pi/internal/connectors/x/activate']) {
+  for (const url of ['/%61pi/chat', '/api/%63hat', '/%61pi/internal/connectors/x/activate']) {
     const status = await hit(url, {}, 'POST');
     check(`POST ${url} without auth -> ${status} (401/404)`, status === 401 || status === 404);
   }
@@ -157,7 +157,6 @@ const guardChecks = async (token: string) => {
   check('token + encoded known path -> 200', (await hit('/%61pi/sessions', bearer)) === 200);
   check('token + /api/sessions -> 200', (await hit('/api/sessions', bearer)) === 200);
   check('?token= on GET -> 200', (await hit(`/api/live-assist?token=${token}`)) === 200);
-  check('/agent/* needs token', (await hit('/agent/sessions')) === 401 && (await hit('/agent/sessions', bearer)) === 200);
   check('health open', (await hit('/api/health')) === 200);
   // Crux is free: no paywall in front of the real chat route (empty body -> 400 validation).
   check('token + POST /api/chat -> 400, not 402', (await hit('/api/chat', bearer, 'POST')) === 400);
@@ -170,19 +169,19 @@ const guardChecks = async (token: string) => {
     check(`Host ${bad} -> 403`, (await hit('/api/sessions', { ...bearer, host: bad })) === 403);
   }
   check('bad Host on health -> 403', (await hit('/api/health', { host: 'evil.example' })) === 403);
-  check('bad Host on chrome-mcp -> 403', (await hit('/api/chrome-mcp', { host: 'evil.example', 'x-internal-secret': 'i'.repeat(64) }, 'POST')) === 403);
+  check('bad Host on internal POST -> 403', (await hit('/api/internal/connectors/x/activate', { host: 'evil.example', 'x-internal-secret': 'i'.repeat(64) }, 'POST')) === 403);
   check('no Host -> rejected', !isAllowedLocalHost(undefined, port) && !isAllowedLocalHost('', port));
   check('localhost and [::1] Hosts allowed', (await hit('/api/sessions', { ...bearer, host: `localhost:${port}` })) === 200
     && (await hit('/api/sessions', { ...bearer, host: `[::1]:${port}` })) === 200);
 
-  // Internal secret (opencode plugin tools + chrome MCP client)
+  // Internal secret (opencode plugin tools)
   const secret = { 'x-internal-secret': 'i'.repeat(64) };
   check('internal without secret -> 401', (await hit('/api/internal/connectors')) === 401);
   check('internal with install token only -> 401', (await hit('/api/internal/connectors', bearer)) === 401);
   check('internal with wrong secret -> 401', (await hit('/api/internal/connectors', { 'x-internal-secret': 'j'.repeat(64) })) === 401);
   check('internal with secret -> 200', (await hit('/api/internal/connectors', secret)) === 200);
-  check('chrome-mcp without secret -> 401', (await hit('/api/chrome-mcp', {}, 'POST')) === 401);
-  check('chrome-mcp with secret -> 200', (await hit('/api/chrome-mcp', secret, 'POST')) === 200);
+  check('internal POST without secret -> 401', (await hit('/api/internal/connectors/x/activate', {}, 'POST')) === 401);
+  check('internal POST with secret -> 200', (await hit('/api/internal/connectors/x/activate', secret, 'POST')) === 200);
 
   // opencode OAuth callback trusts the stored flow, not the unsigned state's mcp
   pendingOAuthFlows.set('n1', { mcpId: 'canva', userId: 'local', codeVerifier: 'v', clientId: 'c', tokenEndpoint: 'http://127.0.0.1:1/token', redirectUri: 'r', createdAt: Date.now() });

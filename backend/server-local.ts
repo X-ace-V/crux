@@ -52,9 +52,6 @@ const getRateLimitRetryAfterSeconds = (ttlMs?: number): number => {
 
 const logHttpResponse = (requestMethod: string, requestUrl: string, statusCode: number, elapsedMs: number): void => {
   if (statusCode === 401 && requestUrl === '/api/events') return;
-  // MCP clients probe the chrome-mcp endpoint with GET before falling back to POST;
-  // the route returns 405 by design. Suppress so access logs aren't noisy with expected probes.
-  if (statusCode === 405 && requestMethod === 'GET' && requestUrl === '/api/chrome-mcp') return;
   // MCP remote servers reject the optional GET SSE channel with 405; our proxy
   // forwards that verbatim. Expected, so keep it out of the access log.
   if (statusCode === 405 && requestMethod === 'GET' && requestUrl.startsWith('/api/mcp-proxy/')) return;
@@ -228,23 +225,13 @@ const printStartupBanner = (): void => {
 };
 
 try {
-  // Make the chosen port visible to in-process consumers (e.g. the extension
-  // session manager's chrome-mcp URL builder) — the in-memory screenshot
-  // cache lives per-process, so anything that calls back into us MUST hit
-  // this same port.
+  // Make the chosen port visible to in-process consumers (OAuth loopback
+  // callbacks, the plugin's connector tools) so they call back into this process.
   process.env.CRUX_BACKEND_PORT = String(PORT);
   await fastify.listen({ port: PORT, host: '127.0.0.1' });
   startSSEHeartbeat();
   printStartupBanner();
   log.startup(`Running on http://127.0.0.1:${PORT}`);
-  // Pre-register the mcp-chrome-bridge native messaging host on boot so the
-  // first browser-extension chat doesn't pay the ~15s registration cost on
-  // the cold path. Best-effort: a failure here only means the first prompt
-  // does the registration lazily.
-  void import('./services/mcp/chromeBridge.js')
-    .then((m) => m.startChromeBridge())
-    .catch((err) => log.warn('chrome-bridge pre-register failed:', err?.message || err));
-
   onUserActivated((username) => {
     // Drop any zero-message live-assist sessions left behind by a
     // previous crash or accidental toggle, so the search modal stays clean.

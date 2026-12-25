@@ -10,7 +10,7 @@
 //   GenerateContentRequest.tools[0].function_declarations[..]..enum[0]: cannot be empty
 // opencode talks to the remote MCP directly and holds its own copy of the
 // schema, so the only place we can edit the bytes is on the wire between the
-// MCP and opencode — i.e. a proxy. Same shape as the Chrome bridge proxy.
+// MCP and opencode — i.e. a proxy.
 //
 // The cleanup is a no-op for every well-formed schema, so it's safe to route
 // any static-URL remote MCP through it and it future-proofs other connectors
@@ -42,7 +42,7 @@ export const applyMcpSchemaProxy = (mcpId: string, config: any): void => {
   if (!config || config.type !== 'remote') return;
   const url = config.url;
   if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) return;
-  // Don't double-wrap our own loopback URLs (this proxy or the chrome bridge).
+  // Don't double-wrap our own loopback URLs.
   if (url.startsWith('http://127.0.0.1') || url.includes(MCP_PROXY_PATH_PREFIX)) return;
   const staticUrl = getMCPAuthConfig(mcpId)?.url;
   if (!staticUrl || staticUrl !== url) return;

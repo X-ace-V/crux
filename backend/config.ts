@@ -74,33 +74,6 @@ export const getOpencodeVersion = (): string => {
 export const OPENCODE_BASE_PORT = Number(process.env.CRUX_OPENCODE_BASE_PORT) || 4000;
 export const MAX_CONCURRENT_SESSIONS = 5;
 
-// Chrome Browser MCP (mcp-chrome-bridge) configuration
-export const CHROME_BRIDGE_PORT = 12306;
-
-// Crux browser extension IDs allowed to call the local backend (CORS + pairing claim).
-// Unpacked installs get the ID pinned by the `key` field in Crux-Browser-MCP/manifest.json
-// (the same ID mcp-chrome-bridge whitelists for native messaging); the Chrome Web Store
-// assigns its own (see STORE_EXTENSION_ID in services/mcp/chromeBridge.ts). Any other
-// `chrome-extension://` origin is some other extension and gets rejected.
-export const ALLOWED_EXTENSION_IDS: ReadonlySet<string> = new Set([
-  'hbdgbgagpkpjffpklnamcljpakneikee',
-  'nlgckbknbgckjeoddmdojejjabmbfedk',
-]);
-
-export const isAllowedExtensionOrigin = (origin: string): boolean => {
-  if (!origin.startsWith('chrome-extension://')) return false;
-  const id = origin.slice('chrome-extension://'.length).replace(/\/$/, '');
-  return ALLOWED_EXTENSION_IDS.has(id);
-};
-
-// Browser Extension agent — dedicated OpenCode instances for the Chrome extension sidepanel.
-// Env-overridable for the same one-machine dev coexistence reason as above.
-export const AGENT_OPENCODE_BASE_PORT = Number(process.env.CRUX_AGENT_OPENCODE_BASE_PORT) || 4100;
-export const MAX_AGENT_SESSIONS = 3;  // Browser extension: 2 active + 1 buffer for rotation
-
-export const CHROME_EXTENSION_RELEASES_URL = 'https://github.com/hangwin/mcp-chrome/releases';
-
-
 // ── Data Paths ──
 export const getCruxDataDir = (): string => resolveCruxDataDir();
 
@@ -140,7 +113,6 @@ export const getUserPaths = (username: string) => {
     channelsDir: path.join(userDir, 'channels'),
     whatsappAuthDir: path.join(userDir, 'channels', 'whatsapp-auth'),
     pairingStorePath: path.join(userDir, 'channels', 'pairing-store.json'),
-    browserAgentDir: path.join(userDir, 'browser-agent'),
     liveAssistPrefsPath: path.join(userDir, 'live-assist.json'),
   };
 };

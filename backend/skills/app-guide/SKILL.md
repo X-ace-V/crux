@@ -18,7 +18,7 @@ Each topic lives in its own folder under this skill. Read the relevant `README.m
 
 | Topic | File | What it covers |
 |-------|------|----------------|
-| Features | `{{SKILL_DIR}}/features/README.md` | Built-in capabilities: folder connection, chat, sessions, file sandbox, overlay, live assist, background mode, browser extension, channels, settings tabs |
+| Features | `{{SKILL_DIR}}/features/README.md` | Built-in capabilities: folder connection, chat, sessions, file sandbox, overlay, live assist, background mode, channels, settings tabs |
 | Custom Skills | `{{SKILL_DIR}}/custom-skills/README.md` | Add / edit / remove user-uploaded skills via Settings or the API |
 | MCP Connectors | `{{SKILL_DIR}}/mcps/README.md` | Connect built-in connectors and add custom MCPs (URL or local-command) |
 | Agents | `{{SKILL_DIR}}/agents/README.md` | File-based agent definitions; compose your own or download from a source (no Settings UI) |

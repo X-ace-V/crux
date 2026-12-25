@@ -6,7 +6,7 @@
 //   - uploads / files / audio → needs local filesystem
 //   - skills / MCP (non-OAuth) / models → per-user JSON stores
 //   - memory / usage / settings → per-user SQLite
-//   - agents / browser-extension → extension-facing local API
+//   - agents → agent registry listing
 //   - internal → opencode plugin subprocess (localhost-only)
 //   - dev escape hatches → local SQLite maintenance
 
@@ -45,8 +45,6 @@ import {
   deleteCustomMCPRoute,
   mcpImageProxyRoute,
   remotionCompileRoute,
-  chromeBridgeHealthRoute,
-  registerChromeMcpProxy,
   registerRemoteMcpProxy,
   getGoogleByokStatusRoute,
   saveGoogleByokRoute,
@@ -115,8 +113,6 @@ import {
 import { listFilesRoute, readFileRoute, writeFileRoute, fileNativePathRoute, downloadFileRoute, createFileRoute, createFolderRoute, renameEntryRoute, deleteEntryRoute } from './files.js';
 import { listAgentsRoute, liveAgentsRoute } from './agents.js';
 import { rl } from '../middleware/rateLimit.js';
-import { registerBrowserExtensionRoutes } from './browser-extension/index.js';
-import { registerExtensionPairingRoutes } from './extensionPairing.js';
 import { registerChannelRoutes } from './channels.js';
 import { listConnectorsRoute, activateConnectorRoute, deactivateConnectorRoute } from './internal.js';
 import {
@@ -180,9 +176,6 @@ export const registerLocalRoutes = (fastify: FastifyInstance): void => {
   fastify.get('/api/mcp/image-proxy', { config: { rateLimit: rl('proxy') } }, mcpImageProxyRoute);
   fastify.post('/api/mcp/remotion-compile', { config: { rateLimit: rl('heavy') } }, remotionCompileRoute);
 
-  // Chrome bridge health + MCP proxy (used by browser extension agent only, not desktop connector)
-  fastify.get('/api/mcp/chrome-browser/health', { config: { rateLimit: rl('read') } }, chromeBridgeHealthRoute);
-  registerChromeMcpProxy(fastify);
 
   // Sanitizing proxy for remote MCP tool schemas (strips empty enum values
   // opencode would otherwise forward to Gemini, which rejects them). Used by
@@ -287,9 +280,6 @@ export const registerLocalRoutes = (fastify: FastifyInstance): void => {
   fastify.get('/api/sessions/:sessionId/file/download', { config: { rateLimit: rl('read') } }, downloadFileRoute);
   fastify.get('/api/sessions/:sessionId/file/native-path', { config: { rateLimit: rl('read') } }, fileNativePathRoute);
 
-  // ── Browser Extension ──
-  registerBrowserExtensionRoutes(fastify);
-  registerExtensionPairingRoutes(fastify);
   registerChannelRoutes(fastify);
 
   // ── Memory management ──

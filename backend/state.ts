@@ -61,7 +61,7 @@ export type MessagePart = ReasoningPart | TextPart | ToolCallPart | FileDiffPart
 // ── Bash Access Mode ──
 
 // Per-session gate for agent bash execution. Only ever active on the desktop
-// app + overlay surfaces (see `bashGated`); channels/extension are never gated.
+// app + overlay surfaces (see `bashGated`); channels are never gated.
 // 'no_access' (the default every session starts in) prompts the user Allow/Deny
 // for each bash command; 'full_access' runs them freely like a non-gated session.
 export type BashMode = 'no_access' | 'full_access';
@@ -142,7 +142,7 @@ export interface SessionState {
   wasCancelled: boolean;
   // Set after fetch failed so handleSessionIdle can cancel it if OpenCode recovers naturally
   fetchFailedWatchdog: ReturnType<typeof setTimeout> | null;
-  // Flipped by destroyExtensionSession before killing the opencode process — lets in-flight
+  // Flipped by stopSession before killing the opencode process — lets in-flight
   // callers (firePrompt retry loop, the 'close' handler) distinguish intentional shutdown
   // from a real crash and stop retrying against a dead port.
   isShuttingDown: boolean;
@@ -181,7 +181,7 @@ export interface SessionState {
   pendingCompactionSummary: boolean;
   compactionSummaryMessageIds: Set<string>;
   // Bash approval gate. `bashGated` is fixed at spawn: true only for desktop/
-  // overlay-spawned sessions, so channels/extension never emit approval prompts.
+  // overlay-spawned sessions, so channels never emit approval prompts.
   // `bashMode` is the live per-session toggle (default 'no_access'); the frontend
   // pushes changes via POST /bash-mode and it's re-asserted on each chat request.
   // `pendingBashApprovals` maps an approval id → the deferred awaiting the user's

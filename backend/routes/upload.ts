@@ -5,7 +5,7 @@ import path from 'path';
 import { randomUUID } from 'crypto';
 import { getUserPaths } from '../config.js';
 import { getSession as smGetSession } from '../services/session/sessionManager.js';
-import { saveUploadedImage, getUploadedImageFromDb } from '../services/browser-extension/extensionDb.js';
+import { saveUploadedImage, getUploadedImageFromDb } from '../services/storage/uploadedImages.js';
 import { createLogger } from '../utils/logger.js';
 import { probeMediaStreams } from '../utils/mediaStreams.js';
 import type { UploadedImage } from '../types/routes.js';

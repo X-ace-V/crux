@@ -12,7 +12,6 @@ import http from 'http';
 import type { FastifyRequest, FastifyReply, FastifyError } from 'fastify';
 import { createLogger } from '../utils/logger.js';
 import { INTERNAL_API_SECRET } from '../config/env.js';
-import { isAllowedExtensionOrigin } from '../config.js';
 import { validateLocalToken, attachLocalIdentity } from './localTokenValidator.js';
 
 const NO_AUTH_ROUTES = new Set([
@@ -26,29 +25,14 @@ const OAUTH_CALLBACK_ROUTES = new Set([
   '/api/mcp/opencode-oauth/local-callback',
 ]);
 
-// The Chrome extension claims its token here before it has one. Browsers can't forge
-// Origin, so requiring our pinned extension origin keeps web pages out; the one-time,
-// user-approved pairing id (auth/extensionToken.ts) does the rest.
-const EXTENSION_CLAIM_ROUTE = '/api/extension/pair/claim';
-
-// What the extension sidepanel calls. Its token opens nothing else (no settings,
-// no internal routes, no pairing approve/revoke).
-const EXTENSION_ROUTES = new Set([
-  '/api/mcp/chrome-browser/health',
-  '/api/upload/image',
-  '/api/mcp/image-proxy',
-]);
-const isExtensionRoute = (route: string): boolean => route.startsWith('/agent/') || EXTENSION_ROUTES.has(route);
-
-// Called by opencode (custom plugin tools, its MCP client for the Chrome bridge and
-// the remote MCP proxy, which adds that MCP's saved headers), which gets
-// INTERNAL_API_SECRET in its env / MCP headers instead of the install token.
+// Called by opencode (custom plugin tools and the remote MCP proxy, which adds that
+// MCP's saved headers), which gets INTERNAL_API_SECRET in its env / MCP headers
+// instead of the install token.
 const isInternalSecretRoute = (route: string): boolean =>
-  route === '/api/chrome-mcp' || route === '/api/mcp-proxy/:mcpId' || route.startsWith('/api/internal/');
+  route === '/api/mcp-proxy/:mcpId' || route.startsWith('/api/internal/');
 
 // Electron renderer sends no Origin (file://) or the Vite dev origin; any localhost
-// port is fine in dev. Chrome extensions are pinned to our ID (config.ts). Parsed,
-// not prefix-matched: `http://localhost:5173.evil.com` must not pass.
+// port is fine in dev. Parsed, not prefix-matched: `http://localhost:5173.evil.com` must not pass.
 // Shared by server-local.ts and the smoke test. No proxy sits in front of a loopback
 // server, so req.ip must be the socket peer and X-Forwarded-For must be ignored.
 export const LOCAL_SERVER_OPTIONS = { logger: false, trustProxy: false } as const;
@@ -75,7 +59,6 @@ export const localErrorHandler = (err: FastifyError | Record<string, unknown>, r
 
 export const isAllowedCorsOrigin = (origin?: string): boolean => {
   if (!origin) return true;
-  if (origin.startsWith('chrome-extension://')) return isAllowedExtensionOrigin(origin);
   try {
     const u = new URL(origin);
     return u.protocol === 'http:' && (u.hostname === 'localhost' || u.hostname === '127.0.0.1') && u.origin === origin;
@@ -122,12 +105,6 @@ export const guardLocalRequest = async (
     attachLocalIdentity(req);
     return true;
   }
-  if (route === EXTENSION_CLAIM_ROUTE) {
-    if (!isAllowedExtensionOrigin(String(req.headers.origin ?? ''))) {
-      reply.code(403).send({ error: 'Forbidden origin' });
-    }
-    return false;
-  }
-  await validateLocalToken(req, reply, { allowExtensionToken: !!route && isExtensionRoute(route) });
+  await validateLocalToken(req, reply);
   return !reply.sent;
 };

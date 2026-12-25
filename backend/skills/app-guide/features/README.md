@@ -14,7 +14,6 @@ This is a quick reference to Crux's built-in features so you can answer "how do 
 | Overlay mode | Global hotkey | Floating quick-chat window over any app |
 | Live Assist | Overlay | Real-time voice + screen-capture conversation |
 | Background mode + tray | Settings → General | Auto-launch on login, system tray icon, always-on hotkey |
-| Browser extension | Chrome | "Open in Crux" deep link from any web page |
 | Messaging channels | Settings → Connectors → Apps | Chat with Crux from WhatsApp / Telegram / Discord |
 | Settings tabs | gear icon | General / Appearance / Usage / Activity / Keys / Connectors / Skills |
 
@@ -107,14 +106,6 @@ Toggle in **`Settings → General`**. When enabled:
 
 Disabling the toggle unregisters the hotkey and removes the tray icon.
 
-## Browser extension
-
-A Chrome extension that adds an "Open in Crux" action to any web page — sends the page URL or a highlighted selection to the desktop app via the `crux://` protocol or a deep link.
-
-Setup is walked through by the **Chrome Extension Setup Modal** in the app the first time the user is prompted.
-
-**Backend:** `services/browser-extension/`, with a WebSocket bridge for two-way sync.
-
 ## Messaging channels
 
 Chat with Crux from **WhatsApp**, **Telegram**, or **Discord**. Linking is per-user — each user pairs their own account.
@@ -136,7 +127,7 @@ The gear icon opens Settings. Tabs:
 
 | Tab | Use it for |
 |-----|------------|
-| **General** | Profile name, work function, avatar, auto-launch toggle, app updates, disconnect browser extension |
+| **General** | Profile name, work function, avatar, auto-launch toggle, app updates |
 | **Appearance** | Light/dark theme, accent color, overlay blur |
 | **Usage** | Token + cost tracking by model, by provider, and for Live Assist |
 | **Activity** | Calendar heatmap, message streaks, favorite model |
@@ -157,4 +148,4 @@ Most features here are UI-driven (Electron IPC, click flows, OAuth windows) — 
 - **Skills / MCPs / Agents** — see those category files.
 - **Project list** — `GET /api/skills/projects` to see what's registered.
 
-For everything else (overlay, live assist, channel linking, browser extension setup, settings toggles) — guide the user through the UI. Don't claim to do it for them.
+For everything else (overlay, live assist, channel linking, settings toggles) — guide the user through the UI. Don't claim to do it for them.

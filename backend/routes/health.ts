@@ -1,6 +1,5 @@
 // routes/health.ts
-// Liveness probe hit by Electron's backend-spawner (waiting to show the window) and by
-// the Chrome extension's port discovery, which looks for `app: 'crux'`.
+// Liveness probe hit by Electron's backend-spawner (waiting to show the window).
 
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import { APP_VERSION } from '../config/env.js';

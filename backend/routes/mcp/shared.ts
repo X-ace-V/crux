@@ -22,13 +22,6 @@ export const IMAGE_PROXY_TIMEOUT_MS = 10_000;
 export const LOCAL_MCP_TIMEOUT_MS = 300_000;
 export const DEFAULT_TOKEN_EXPIRY_MS = 3_600_000;
 
-// ── Chrome Bridge Timeouts ──
-export const BRIDGE_REQUEST_TIMEOUT_MS = 30_000;
-export const BRIDGE_SCREENSHOT_TIMEOUT_MS = 60_000;
-export const BRIDGE_PREWARM_TIMEOUT_MS = 25_000;
-export const BRIDGE_DELETE_TIMEOUT_MS = 10_000;
-export const TOOLS_LIST_CACHE_TTL_MS = 120_000;
-
 // ── Caching ──
 export const IMAGE_CACHE_MAX_AGE_SECONDS = 86_400;
 
@@ -38,13 +31,6 @@ export const getActiveClient = () => {
   const active = getAnySessionWithClient();
   return active?.client ?? null;
 };
-
-// ── Tools List Cache ──
-// Shared between chromeBridge (read/write) and notifyAgentOfToolChange (invalidate).
-// Getter/setter because ES module exports are read-only bindings.
-let _toolsListCache: { result: any; timestamp: number } | null = null;
-export function getToolsListCache() { return _toolsListCache; }
-export function setToolsListCache(value: { result: any; timestamp: number } | null) { _toolsListCache = value; }
 
 export async function notifyAgentOfToolChange(
   activeSession: SessionState,
@@ -83,6 +69,4 @@ export async function notifyAgentOfToolChange(
   }
 
   sendSSE('mcp_tools_changed', { mcpId, action, sessionId: activeSession.sessionId });
-
-  setToolsListCache(null);
 }

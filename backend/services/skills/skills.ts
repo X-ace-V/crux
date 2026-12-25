@@ -4,7 +4,6 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { loadCustomSkillsRegistry } from './customSkills.js';
-import { isExtensionOnlySkill } from './extensionSkills.js';
 import { getUserPaths } from '../../config.js';
 import { createLogger } from '../../utils/logger.js';
 import { PROJECT_ROOT } from '../../config/projectRoot.js';
@@ -192,29 +191,14 @@ export const loadSkillForSession = (
  * Loads all bundled skills + the user's custom skills.
  *
  * @param username — owner of the custom-skills registry to merge in
- * @param options.includeExtensionOnly — defaults to false. When false (the
- *        desktop / Settings UI / desktop agent path), skills meant only for
- *        the browser extension agent are filtered out. The extension's own
- *        tooling sets this true when it needs the full list.
  */
-export const loadAllSkills = (
-  username?: string,
-  options: { includeExtensionOnly?: boolean } = {},
-): Skill[] => {
-  const { includeExtensionOnly = false } = options;
+export const loadAllSkills = (username?: string): Skill[] => {
   const allSkills: Skill[] = [];
 
   if (fs.existsSync(BUNDLED_SKILLS_DIRECTORY)) {
     const bundledSkillNames = fs.readdirSync(BUNDLED_SKILLS_DIRECTORY);
 
     for (const bundledSkillName of bundledSkillNames) {
-      // Skip extension-only skills for desktop callers. The directory name
-      // matches the skill name in every existing bundle so this gate is
-      // safe to apply before reading SKILL.md.
-      if (!includeExtensionOnly && isExtensionOnlySkill(bundledSkillName)) {
-        continue;
-      }
-
       const bundledSkillDirectory = path.join(BUNDLED_SKILLS_DIRECTORY, bundledSkillName);
       const bundledSkill = readSkillFromDirectory(bundledSkillDirectory, bundledSkillName);
 

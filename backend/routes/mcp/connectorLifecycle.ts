@@ -14,17 +14,8 @@ import { errMsg } from '../../utils/logger.js';
 import type { MCPParams } from '../../types/routes.js';
 import { fetchOAuthMetadata, performDCR, getOAuthCallbackUrl, getCustomOAuthCallbackUrl, pendingOAuthFlows } from './oauthFlows.js';
 import { PROJECT_ROOT } from '../../config/env.js';
-import {
-  buildChromeBrowserConnectedPrompt,
-  connectChromeBrowserMcpForSession,
-  isChromeBrowserMcp,
-} from '../../services/mcp/chromeBrowserMcp.js';
-import { disableBrowserSkillsForSession, enableBrowserSkillsForSession } from '../../services/mcp/browserSkillGate.js';
 import { revokeUpstreamAuth } from '../../services/mcp/revokeUpstream.js';
 import { applyMcpSchemaProxy } from '../../services/mcp/mcpSchemaProxy.js';
-import { isBridgeAlive, waitForBridge } from '../../services/mcp/chromeBridge.js';
-import { releaseBrowserControl } from '../../services/mcp/browserControlLock.js';
-import { contextModel } from '../../config/modelConfig.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -188,23 +179,7 @@ export const connectMCPRoute = async (
     || getAnySessionWithClient();
   const client = resolvedSession?.client;
 
-  if (isChromeBrowserMcp(id) && !(await isBridgeAlive())) {
-    const ready = await waitForBridge(5000, 500);
-    if (!ready) {
-      return reply.code(400).send({
-        error: 'browser_extension_required',
-        message: config.setupInstructions || 'Install and open the Chrome extension before connecting Chrome.',
-      });
-    }
-  }
-
   // No session yet — mark as connected in DB so it auto-connects when a session starts.
-  if (isChromeBrowserMcp(id)) {
-    await markConnectorConnected(userId, id);
-    log.info(`${id}: extension bridge detected, marked connected (browser tools attach when selected in chat)`);
-    return { success: true, mcpId: id, connected: {}, pending: true };
-  }
-
   if (!client || !resolvedSession) {
     await markConnectorConnected(userId, id);
     log.info(`${id}: auth complete, marked connected (will auto-connect when session starts)`);
@@ -219,28 +194,6 @@ export const connectMCPRoute = async (
     if (activeSession.activeMcpIds.has(id) && alreadyConnected) {
       log.debug(`${id} is already in the active set, skipping re-connect`);
       return { success: true, mcpId: id, connected: {} };
-    }
-
-    if (isChromeBrowserMcp(id)) {
-      const chromeTools = await connectChromeBrowserMcpForSession(activeSession, 'desktop');
-      enableBrowserSkillsForSession(activeSession.spawnSessionId);
-      await markConnectorConnected(userId, id);
-
-      if (activeSession.client && activeSession.opencodeSession?.id) {
-        await activeSession.client.session.prompt({
-          path: { id: activeSession.opencodeSession.id },
-          body: {
-            noReply: true,
-            model: contextModel(activeSession.currentProvider, activeSession.currentModel),
-            parts: [{ type: 'text', text: buildChromeBrowserConnectedPrompt(chromeTools) }],
-          },
-        }).catch((err) => {
-        log.warn(`Failed to notify agent of Chrome connect:`, (err as Error)?.message);
-        });
-      }
-
-      log.info(`Connected: ${id} (active MCP)`);
-      return { success: true, mcpId: id, connected: { tools: chromeTools.length } };
     }
 
     // First-time: probe URL before registering to catch stale/invalid endpoints early
@@ -412,10 +365,6 @@ export const disconnectMCPRoute = async (
 
       resolvedSession.activeMcpIds.delete(id);
       resolvedSession.connectedMcpIds.delete(id);
-      if (isChromeBrowserMcp(id)) {
-        disableBrowserSkillsForSession(resolvedSession.spawnSessionId);
-        releaseBrowserControl('desktop', resolvedSession.sessionId);
-      }
 
       const mcpConfig = getMCPAuthConfig(id);
       await notifyAgentOfToolChange(resolvedSession, id, mcpConfig?.name || id, 'disconnected');

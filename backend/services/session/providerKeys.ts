@@ -24,27 +24,25 @@ const waitForIdleServer = async (s: SessionState): Promise<boolean> => {
 
 // opencode loads provider keys once per instance, so a key saved after the
 // server started only applies after auth.set + instance.dispose. dispose also
-// ends the event stream and drops MCPs added at runtime, so both are restored:
-// `resubscribe` reopens the caller's own event stream (the extension has its own).
+// ends the event stream and drops MCPs added at runtime, so both are restored.
 const applying = new WeakMap<SessionState, Promise<void>>();
 export const applyProviderKey = (
   s: SessionState,
   provider: string,
   apiKey: string,
-  resubscribe: () => unknown = () => void startEventListener(s),
 ): Promise<void> => {
   const prev = applying.get(s);
   if (!prev && (!s.client || s.liveKeys?.get(provider) === apiKey)) return Promise.resolve();
   // Single-flight per server: a concurrent caller waits for the reset in progress
   // (a prompt sent mid-reset is aborted), then finds its key live and skips its own.
   const run: Promise<void> = (prev ?? Promise.resolve())
-    .then(() => resetWithKey(s, provider, apiKey, resubscribe))
+    .then(() => resetWithKey(s, provider, apiKey))
     .finally(() => { if (applying.get(s) === run) applying.delete(s); });
   applying.set(s, run);
   return run;
 };
 
-const resetWithKey = async (s: SessionState, provider: string, apiKey: string, resubscribe: () => unknown): Promise<void> => {
+const resetWithKey = async (s: SessionState, provider: string, apiKey: string): Promise<void> => {
   if (!s.client || s.liveKeys?.get(provider) === apiKey) return;
   try {
     if (!(await waitForIdleServer(s))) {
@@ -66,9 +64,6 @@ const resetWithKey = async (s: SessionState, provider: string, apiKey: string, r
   }
   // The old event stream goes silent after dispose. Resubscribe only after the
   // MCPs are back: a stream opened before they reconnect stays silent too.
-  try {
-    await resubscribe();
-  } catch (err) {
-    log.warn(`Resubscribing ${s.sessionId} after key change failed:`, err);
-  }
+  // Not awaited: the listener runs for the stream's whole life.
+  startEventListener(s).catch((err) => log.warn(`Resubscribing ${s.sessionId} after key change failed:`, err));
 };

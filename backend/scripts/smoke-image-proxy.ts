@@ -1,4 +1,4 @@
-// Smoke: image proxy passes only image/* types, sets nosniff/CSP sandbox/CORP, and its
+// Smoke: image proxy passes only image/* types, sets nosniff/CSP sandbox, and its
 // socket-level DNS lookup refuses internal addresses (no check-then-fetch DNS gap), answers every
 // failure the same way, and the SSRF guard blocks every internal address form (IPv4 encodings,
 // IPv6 that embeds an IPv4, names resolving to them) while letting public addresses through.
@@ -42,7 +42,6 @@ const main = async () => {
   check('blocked literal gives the same answer', resLiteral.statusCode === 502 && resLiteral.body === res.body);
   check('nosniff set', res.headers['x-content-type-options'] === 'nosniff');
   check('CSP sandbox set', res.headers['content-security-policy'] === 'sandbox');
-  check('CORP cross-origin set', res.headers['cross-origin-resource-policy'] === 'cross-origin');
   await app.close();
 
   // SSRF guard: every internal address form is blocked, public ones pass. Runs last: it stubs DNS.
