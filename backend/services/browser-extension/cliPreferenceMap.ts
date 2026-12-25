@@ -13,7 +13,8 @@ const CLI_PREFERENCE_TO_PROVIDER: Record<string, ExtensionCliMapping> = {
   cursor:   { provider: 'openai',    defaultModel: '' },
   gemini:   { provider: 'google',    defaultModel: '' },
   grok:     { provider: 'xai',       defaultModel: '' },
-  openrouter: { provider: 'openrouter', defaultModel: '' },
+  // OpenRouter's free router (tool calling, $0); the provider default (openrouter/fusion) is paid and tool-less.
+  openrouter: { provider: 'openrouter', defaultModel: 'openrouter/free' },
   opencode: { provider: 'opencode', defaultModel: '' },
 };
 
