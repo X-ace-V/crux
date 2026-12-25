@@ -1420,6 +1420,10 @@ export class LiveAssistSession {
           }
         }
       } else if (err instanceof LiveAssistError) {
+        // A mid-stream failure must close the open bubble, or it streams forever.
+        if (hintStartSent) {
+          this.deps.send({ type: 'hint-end', usd: 0, inputTokens: 0, outputTokens: 0, stopReason: 'error' });
+        }
         // Surface the provider-side failure in logs so e.g. a 400/404 from
         // OpenAI shows up instead of silently being sent to the UI where
         // the renderer may suppress it.
@@ -1429,6 +1433,9 @@ export class LiveAssistSession {
         log.warn(`hint dispatch ${resolved.providerId}/${resolved.modelId} → ${err.code}: ${err.message} | cause=${causeSnippet}`);
         this.sendError(err);
       } else {
+        if (hintStartSent) {
+          this.deps.send({ type: 'hint-end', usd: 0, inputTokens: 0, outputTokens: 0, stopReason: 'error' });
+        }
         log.warn('hint stream errored', err);
         this.sendError(makeError('INTERNAL', 'Hint failed to generate.', { cause: err }));
       }

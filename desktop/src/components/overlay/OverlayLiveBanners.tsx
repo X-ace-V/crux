@@ -106,15 +106,11 @@ const OverlayLiveBanners = () => {
           : error.severity === 'warning'
             ? { bg: 'rgba(120, 53, 15, 0.50)', border: 'rgba(180, 83, 9, 0.60)', text: '#fcd34d' }
             : { bg: 'rgba(30, 58, 138, 0.45)', border: 'rgba(59, 130, 246, 0.55)', text: '#bfdbfe' };
-        // Compose the visible message into one line. Body collapses into the
-        // title unless it's so important we let it wrap.
-        const oneLiner = error.body && error.body.length + error.title.length < 110
-          ? `${error.title}: ${error.body}`
-          : error.title;
-        const showBodyOnSecondLine = !!error.body && (error.body.length + error.title.length >= 110);
+        // Title + the full body (often the provider's own "add credits / lower
+        // max_tokens" text), wrapped and scrollable rather than clipped.
         return (
           <div
-            className="flex items-center gap-2 px-3 py-2 text-sm font-medium shadow-xl backdrop-blur-3xl backdrop-saturate-150"
+            className="w-fit max-w-140 flex items-start gap-2 px-3 py-2 text-sm font-medium shadow-xl backdrop-blur-3xl backdrop-saturate-150"
             style={{
               backgroundColor: palette.bg,
               border: `1px solid ${palette.border}`,
@@ -122,10 +118,10 @@ const OverlayLiveBanners = () => {
               color: palette.text,
             }}
           >
-            <div className="flex-1 min-w-0">
-              <FadeClip as="div">{oneLiner}</FadeClip>
-              {showBodyOnSecondLine && (
-                <div className="text-xs opacity-85 mt-0.5">{error.body}</div>
+            <div className="flex-1 min-w-0 max-h-40 overflow-y-auto select-text">
+              <div className="break-words">{error.title}</div>
+              {error.body && (
+                <div className="text-xs opacity-85 mt-0.5 whitespace-pre-wrap break-words">{error.body}</div>
               )}
             </div>
             {error.action && (

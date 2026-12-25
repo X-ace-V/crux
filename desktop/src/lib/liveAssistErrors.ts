@@ -33,7 +33,8 @@ export interface UiErrorAction {
 export interface UiError {
   /** Short headline (≤40 chars), shown as the toast title. */
   title: string;
-  /** Longer explanation (≤140 chars), shown under the title. */
+  /** Longer explanation, shown under the title. For provider failures this is
+   *  the provider's own message (e.g. "add credits or lower max_tokens"). */
   body: string;
   /** Whether the session stopped because of this. */
   terminal: boolean;
@@ -72,7 +73,7 @@ export const toUiError = (
     case 'INVALID_KEY':
       return {
         title: `Invalid ${providerLabel(providerId)} key`,
-        body: 'Your API key was rejected. Check it in Settings.',
+        body: backendMessage || 'Your API key was rejected. Check it in Settings.',
         terminal: true,
         severity: 'error',
         action: { label: 'Open Settings', kind: 'open-settings' },
@@ -80,14 +81,14 @@ export const toUiError = (
     case 'RATE_LIMIT':
       return {
         title: `${providerLabel(providerId)} is rate-limiting`,
-        body: 'Pausing hints briefly. Will auto-resume.',
+        body: backendMessage || 'Pausing hints briefly. Will auto-resume.',
         terminal: false,
         severity: 'info',
       };
     case 'QUOTA_EXCEEDED':
       return {
         title: `${providerLabel(providerId)} out of credit`,
-        body: 'Your account has no remaining balance for this provider.',
+        body: backendMessage || 'Your account has no remaining balance for this provider.',
         terminal: true,
         severity: 'error',
         action: { label: 'Open Settings', kind: 'open-settings' },
@@ -95,7 +96,7 @@ export const toUiError = (
     case 'MODEL_UNAVAILABLE':
       return {
         title: 'Model not available',
-        body: `The live-assist model is not on your ${providerLabel(providerId)} tier. Try another provider.`,
+        body: backendMessage || `The live-assist model is not on your ${providerLabel(providerId)} tier. Try another provider.`,
         terminal: false,
         severity: 'warning',
         action: { label: 'Open Settings', kind: 'open-settings' },

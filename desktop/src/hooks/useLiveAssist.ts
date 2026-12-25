@@ -196,6 +196,10 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
   // a normal back-and-forth: user (combined transcripts) → agent (markdown hint).
   const pendingTranscriptsRef = useRef<{ stream: 'mic' | 'sys'; text: string }[]>([]);
   const currentAssistantIdRef = useRef<string | null>(null);
+  // A failed turn's error frame is followed by the server's "listening"; this
+  // keeps that error up until the next hint starts or the user dismisses it.
+  const turnErrorRef = useRef(false);
+  const lastStateRef = useRef<LiveAssistState>('idle');
   const messageCounterRef = useRef(0);
 
   // hint-token batching: a setState per token rebuilds the whole message list
@@ -474,7 +478,8 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
     switch (ev.type) {
       case 'state':
         setState(ev.state);
-        if (ev.state === 'listening') setError(null);
+        if (ev.state === 'listening' && !turnErrorRef.current) setError(null);
+        lastStateRef.current = ev.state;
         break;
       case 'transcript': {
         // Buffer the line; we flush it as a user message when the next hint
@@ -555,6 +560,10 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
         break;
       }
       case 'hint-start': {
+        if (turnErrorRef.current) {
+          turnErrorRef.current = false;
+          setError(null);
+        }
         // Marks deliberately PERSIST across turns (follow-up questions about
         // a drawn diagram need it on screen). They clear only via the eraser,
         // an asked-for "clear", replacement by new marks, or screen change.
@@ -791,6 +800,15 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
       case 'error': {
         const ui = toUiError(ev.code as LiveAssistErrorCode, ev.message, ev.providerId);
         setError(ui);
+        // Error while thinking = this turn failed. Flush its words into the
+        // thread now, or they'd merge into the next turn's bubble.
+        turnErrorRef.current = lastStateRef.current === 'thinking';
+        const pending = pendingTranscriptsRef.current;
+        if (turnErrorRef.current && pending.length > 0) {
+          pendingTranscriptsRef.current = [];
+          const userMsg: Message = { role: 'user', content: pending.map((t) => t.text).join('\n'), messageId: nextMessageId() };
+          setLiveMessages((prev) => [...prev, userMsg].slice(-MAX_LIVE_MESSAGES));
+        }
         // Clear the retry banner — either retries exhausted (this error IS
         // the result) or this is an unrelated error and we don't want a
         // stale "Reconnecting…" banner sticking around.
@@ -823,6 +841,7 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
       return;
     }
 
+    turnErrorRef.current = false;
     setError(null);
     setState('connecting');
 
@@ -1021,7 +1040,10 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
     }
   }, [currentSessionId, currentPersona]);
 
-  const dismissError = useCallback(() => setError(null), []);
+  const dismissError = useCallback(() => {
+    turnErrorRef.current = false;
+    setError(null);
+  }, []);
 
   // Push main-agent provider changes to a running session
   useEffect(() => {

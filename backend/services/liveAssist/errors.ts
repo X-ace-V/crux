@@ -80,28 +80,38 @@ export const makeError = (
   });
 };
 
+// The provider's own error text: `{ error: { message } }` on OpenAI, OpenRouter,
+// xAI, Anthropic and Gemini (which may wrap it in an array). It says what to do
+// ("add credits or lower max_tokens"), which the generic per-code text can't.
+export const providerErrorMessage = (body: unknown): string | undefined => {
+  const b: any = Array.isArray(body) ? body[0] : body;
+  const m = b?.error?.message;
+  return typeof m === 'string' && m.trim() ? m.trim() : undefined;
+};
+
 // HTTP-status-to-error-code for the 4 provider HTTP paths. Keeps the logic in one place.
 export const classifyProviderHttpError = (
   providerId: string,
   status: number,
   body?: unknown,
 ): LiveAssistError => {
+  const detail = providerErrorMessage(body);
   if (status === 401 || status === 403) {
-    return makeError('INVALID_KEY', `Your ${providerId} API key is invalid or expired.`, { providerId, cause: body });
+    return makeError('INVALID_KEY', detail ?? `Your ${providerId} API key is invalid or expired.`, { providerId, cause: body });
   }
   if (status === 429) {
-    return makeError('RATE_LIMIT', `${providerId} is rate-limiting - pausing briefly.`, { providerId, retryAfterMs: 30_000, cause: body });
+    return makeError('RATE_LIMIT', detail ?? `${providerId} is rate-limiting - pausing briefly.`, { providerId, retryAfterMs: 30_000, cause: body });
   }
   if (status === 402) {
-    return makeError('QUOTA_EXCEEDED', `Your ${providerId} account is out of credit.`, { providerId, cause: body });
+    return makeError('QUOTA_EXCEEDED', detail ?? `Your ${providerId} account is out of credit.`, { providerId, cause: body });
   }
   if (status === 404) {
-    return makeError('MODEL_UNAVAILABLE', `The live-assist model is not available on ${providerId}.`, { providerId, cause: body });
+    return makeError('MODEL_UNAVAILABLE', detail ?? `The live-assist model is not available on ${providerId}.`, { providerId, cause: body });
   }
   if (status >= 500) {
-    return makeError('NETWORK', `${providerId} is temporarily unavailable.`, { providerId, retryAfterMs: 5_000, cause: body });
+    return makeError('NETWORK', detail ?? `${providerId} is temporarily unavailable.`, { providerId, retryAfterMs: 5_000, cause: body });
   }
-  return makeError('INTERNAL', `Unexpected ${status} from ${providerId}.`, { providerId, cause: body });
+  return makeError('INTERNAL', detail ?? `Unexpected ${status} from ${providerId}.`, { providerId, cause: body });
 };
 
 export const classifyNetworkError = (providerId: string, err: unknown): LiveAssistError => {
