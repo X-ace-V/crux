@@ -137,7 +137,10 @@ esbuild.build({
       "const __crux_import_meta_url = require('url').pathToFileURL(__filename).href;",
     ].join('\n'),
   },
-}).catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+})
+  // Baileys' baileys-core reads its WASM from `<bundle dir>/wasm/` (new URL('./wasm/..', import.meta.url)).
+  .then(() => require('fs').cpSync(path.join(__dirname, 'node_modules', 'baileys-core', 'dist', 'wasm'), path.join(__dirname, 'dist-local', 'wasm'), { recursive: true }))
+  .catch((err) => {
+    console.error(err);
+    process.exit(1);
+  });

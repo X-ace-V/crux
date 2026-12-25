@@ -104,7 +104,8 @@ export type ChannelErrorCode =
   | 'SESSION_FAILED'
   | 'BOT_POLLING_ERROR'
   | 'INIT_FAILED'
-  | 'SESSION_REPLACED';
+  | 'SESSION_REPLACED'
+  | 'VERSION_REJECTED';
 
 export interface ChannelErrorPayload {
   code: ChannelErrorCode;

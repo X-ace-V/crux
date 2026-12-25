@@ -20,6 +20,7 @@ const ERROR_MESSAGES: Record<ChannelErrorCode, { message: string; recoverable: b
   BOT_POLLING_ERROR:     { message: 'Bot polling error',                       recoverable: true },
   INIT_FAILED:           { message: 'Failed to initialize channel',            recoverable: false },
   SESSION_REPLACED:      { message: 'Session taken over by another device',    recoverable: false },
+  VERSION_REJECTED:      { message: 'WhatsApp refused this version of Crux. Update Crux.', recoverable: false },
 };
 
 export const sendChannelError = (

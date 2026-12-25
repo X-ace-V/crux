@@ -100,6 +100,7 @@ let makeWASocket: any;
 let useMultiFileAuthState: any;
 let DisconnectReason: any;
 let downloadMediaMessage: any;
+let fetchLatestWaWebVersion: any;
 
 // Message timestamps come from WhatsApp's clock, connectedAt from ours: a local clock running
 // ahead would drop live messages, so accept ones up to 2 min older than the connect time.
@@ -114,6 +115,19 @@ const loadBaileys = async () => {
   useMultiFileAuthState = baileys.useMultiFileAuthState;
   DisconnectReason = baileys.DisconnectReason;
   downloadMediaMessage = baileys.downloadMediaMessage;
+  fetchLatestWaWebVersion = baileys.fetchLatestWaWebVersion;
+};
+
+// WhatsApp answers 405 to a WA Web version it considers too old, so ask web.whatsapp.com
+// (GET /sw.js) for the current one. On any failure Baileys returns its baked-in version.
+const WA_VERSION_LOOKUP_TIMEOUT_MS = 5_000;
+
+// Close codes a retry can't fix: stop and tell the user instead of reconnecting.
+const FATAL_CLOSE_MESSAGES: Record<number, string> = {
+  405: 'WhatsApp refused this version of Crux. Update Crux.', // WA Web client version too old
+  403: 'WhatsApp blocked this login. Check the account in the WhatsApp app, then connect again.',
+  411: 'WhatsApp needs multi-device for this account. Update WhatsApp on your phone, then connect again.',
+  500: 'WhatsApp rejected the saved login. Disconnect, then connect again to scan a new QR code.', // badSession
 };
 
 // WhatsApp's lid addressing hides phone numbers: remoteJid arrives as
@@ -301,11 +315,13 @@ export class WhatsAppService implements ChannelAdapter {
       throw err;
     }
 
+    const { version, isLatest } = await fetchLatestWaWebVersion({ signal: AbortSignal.timeout(WA_VERSION_LOOKUP_TIMEOUT_MS), redirect: 'error' });
+    if (!isLatest) log.warn(`WA Web version lookup failed - using the version baked into Baileys (${version.join('.')})`);
+
     if (this.shuttingDown) { this.initializing = false; throw new Error('WhatsApp was stopped while it was starting'); }
     this.connectedAt = Math.floor(Date.now() / 1000);
-    // No `version`: Baileys uses the WA web version baked into the installed release, so
-    // connecting never fetches GitHub. Upgrading baileys updates it.
     this.socket = makeWASocket({
+      version,
       auth: authState,
       browser: ['Crux AI', 'Chrome', '10.0'],
       // Suppress Baileys verbose logging; drop high-frequency noise so real
@@ -333,7 +349,17 @@ export class WhatsAppService implements ChannelAdapter {
     // this closure should not trigger reconnects for the replaced socket
     const currentSocket = this.socket;
 
-    this.socket.ev.on('connection.update', (update: any) => {
+    this.socket.ev.on('connection.update', (update: any) => this.handleConnectionUpdate(update, currentSocket));
+
+    this.socket.ev.on('creds.update', saveCreds);
+
+    this.socket.ev.on('messages.upsert', (upsert: any) => {
+      this.bumpActivity();
+      void this.handleUpsert(upsert);
+    });
+  }
+
+  handleConnectionUpdate(update: any, currentSocket: any): void {
       if (this.socket !== currentSocket) return;
       this.bumpActivity();
 
@@ -411,6 +437,13 @@ export class WhatsAppService implements ChannelAdapter {
           this.clearAuthState();
           this.options.onLoggedOut?.();
           this.options.onStatus?.('error', 'WhatsApp unlinked Crux. Connect again to scan a new QR code.');
+        } else if (FATAL_CLOSE_MESSAGES[statusCode]) {
+          const message = FATAL_CLOSE_MESSAGES[statusCode];
+          log.error(`WhatsApp refused the connection (${statusCode}) - not reconnecting`);
+          sendSSE('whatsapp_status', { status: 'disconnected', ownerCruxUserId: this.ownerCruxUserId });
+          sendChannelError('whatsapp', statusCode === 405 ? 'VERSION_REJECTED' : 'AUTH_FAILED', message);
+          this.options.onStatus?.('error', message);
+          this.resetAfterTerminalFailure();
         } else if (this.reconnectAttempts < this.maxReconnectAttempts) {
           this.reconnectAttempts++;
           const delay = Math.min(RECONNECT_BASE_DELAY_MS * Math.pow(RECONNECT_BACKOFF_MULTIPLIER, this.reconnectAttempts), MAX_RECONNECT_DELAY_MS);
@@ -443,14 +476,6 @@ export class WhatsAppService implements ChannelAdapter {
         this.options.onStatus?.('connected');
         this.drainFirstConnectResolvers(true);
       }
-    });
-
-    this.socket.ev.on('creds.update', saveCreds);
-
-    this.socket.ev.on('messages.upsert', (upsert: any) => {
-      this.bumpActivity();
-      void this.handleUpsert(upsert);
-    });
   }
 
   // THE GATE: only messages the owner typed into their own "Message yourself"

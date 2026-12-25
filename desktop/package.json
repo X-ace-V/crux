@@ -54,7 +54,8 @@
         "to": "backend",
         "filter": [
           "server.cjs",
-          "chrome-native-host.cjs"
+          "chrome-native-host.cjs",
+          "wasm/*.wasm"
         ]
       },
       {
