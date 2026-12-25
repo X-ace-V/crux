@@ -10,6 +10,7 @@
 import { StreamingDeepgramSession, type TranscriptEvent, type OnTranscript } from './streamingDeepgram.js';
 import { warmUpVad, VadSession } from './vadWorker.js';
 import { getProviderKey } from '../storage/apiKeys.js';
+import { redactKeys } from '../../lib/redact.js';
 import { FrameStore, type CachedFrame } from './frameStore.js';
 import {
   newSessionId,
@@ -25,7 +26,7 @@ import {
   extractAndCommitProfile,
 } from './userProfile.js';
 import { createLogger } from '../../utils/logger.js';
-import { LiveAssistError, makeError } from './errors.js';
+import { LiveAssistError, makeError, ERROR_DETAIL_MAX_CHARS } from './errors.js';
 import {
   resolveProvider,
   streamHint,
@@ -1429,10 +1430,11 @@ export class LiveAssistSession {
         // Surface the provider-side failure in logs so e.g. a 400/404 from
         // OpenAI shows up instead of silently being sent to the UI where
         // the renderer may suppress it.
-        const causeSnippet = typeof err.cause === 'string'
-          ? err.cause.slice(0, 500)
-          : (() => { try { return JSON.stringify(err.cause).slice(0, 500); } catch { return String(err.cause); } })();
-        log.warn(`hint dispatch ${resolved.providerId}/${resolved.modelId} → ${err.code}: ${err.message} | cause=${causeSnippet}`);
+        const causeRaw = typeof err.cause === 'string'
+          ? err.cause
+          : (() => { try { return JSON.stringify(err.cause); } catch { return String(err.cause); } })();
+        const causeSnippet = redactKeys(String(causeRaw), this.deps.userId).slice(0, 500);
+        log.warn(`hint dispatch ${resolved.providerId}/${resolved.modelId} → ${err.code}: ${redactKeys(err.message, this.deps.userId)} | cause=${causeSnippet}`);
         this.sendError(err);
       } else {
         if (hintStartSent) {
@@ -1557,7 +1559,8 @@ export class LiveAssistSession {
     this.deps.send({
       type: 'error',
       code: err.code,
-      message: err.message,
+      // The overlay is often on a shared screen and provider text can echo the request (Gemini's ?key=).
+      message: redactKeys(err.message, this.deps.userId).slice(0, ERROR_DETAIL_MAX_CHARS),
       terminal: err.terminal,
       providerId: err.providerId,
       retryAfterMs: err.retryAfterMs,

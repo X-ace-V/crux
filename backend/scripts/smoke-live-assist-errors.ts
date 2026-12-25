@@ -35,23 +35,36 @@ const main = async () => {
   const anthropic = classifyProviderHttpError('anthropic', 429, { type: 'error', error: { type: 'rate_limit_error', message: 'Slow down.' } });
   check('Anthropic body → provider text', anthropic.code === 'RATE_LIMIT' && anthropic.message === 'Slow down.');
   check('no body → generic text', classifyProviderHttpError('xai', 402, '<html>').message === 'Your xai account is out of credit.');
+  const openaiQuota = classifyProviderHttpError('openai', 429, { error: { message: 'You exceeded your current quota, please check your plan and billing details.', type: 'insufficient_quota', code: 'insufficient_quota' } });
+  check('OpenAI 429 insufficient_quota → QUOTA_EXCEEDED', openaiQuota.code === 'QUOTA_EXCEEDED' && openaiQuota.terminal);
+  check('Anthropic 400 low credit balance → QUOTA_EXCEEDED', classifyProviderHttpError('anthropic', 400, { error: { type: 'invalid_request_error', message: 'Your credit balance is too low to access the Anthropic API.' } }).code === 'QUOTA_EXCEEDED');
+  check('OpenRouter free-tier 429 stays RATE_LIMIT', classifyProviderHttpError('openrouter', 429, { error: { message: OPENROUTER_FREE_429, code: 429 } }).code === 'RATE_LIMIT');
+  const rlCopy = classifyProviderHttpError('xai', 429, '<html>').message;
+  const desktopErrorsPath = '../../desktop/src/lib/liveAssistErrors.ts'; // non-literal: outside backend's tsc root
+  const desktopRl = (await import(desktopErrorsPath)).toUiError('RATE_LIMIT', undefined, 'xai').body as string;
+  check('rate-limit fallback copy no longer promises a resume', !/resum|pausing/i.test(rlCopy) && !/resum|pausing/i.test(desktopRl));
 
   const keys = await import('../services/storage/apiKeys.js');
   keys.saveProviderKey('openrouter', 'fake-openrouter', 'local');
+  const SAVED_KEY = 'Saved.Key+Value/x9'; // caught only by verbatim saved-key redaction
+  keys.saveProviderKey('anthropic', SAVED_KEY, 'local');
+  const GEMINI_KEY = 'AIzaSyFAKEfakeFAKEfake1234567890';
+  const ECHO_402 = `Bad request to https://generativelanguage.googleapis.com/v1beta/models/m:streamGenerateContent?alt=sse&key=${GEMINI_KEY} (proxy saw key ${SAVED_KEY}) ${'detail '.repeat(300)}`;
   const { writeUserLiveAssistPrefs } = await import('../services/liveAssist/userPrefs.js');
   writeUserLiveAssistPrefs('local', { explicitProvider: 'openrouter' });
 
   const axios = (await import('axios')).default;
-  let fail: 402 | 429 | 0 = 402;
+  let fail: 'echo' | 402 | 429 | 0 = 'echo';
   const hintRequests: any[] = [];
   axios.defaults.adapter = async (config: any) => {
     // Non-hint side calls (profile extraction) get an empty non-stream reply.
     if (config.responseType !== 'stream') return { data: { choices: [{ message: { content: '' } }] }, status: 200, statusText: '', headers: {}, config };
     hintRequests.push({ url: config.url, body: typeof config.data === 'string' ? JSON.parse(config.data) : config.data });
-    const body = fail === 402 ? JSON.stringify({ error: { message: OPENROUTER_402, code: 402 } })
+    const body = fail === 'echo' ? JSON.stringify({ error: { message: ECHO_402, code: 402 } })
+      : fail === 402 ? JSON.stringify({ error: { message: OPENROUTER_402, code: 402 } })
       : fail === 429 ? JSON.stringify({ error: { message: OPENROUTER_FREE_429, code: 429, metadata: { headers: { 'X-RateLimit-Limit': '50', 'X-RateLimit-Remaining': '0' } } } })
       : `data: ${JSON.stringify({ choices: [{ delta: { content: 'Hi!' } }] })}\n\ndata: [DONE]\n\n`;
-    return { data: Readable.from([Buffer.from(body)]), status: fail || 200, statusText: '', headers: {}, config };
+    return { data: Readable.from([Buffer.from(body)]), status: fail === 'echo' ? 402 : fail || 200, statusText: '', headers: {}, config };
   };
 
   const { LiveAssistSession } = await import('../services/liveAssist/index.js');
@@ -59,6 +72,17 @@ const main = async () => {
   // The route's send() is ws.send(JSON.stringify(msg)); round-trip the same way.
   const session = new LiveAssistSession({ userId: 'local', send: (m) => sent.push(JSON.parse(JSON.stringify(m))) });
   const waitFor = async (pred: () => boolean) => { for (let i = 0; i < 200 && !pred(); i++) await sleep(25); return pred(); };
+
+  session.submitTextInput('Echo my key.');
+  await waitFor(() => sent.some((m) => m.type === 'error'));
+  const echoed = sent.find((m) => m.type === 'error');
+  check('echoed ?key= and saved key reach the WS error redacted', !!echoed && !echoed.message.includes(GEMINI_KEY) && !echoed.message.includes('AIza')
+    && !echoed.message.includes(SAVED_KEY) && echoed.message.includes('key=[redacted]') && echoed.message.includes('proxy saw key [redacted]'));
+  check('WS error text is capped at ~500 chars', echoed?.message.length <= 500 && ECHO_402.length > 500);
+  await waitFor(() => sent.some((m) => m.type === 'status' && m.state === 'listening' && sent.indexOf(m) > sent.indexOf(echoed)));
+  sent.length = 0;
+  fail = 402;
+  await sleep(50);
 
   session.submitTextInput('Hello there.');
   await waitFor(() => sent.some((m) => m.type === 'error'));

@@ -89,6 +89,17 @@ export const providerErrorMessage = (body: unknown): string | undefined => {
   return typeof m === 'string' && m.trim() ? m.trim() : undefined;
 };
 
+// The overlay shows at most this much provider text (after redaction).
+export const ERROR_DETAIL_MAX_CHARS = 500;
+
+// Out-of-credit markers that some providers send with a 429 (OpenAI's insufficient_quota) or a 400
+// (Anthropic's "credit balance is too low"). Speed limits ("Add 10 credits to unlock …") don't match.
+const isOutOfCredit = (body: unknown): boolean => {
+  const e: any = (Array.isArray(body) ? body[0] : body as any)?.error;
+  return e?.code === 'insufficient_quota' || e?.type === 'insufficient_quota'
+    || /credit balance is too low|insufficient (?:credits?|balance|funds)/i.test(String(e?.message ?? ''));
+};
+
 // HTTP-status-to-error-code for the 4 provider HTTP paths. Keeps the logic in one place.
 export const classifyProviderHttpError = (
   providerId: string,
@@ -96,11 +107,14 @@ export const classifyProviderHttpError = (
   body?: unknown,
 ): LiveAssistError => {
   const detail = providerErrorMessage(body);
+  if (isOutOfCredit(body)) {
+    return makeError('QUOTA_EXCEEDED', detail ?? `Your ${providerId} account is out of credit.`, { providerId, cause: body });
+  }
   if (status === 401 || status === 403) {
     return makeError('INVALID_KEY', detail ?? `Your ${providerId} API key is invalid or expired.`, { providerId, cause: body });
   }
   if (status === 429) {
-    return makeError('RATE_LIMIT', detail ?? `${providerId} is rate-limiting - pausing briefly.`, { providerId, retryAfterMs: 30_000, cause: body });
+    return makeError('RATE_LIMIT', detail ?? `${providerId} rate limit reached. Try again in a moment.`, { providerId, retryAfterMs: 30_000, cause: body });
   }
   if (status === 402) {
     return makeError('QUOTA_EXCEEDED', detail ?? `Your ${providerId} account is out of credit.`, { providerId, cause: body });
