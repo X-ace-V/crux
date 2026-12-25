@@ -334,6 +334,30 @@ const main = async () => {
     await applyProviderKey(ks, 'google', 'k4');
     await sleep(50);
     check('MCPs dropped by the reset are reconnected before events are resubscribed', calls.join() === 'status,auth.set,dispose,mcp.connect,subscribe' && ks.connectedMcpIds.has('smoke-mcp'));
+    calls.length = 0;
+    await Promise.all([applyProviderKey(ks, 'google', 'k5'), applyProviderKey(ks, 'google', 'k5')]);
+    await sleep(50);
+    check('two concurrent applies on one server: one auth.set, one reset', calls.join() === 'status,auth.set,dispose,mcp.connect,subscribe');
+    calls.length = 0;
+    await applyProviderKey(ks, 'google', 'k6', () => { calls.push('resubscribe'); });
+    check('a caller-provided resubscribe replaces the default and runs after the MCP reconnect', calls.join() === 'status,auth.set,dispose,mcp.connect,resubscribe');
+
+    // Extension path: its own resubscribe restores the runtime chrome MCP, then its own event stream.
+    const { restoreExtensionSession } = await import('../services/browser-extension/extensionSessionManager.js');
+    calls.length = 0;
+    ks.activeMcpIds.clear();
+    Object.assign(ks.client!, {
+      mcp: { add: async () => { calls.push('mcp.add'); }, connect: async () => { calls.push('mcp.connect'); return { data: true }; } },
+      tool: { ids: async () => ({ data: ['mcp_chrome-browser_chrome_screenshot'] }) },
+    });
+    (ks.client as any).session.prompt = async () => { calls.push('prompt'); };
+    const oldStream = new AbortController();
+    ks.eventAbortController = oldStream;
+    const extSession = { id: 'channel-smoke-key', opencodeState: ks } as any;
+    await applyProviderKey(ks, 'google', 'k7', () => restoreExtensionSession(extSession));
+    await sleep(50);
+    check('extension: new key applied, chrome MCP re-added, then its event stream resubscribed', calls.join() === 'status,auth.set,dispose,mcp.add,mcp.connect,subscribe' && ks.liveKeys.get('google') === 'k7');
+    check('extension: the silent old stream is aborted and the tools are not re-announced', oldStream.signal.aborted && ks.connectedMcpIds.has('chrome-browser'));
   }
   router.removeAdapter(router.LOCAL_OWNER, 'discord');
 

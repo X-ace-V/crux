@@ -15,7 +15,7 @@ import {
   getSession as getOpencodeSession,
   killSessionServer,
 } from '../session/opencode.js';
-import { getAllProviderKeys, getProviderKey } from '../storage/apiKeys.js';
+import { getAllProviderKeys } from '../storage/apiKeys.js';
 import { buildProviderModelConfig } from '../../config/modelConfig.js';
 import { generateBrowserSystemPrompt } from './browserPrompt.js';
 import { buildMarkdownMemoryPrompt, ensureMarkdownMemoryFiles } from '../memory/markdownMemory.js';
@@ -237,14 +237,6 @@ export const getOrCreateExtensionSession = async (
     if (provider && model && (existingSession.provider !== provider || existingSession.model !== model)) {
       existingSession.provider = provider;
       existingSession.model = model;
-      const key = getProviderKey(provider, username);
-      if (key && existingSession.opencodeState.client) {
-        try {
-          await authenticate(existingSession.opencodeState, provider, key);
-        } catch (err: unknown) {
-          log.warn(`Re-auth failed for ${provider}: ${errMsg(err)}`);
-        }
-      }
     }
     await rotateActiveSession(username || '', sessionId);
     return existingSession;
@@ -259,14 +251,6 @@ export const getOrCreateExtensionSession = async (
     if (provider && model && (warmed.provider !== provider || warmed.model !== model)) {
       warmed.provider = provider;
       warmed.model = model;
-      const key = getProviderKey(provider, username);
-      if (key && warmed.opencodeState?.client) {
-        try {
-          await authenticate(warmed.opencodeState, provider, key);
-        } catch (err: unknown) {
-          log.warn(`Post-warmup re-auth failed for ${provider}: ${errMsg(err)}`);
-        }
-      }
     }
     return warmed;
   }
@@ -297,6 +281,8 @@ async function performWarmup(
   sessionState.username = username || null;
   sessionState.currentModel = model;
   sessionState.currentProvider = provider;
+  // Snapshot before spawn: a key saved after this is not in the server's env (applyProviderKey loads it).
+  sessionState.liveKeys = new Map(getAllProviderKeys(username).map((k) => [k.id, k.apiKey]));
 
   const extensionSession: ExtensionSession = {
     id: sessionId,
@@ -426,13 +412,22 @@ async function performWarmup(
   }
 }
 
-async function connectChromeBrowserMcp(sessionState: SessionState): Promise<void> {
+// After applyProviderKey's instance reset: the runtime chrome MCP and the event stream are gone.
+export const restoreExtensionSession = async (extensionSession: ExtensionSession): Promise<void> => {
+  const sessionState = extensionSession.opencodeState!;
+  await connectChromeBrowserMcp(sessionState, true).catch((err: unknown) => log.warn(`Chrome MCP reconnect failed: ${errMsg(err)}`));
+  sessionState.eventAbortController?.abort(); // the old stream is silent, so let the listener subscribe again
+  void startExtensionEventListener(extensionSession, sessionState);
+};
+
+// `reconnect`: the bridge was already checked and the session already told about the tools.
+async function connectChromeBrowserMcp(sessionState: SessionState, reconnect = false): Promise<void> {
   if (!sessionState.client) return;
 
   // Only respawn the bridge if it isn't already alive. Previously this killed
   // a healthy bridge and waited up to 15s for respawn — the single biggest
   // source of cold-start latency on first message.
-  const alreadyAlive = await isBridgeAlive();
+  const alreadyAlive = reconnect || await isBridgeAlive();
   if (!alreadyAlive) {
     await killBridgeProcess();
     const bridgeReady = await waitForBridge(BRIDGE_INITIAL_RESPAWN_TIMEOUT_MS, BRIDGE_READY_POLL_INTERVAL_MS);
@@ -505,7 +500,7 @@ async function connectChromeBrowserMcp(sessionState: SessionState): Promise<void
   sessionState.connectedMcpIds.add('chrome-browser');
   log.info(`Chrome MCP registered ${chromeMcpTools.length} tools for session ${sessionState.sessionId}`);
 
-  if (sessionState.opencodeSession) {
+  if (sessionState.opencodeSession && !reconnect) {
     try {
       // This message is the **authoritative** source for tool identifiers in
       // this session. browserPrompt.ts Article IV uses short names like

@@ -1,10 +1,11 @@
 // routes/browser-extension/extensionChat.ts
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import { type ExtensionMessage, getSessionForUser, getUserSessions } from '../../services/browser-extension/extensionState.js';
-import { getOrCreateExtensionSession, getExtensionSession } from '../../services/browser-extension/extensionSessionManager.js';
+import { getOrCreateExtensionSession, getExtensionSession, restoreExtensionSession } from '../../services/browser-extension/extensionSessionManager.js';
+import { applyProviderKey } from '../../services/session/providerKeys.js';
 import { resolveCliPreference } from '../../services/browser-extension/cliPreferenceMap.js';
 import { sendExtensionSse } from '../../services/browser-extension/extensionSse.js';
-import { hasProviderKey, getAllProviderKeys } from '../../services/storage/apiKeys.js';
+import { hasProviderKey, getAllProviderKeys, getProviderKey } from '../../services/storage/apiKeys.js';
 import { getDefaultModelForProvider } from '../../config/modelConfig.js';
 import {
   saveMessage,
@@ -191,16 +192,9 @@ export const actRoute = async (
 
     sendExtensionSse(sessionId, 'status', { sessionId, requestId, status: 'running' });
 
-    const { authenticate } = await import('../../services/session/opencode.js');
-    const { getProviderKey } = await import('../../services/storage/apiKeys.js');
+    // A key saved after this server started needs an instance reset to load (no-op once live).
     const providerKey = getProviderKey(provider, username);
-    if (providerKey) {
-      try {
-        await authenticate(sessionState, provider, providerKey);
-      } catch (err) {
-        log.warn(`Re-auth failed for ${provider}:`, (err as Error).message);
-      }
-    }
+    if (providerKey) await applyProviderKey(sessionState, provider, providerKey, () => restoreExtensionSession(extensionSession));
 
     // Build prompt parts — images first (as base64 data URLs), then text
     const promptParts: any[] = [];
