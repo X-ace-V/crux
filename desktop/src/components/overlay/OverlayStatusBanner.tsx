@@ -11,7 +11,6 @@
 import { memo } from 'react';
 import { useWorkspace } from '../../context/WorkspaceContext';
 import type { OverlayMessage } from '../../context/workspacecontextutils/workspaceTypes';
-import FadeClip from '../common/FadeClip';
 
 // Same palette the Live Assist error banner uses, so severities read identically
 // across the overlay.
@@ -30,13 +29,15 @@ const OverlayStatusBanner = () => {
   return (
     <div
       data-overlay-interactive
-      className="pointer-events-auto w-fit max-w-140 flex items-center gap-2 px-3 py-2 text-sm font-family-satoshi font-medium shadow-xl backdrop-blur-3xl backdrop-saturate-150 animate-fade-in"
+      className="pointer-events-auto w-fit max-w-140 flex items-start gap-2 px-3 py-2 text-sm font-family-satoshi font-medium shadow-xl backdrop-blur-3xl backdrop-saturate-150 animate-fade-in"
       style={{ backgroundColor: p.bg, border: `1px solid ${p.border}`, borderRadius: 10, color: p.text }}
     >
       {overlayMessage.severity === 'progress' && (
-        <span className="inline-block w-1.5 h-1.5 rounded-full bg-blue-400 animate-pulse shrink-0" />
+        <span className="inline-block w-1.5 h-1.5 rounded-full bg-blue-400 animate-pulse shrink-0 mt-2" />
       )}
-      <FadeClip as="div" className="flex-1 min-w-0">{overlayMessage.text}</FadeClip>
+      {/* Wrapped + scrollable, never clipped: provider errors carry the fix
+          (e.g. "can only afford 27329 tokens ... add credits at <url>"). */}
+      <div className="flex-1 min-w-0 max-h-40 overflow-y-auto whitespace-pre-wrap break-words select-text">{overlayMessage.text}</div>
       <button
         onClick={dismissOverlayMessage}
         className="shrink-0 w-5 h-5 flex items-center justify-center rounded-full opacity-70 hover:opacity-100 hover:bg-white/10 transition-all cursor-pointer"
