@@ -235,6 +235,8 @@ export class WhatsAppService implements ChannelAdapter {
   private sentIds = new Set<string>();
   // Per chat: the "Thinking..." placeholder (resolves to null if its send failed).
   private placeholders = new Map<string, Promise<Placeholder | null>>();
+  // When the owner's latest message arrived: a placeholder sent before it belongs to an earlier turn.
+  private lastOwnerMessageAt = 0;
   // Whether the WA Web version came from a live lookup (a 405 is then fatal) or the baked-in fallback.
   private waVersionIsLatest = false;
 
@@ -393,6 +395,7 @@ export class WhatsAppService implements ChannelAdapter {
         this.currentQR = null;
         this.initializing = false;
         this.stopLivenessProbe();
+        this.placeholders.clear(); // a send that died with the socket must not leave its placeholder for the next turn
 
         // Don't reconnect if shutdown was intentional
         if (this.shuttingDown) return;
@@ -487,6 +490,7 @@ export class WhatsAppService implements ChannelAdapter {
         this.currentQR = null;
         this.reconnectAttempts = 0;
         this.initializing = false;
+        this.placeholders.clear();
         log.debug(`Connected successfully (owner=${this.ownerCruxUserId})`);
         sendSSE('whatsapp_status', { status: 'connected', ownerCruxUserId: this.ownerCruxUserId });
         this.startLivenessProbe();
@@ -555,6 +559,7 @@ export class WhatsAppService implements ChannelAdapter {
         }
 
         if (!text.trim() && !fileAttachment) continue;
+        this.lastOwnerMessageAt = Date.now();
 
         const pendingMenu = this.pendingMenus.get(channelUserId);
         if (pendingMenu && !fileAttachment && /^\d+$/.test(text.trim())) {
@@ -669,6 +674,7 @@ export class WhatsAppService implements ChannelAdapter {
   }
 
   private clearAuthState(): void {
+    this.placeholders.clear();
     try {
       if (fs.existsSync(this.authDir)) {
         fs.rmSync(this.authDir, { recursive: true, force: true });
@@ -704,7 +710,8 @@ export class WhatsAppService implements ChannelAdapter {
 
   // Sends and records the id, so the echo into the self chat is ignored.
   private async send(userId: string, content: any): Promise<any> {
-    const sent = await this.socket.sendMessage(userId, content);
+    // Every payload, edits included: an undefined linkPreview makes Baileys fetch the URL in the text.
+    const sent = await this.socket.sendMessage(userId, { ...content, linkPreview: NO_LINK_PREVIEW });
     this.rememberSent(sent);
     this.bumpActivity();
     return sent;
@@ -717,6 +724,11 @@ export class WhatsAppService implements ChannelAdapter {
     return (await pending) ?? null;
   }
 
+  // Editable, and from this turn: not past WhatsApp's edit window or older than the owner's latest message.
+  private usable(placeholder: Placeholder | null): placeholder is Placeholder {
+    return !!placeholder && Date.now() - placeholder.sentAt < PLACEHOLDER_EDIT_WINDOW_MS && placeholder.sentAt >= this.lastOwnerMessageAt;
+  }
+
   private async deletePlaceholder(userId: string, placeholder: Placeholder | null): Promise<void> {
     if (placeholder) await this.send(userId, { delete: placeholder.key }).catch((err) => log.warn('Could not delete the placeholder:', err?.message));
   }
@@ -727,19 +739,21 @@ export class WhatsAppService implements ChannelAdapter {
       if (STATUS_TEXT.test(text)) {
         // Chained, so a status line and the reply after it act on the placeholder in order.
         const next = (this.placeholders.get(userId) ?? Promise.resolve(null)).then(async (placeholder) => {
-          if (!placeholder) {
-            const sent = await this.send(userId, { text: labelled(text), linkPreview: NO_LINK_PREVIEW });
-            return sent?.key ? { key: sent.key, sentAt: Date.now() } : null;
+          if (this.usable(placeholder)) {
+            await this.send(userId, { text: labelled(text), edit: placeholder.key }).catch(() => {}); // keeps the older status
+            return placeholder;
           }
-          await this.send(userId, { text: labelled(text), edit: placeholder.key }).catch(() => {}); // keeps the older status
-          return placeholder;
+          // A stale one is deleted, not left behind, so it never shows a status that stopped updating.
+          const sent = await this.send(userId, { text: labelled(text) });
+          await this.deletePlaceholder(userId, placeholder);
+          return sent?.key ? { key: sent.key, sentAt: Date.now() } : null;
         });
         this.placeholders.set(userId, next.catch(() => null));
         await next;
         return;
       }
       const placeholder = await this.takePlaceholder(userId);
-      if (placeholder && Date.now() - placeholder.sentAt < PLACEHOLDER_EDIT_WINDOW_MS) {
+      if (this.usable(placeholder)) {
         try {
           await this.send(userId, { text: labelled(text), edit: placeholder.key });
           return;
@@ -747,7 +761,7 @@ export class WhatsAppService implements ChannelAdapter {
           log.warn('Could not edit the placeholder into the reply, sending it as a new message:', (err as Error)?.message);
         }
       }
-      await this.send(userId, { text: labelled(text), linkPreview: NO_LINK_PREVIEW });
+      await this.send(userId, { text: labelled(text) });
       await this.deletePlaceholder(userId, placeholder);
     } catch (err) {
       sendChannelError('whatsapp', 'SEND_FAILED');
@@ -788,7 +802,7 @@ export class WhatsAppService implements ChannelAdapter {
 
     try {
       const placeholder = await this.takePlaceholder(userId);
-      await this.send(userId, { text: labelled(lines.join('\n')), linkPreview: NO_LINK_PREVIEW });
+      await this.send(userId, { text: labelled(lines.join('\n')) });
       await this.deletePlaceholder(userId, placeholder);
     } catch (err) {
       sendChannelError('whatsapp', 'SEND_FAILED');

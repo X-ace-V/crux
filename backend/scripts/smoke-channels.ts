@@ -826,6 +826,41 @@ const main = async () => {
   waSvc.placeholders.set(SELF, waSvc.placeholders.get(SELF).then((p: any) => ({ ...p, sentAt: Date.now() - 20 * 60_000 })));
   await waSvc.sendTextMessage(SELF, 'slow answer');
   check('whatsapp: a placeholder past the edit window is replaced by a new message and deleted', waCalls.length === 3 && !waCalls[1].edit && waCalls[2].delete);
+  waCalls.length = 0;
+  await waSvc.sendTextMessage(SELF, '_Thinking..._');
+  await waSvc.sendTextMessage(SELF, '_Running: webfetch https://example.com/status..._');
+  await waSvc.sendTextMessage(SELF, 'edited reply https://example.com/reply');
+  let waEditFetches = 0;
+  for (const c of waCalls) await (await import('baileys')).generateWAMessageContent(c, { getUrlInfo: async () => { waEditFetches++; return undefined; } } as any);
+  check('whatsapp: status lines and the edited reply with URLs never build a link preview', waCalls.length === 3 && waCalls[2].edit && waCalls.every((c) => c.linkPreview === null) && waEditFetches === 0);
+  // Socket drops mid-turn: the reply throws before it takes the placeholder, then WhatsApp reconnects.
+  waCalls.length = 0;
+  await waSvc.sendTextMessage(SELF, '_Thinking..._');
+  const waLiveSocket = waSvc.socket;
+  const waStaleKey = waCalls[0]?.text === `${LABEL}_Thinking..._` ? `out-${waNextId}` : '';
+  waSvc.socket = null;
+  check('whatsapp: a reply with no socket throws', await waSvc.sendTextMessage(SELF, 'lost reply').then(() => false, () => true));
+  waSvc.socket = waLiveSocket;
+  waSvc.handleConnectionUpdate({ connection: 'close', lastDisconnect: { error: { output: { statusCode: 428 } } } }, waLiveSocket);
+  clearTimeout(waSvc.reconnectTimer); waSvc.reconnectTimer = null; waSvc.reconnectAttempts = 0;
+  waSvc.handleConnectionUpdate({ connection: 'open' }, waLiveSocket);
+  waCalls.length = 0;
+  await waSvc.sendTextMessage(SELF, '_Thinking..._');
+  const waFreshKey = `out-${waNextId}`;
+  await waSvc.sendTextMessage(SELF, 'reply after reconnect');
+  check('whatsapp: after a reconnect the next turn sends a new placeholder, never edits the old one', !!waStaleKey && waCalls.length === 2 && !waCalls[0].edit && waCalls[1].edit?.id === waFreshKey && !waCalls.some((c) => c.edit?.id === waStaleKey));
+  // A placeholder left from a turn before the owner's latest message is not reused (and not left behind).
+  waCalls.length = 0;
+  await waSvc.sendTextMessage(SELF, '_Thinking..._');
+  const waOldKey = `out-${waNextId}`;
+  await new Promise((r) => setTimeout(r, 5));
+  await up({ id: 'owner-next', fromMe: true, remoteJid: SELF }, 'next question');
+  waGot.pop();
+  await waSvc.sendTextMessage(SELF, '_Thinking..._');
+  const waNewKey = `out-${waNextId - 1}`; // the old one's delete came after it
+  await waSvc.sendTextMessage(SELF, 'reply to the next question');
+  check('whatsapp: a placeholder older than the owner\'s latest message is deleted, not reused', waCalls.length === 4 && !waCalls[1].edit && waCalls[2].delete?.id === waOldKey && waCalls[3].edit?.id === waNewKey && !waCalls.some((c) => c.edit?.id === waOldKey));
+  waSvc.stopLivenessProbe();
   const waGotBefore = waGot.length;
   await up({ id: 'out-1', fromMe: true, remoteJid: SELF }, `${LABEL}plain reply`);
   await up({ id: 'unknown-id', fromMe: true, remoteJid: SELF }, `${LABEL}reply sent before a restart`);
