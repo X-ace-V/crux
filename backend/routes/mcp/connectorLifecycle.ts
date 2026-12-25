@@ -24,6 +24,7 @@ import { revokeUpstreamAuth } from '../../services/mcp/revokeUpstream.js';
 import { applyMcpSchemaProxy } from '../../services/mcp/mcpSchemaProxy.js';
 import { isBridgeAlive, waitForBridge } from '../../services/mcp/chromeBridge.js';
 import { releaseBrowserControl } from '../../services/mcp/browserControlLock.js';
+import { contextModel } from '../../config/modelConfig.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -230,6 +231,7 @@ export const connectMCPRoute = async (
           path: { id: activeSession.opencodeSession.id },
           body: {
             noReply: true,
+            model: contextModel(activeSession.currentProvider, activeSession.currentModel),
             parts: [{ type: 'text', text: buildChromeBrowserConnectedPrompt(chromeTools) }],
           },
         }).catch((err) => {

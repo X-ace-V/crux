@@ -9,6 +9,7 @@ import { generateSandboxSystemPrompt, generateSystemPrompt } from '../services/s
 import { getUser, bindSession } from './pairingStore.js';
 import { createLogger } from '../utils/logger.js';
 import { getLocalIdentity } from '../auth/localTokenValidator.js';
+import { contextModel } from '../config/modelConfig.js';
 
 const log = createLogger('CHANNEL');
 
@@ -65,6 +66,7 @@ export const injectSystemPrompt = async (
     path: { id: opencodeSessionId },
     body: {
       noReply: true,
+      model: contextModel(provider, model),
       parts: [{ type: 'text', text: systemPrompt }],
     },
   });

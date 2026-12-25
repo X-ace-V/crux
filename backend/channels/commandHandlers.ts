@@ -22,7 +22,7 @@ import {
   updateSession,
 } from '../services/storage/database.js';
 import { getAllProviderKeys } from '../services/storage/apiKeys.js';
-import { getDynamicDefaults, PROVIDER_MODEL_MAP, isChatProvider, NO_CHAT_PROVIDER_HELP } from '../config/modelConfig.js';
+import { contextModel, getDynamicDefaults, PROVIDER_MODEL_MAP, isChatProvider, NO_CHAT_PROVIDER_HELP } from '../config/modelConfig.js';
 import { getOpencodeFreeModels } from '../routes/models.js';
 import { generateSystemPrompt } from '../services/session/systemPrompt.js';
 import { parseCommand, matchProjectCommand, matchProjectByName, unescapeCommandName, generateStartText, generateStatusText } from './commandParser.js';
@@ -429,7 +429,7 @@ const handleDynamicProjectCommand = async (
       const sysPrompt = generateSystemPrompt(project.path, model, provider, true);
       await sessionState.client.session.prompt({
         path: { id: sessionState.opencodeSession.id },
-        body: { noReply: true, parts: [{ type: 'text', text: sysPrompt }] },
+        body: { noReply: true, model: contextModel(provider, model), parts: [{ type: 'text', text: sysPrompt }] },
       });
     }
 
@@ -763,6 +763,7 @@ const handleMcpCommand = async (
         path: { id: opcSessionId },
         body: {
           noReply: true,
+          model: contextModel(sessionState.currentProvider, sessionState.currentModel),
           parts: [{ type: 'text', text: `[System] MCP "${authConfig.name}" has been connected. You now have access to ${authConfig.name} tools.${toolList}\nUse these tools when the user asks for ${authConfig.name}-related tasks.` }],
         },
       }).catch((err: unknown) => {

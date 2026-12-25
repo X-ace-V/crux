@@ -22,7 +22,7 @@ import {
   updateSession,
 } from '../services/storage/database.js';
 import { getAllProviderKeys } from '../services/storage/apiKeys.js';
-import { getDynamicDefaults, NO_CHAT_PROVIDER_HELP } from '../config/modelConfig.js';
+import { contextModel, getDynamicDefaults, NO_CHAT_PROVIDER_HELP } from '../config/modelConfig.js';
 import { getOpencodeFreeModels } from '../routes/models.js';
 import { generateSandboxSystemPrompt } from '../services/session/systemPrompt.js';
 import { buildMarkdownMemoryPrompt, ensureMarkdownMemoryFiles } from '../services/memory/markdownMemory.js';
@@ -582,7 +582,7 @@ const firePrompt = async (
   ) {
     await sessionState.client.session.prompt({
       path: { id: sessionState.opencodeSession.id },
-      body: { noReply: true, parts: [{ type: 'text', text: markdownMemoryPrompt }] },
+      body: { noReply: true, model: contextModel(sessionState.currentProvider, sessionState.currentModel), parts: [{ type: 'text', text: markdownMemoryPrompt }] },
     });
     sessionState.lastMarkdownMemoryPrompt = markdownMemoryPrompt;
   }
@@ -733,7 +733,7 @@ const resolveSession = async (msg: ChannelMessage): Promise<SessionState | null>
       const sysPrompt = generateSandboxSystemPrompt(sessionState.sandboxPath, model, provider, true);
       await sessionState.client.session.prompt({
         path: { id: sessionState.opencodeSession.id },
-        body: { noReply: true, parts: [{ type: 'text', text: sysPrompt }] },
+        body: { noReply: true, model: contextModel(provider, model), parts: [{ type: 'text', text: sysPrompt }] },
       });
 
       // Inject conversation history if resuming an existing session (matches web chat behavior)
@@ -742,7 +742,7 @@ const resolveSession = async (msg: ChannelMessage): Promise<SessionState | null>
         const conversationContext = buildConversationReplay(existingDbSession.messages);
         await sessionState.client.session.prompt({
           path: { id: sessionState.opencodeSession.id },
-          body: { noReply: true, parts: [{ type: 'text', text: conversationContext }] },
+          body: { noReply: true, model: contextModel(provider, model), parts: [{ type: 'text', text: conversationContext }] },
         });
       }
 

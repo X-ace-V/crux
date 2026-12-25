@@ -17,6 +17,7 @@ import {
   canCreateNewSession,
 } from '../../services/session/sessionManager.js';
 import { createLogger, errMsg } from '../../utils/logger.js';
+import { contextModel } from '../../config/modelConfig.js';
 
 const log = createLogger('RESUME');
 
@@ -145,6 +146,7 @@ export const resumeSessionRoute = async (
             path: { id: opencodeSessionId },
             body: {
               noReply: true,
+              model: contextModel(provider, model),
               parts: [{ type: 'text', text: systemPrompt }],
             },
           });
@@ -154,7 +156,7 @@ export const resumeSessionRoute = async (
             const conversationContext = buildConversationReplay(dbSession.messages);
             await sessionState.client.session.prompt({
               path: { id: opencodeSessionId },
-              body: { noReply: true, parts: [{ type: 'text', text: conversationContext }] },
+              body: { noReply: true, model: contextModel(provider, model), parts: [{ type: 'text', text: conversationContext }] },
             });
             log.debug(`Conversation context injected (${dbSession.messages.length} messages)`);
           }
@@ -178,6 +180,7 @@ export const resumeSessionRoute = async (
           path: { id: opencodeSessionId },
           body: {
             noReply: true,
+              model: contextModel(provider, model),
             parts: [{ type: 'text', text: systemPrompt }],
           },
         });
@@ -187,7 +190,7 @@ export const resumeSessionRoute = async (
             const conversationContext = buildConversationReplay(dbSession.messages);
             await sessionState.client.session.prompt({
               path: { id: opencodeSessionId },
-              body: { noReply: true, parts: [{ type: 'text', text: conversationContext }] },
+              body: { noReply: true, model: contextModel(provider, model), parts: [{ type: 'text', text: conversationContext }] },
             });
             log.debug(`Conversation context injected (${dbSession.messages.length} messages)`);
           }

@@ -33,7 +33,7 @@ import { resolveAllBashApprovals } from '../../listeners/bashApproval.js';
 import { generateSandboxSystemPrompt, generateSystemPrompt, generateLocalSystemPrompt } from '../../services/session/systemPrompt.js';
 import { runFencedAgentLoop } from '../../services/session/fencedAgentLoop.js';
 import { buildConversationReplay } from '../../services/session/contextReplay.js';
-import { getDefaultModelForProvider } from '../../config/modelConfig.js';
+import { contextModel, getDefaultModelForProvider } from '../../config/modelConfig.js';
 import { getAgentIds, getAgentDefinition } from '../../config/agentRegistry.js';
 import {
   isChromeBrowserMcp,
@@ -510,7 +510,7 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
             : generateSandboxSystemPrompt(newState.sandboxPath, defaultModel, firstProvider);
           await newState.client.session.prompt({
             path: { id: newState.opencodeSession.id },
-            body: { noReply: true, parts: [{ type: 'text', text: sandboxPrompt }] },
+            body: { noReply: true, model: contextModel(provider, model), parts: [{ type: 'text', text: sandboxPrompt }] },
           });
           log.debug(`System prompt injected for new session: ${sessionId}`);
 
@@ -519,7 +519,7 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
             const conversationContext = buildConversationReplay(existingDbSession.messages);
             await newState.client.session.prompt({
               path: { id: newState.opencodeSession.id },
-              body: { noReply: true, parts: [{ type: 'text', text: conversationContext }] },
+              body: { noReply: true, model: contextModel(provider, model), parts: [{ type: 'text', text: conversationContext }] },
             });
             log.debug(`Conversation context injected (${existingDbSession.messages.length} messages)`);
           }
@@ -638,9 +638,11 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
           ? generateSandboxSystemPrompt(activeState.sandboxPath, model, provider)
           : generateSystemPrompt(activeState.folderPath!, model, provider);
 
-      activeState.client.session.prompt({
+      // Awaited so it lands before the user's prompt: arriving mid-turn, it would be a newer user
+      // message than the running reply and opencode would answer it as a stray extra turn.
+      await activeState.client.session.prompt({
         path: { id: activeState.opencodeSession.id },
-        body: { noReply: true, parts: [{ type: 'text', text: updatedPrompt }] },
+        body: { noReply: true, model: contextModel(provider, model), parts: [{ type: 'text', text: updatedPrompt }] },
       }).catch(err => {
         log.error(`System prompt re-injection failed:`, err);
       });
@@ -717,7 +719,7 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
       ) {
         await activeState.client.session.prompt({
           path: { id: activeState.opencodeSession.id },
-          body: { noReply: true, parts: [{ type: 'text', text: markdownMemoryPrompt }] },
+          body: { noReply: true, model: contextModel(provider, model), parts: [{ type: 'text', text: markdownMemoryPrompt }] },
         });
         activeState.lastMarkdownMemoryPrompt = markdownMemoryPrompt;
         log.debug(`Markdown memory injected for session ${sessionId}`);
@@ -751,7 +753,7 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
     ) {
       await activeState.client.session.prompt({
         path: { id: activeState.opencodeSession.id },
-        body: { noReply: true, parts: [{ type: 'text', text: activeConnectorsPrompt }] },
+        body: { noReply: true, model: contextModel(provider, model), parts: [{ type: 'text', text: activeConnectorsPrompt }] },
       });
       activeState.lastActiveConnectorsPrompt = activeConnectorsPrompt;
       log.debug(`Active-connectors prompt injected for session ${sessionId}`);

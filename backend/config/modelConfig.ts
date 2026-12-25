@@ -439,6 +439,11 @@ export const getOpencodeDefaultModel = (keys: { id: string }[]): string => {
   return `${provider}/${model}`;
 };
 
+// `model` for a noReply context prompt: the session's own. Without one opencode tags the message
+// with its default model, and a turn that picks it up as its last user message switches to that.
+export const contextModel = (provider?: string, model?: string) =>
+  provider && model ? { providerID: provider, modelID: model } : undefined;
+
 // Shown only when no saved chat key AND no opencode Free model could be resolved.
 export const NO_CHAT_PROVIDER_HELP =
   'No AI chat provider is available for this chat right now.\n\n' +

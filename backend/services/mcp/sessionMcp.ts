@@ -22,6 +22,7 @@ import {
   enableBrowserSkillsForSession,
 } from './browserSkillGate.js';
 import { createLogger } from '../../utils/logger.js';
+import { contextModel } from '../../config/modelConfig.js';
 
 const log = createLogger('SESSION_MCP');
 
@@ -133,6 +134,7 @@ export async function connectMcpIfNeeded(sessionState: SessionState, mcpId: stri
         path: { id: opcSessionId },
         body: {
           noReply: true,
+          model: contextModel(sessionState.currentProvider, sessionState.currentModel),
           parts: [{ type: 'text', text: buildChromeBrowserConnectedPrompt(chromeTools) }],
         },
       }).catch((err) => {
@@ -246,6 +248,7 @@ export async function connectMcpIfNeeded(sessionState: SessionState, mcpId: stri
         path: { id: opcSessionId },
         body: {
           noReply: true,
+          model: contextModel(sessionState.currentProvider, sessionState.currentModel),
           parts: [{ type: 'text', text: `[System] MCP "${mcpName}" is now connected. Its capabilities are exposed as NATIVE TOOLS you call directly via the tool interface (tool names contain "${mcpId}", e.g. ${mcpId}_search). Do NOT run them as shell/bash commands — they are not CLI programs. If a ${mcpName} tool isn't visible in your tool list yet, it will appear on your next step; just call it then.${toolList}\nUse these tools when the user asks for ${mcpName}-related tasks.` }],
         },
       });

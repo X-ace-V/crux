@@ -39,7 +39,8 @@ const main = async () => {
   check('all keys listed', keys.getAllProviderKeys('local').map((k) => k.id).sort().join() === 'anthropic,openai,xai');
 
   // Model-less opencode prompts must never land on a provider without a key (Google "API key is missing").
-  const { getOpencodeDefaultModel, PROVIDER_MODEL_MAP } = await import('../config/modelConfig.js');
+  const { getOpencodeDefaultModel, PROVIDER_MODEL_MAP, contextModel } = await import('../config/modelConfig.js');
+  check('context prompt model: the session model, none until both are known', contextModel('opencode', 'big-pickle')?.modelID === 'big-pickle' && contextModel('', 'big-pickle') === undefined);
   check('no keys: opencode default model is the keyless Free model', getOpencodeDefaultModel([]) === 'opencode/big-pickle');
   check('non-chat key only: opencode default model stays Free', getOpencodeDefaultModel([{ id: 'deepgram' }]) === 'opencode/big-pickle');
   check('google key: opencode default model is the google default', getOpencodeDefaultModel([{ id: 'google' }]) === `google/${PROVIDER_MODEL_MAP.google[0]}`);

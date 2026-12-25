@@ -14,6 +14,7 @@ import {
   canCreateNewSession,
 } from '../../services/session/sessionManager.js';
 import { createLogger, errMsg } from '../../utils/logger.js';
+import { contextModel } from '../../config/modelConfig.js';
 
 const log = createLogger('INIT');
 
@@ -104,6 +105,7 @@ export const initRoute = async (req: FastifyRequest<{ Body: InitBody }>, reply: 
         path: { id: sessionState.opencodeSession!.id },
         body: {
           noReply: true,
+          model: contextModel(provider, model),
           parts: [{ type: 'text', text: systemPrompt }],
         },
       });

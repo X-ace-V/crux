@@ -13,7 +13,7 @@ import {
 import { globalState, type SessionState } from '../../state.js';
 import { generateSandboxSystemPrompt } from '../../services/session/systemPrompt.js';
 import { getAllProviderKeys } from '../../services/storage/apiKeys.js';
-import { getDynamicDefaults } from '../../config/modelConfig.js';
+import { contextModel, getDynamicDefaults } from '../../config/modelConfig.js';
 import { createLogger } from '../../utils/logger.js';
 
 const log = createLogger('START_SESSION');
@@ -82,7 +82,7 @@ export const performStart = async (userId: string, username: string): Promise<St
     await sessionState.client.session.prompt({
       path: { id: sessionState.opencodeSession.id },
       body: {
-        noReply: true,
+        noReply: true, model: contextModel(firstProvider, defaultModel),
         parts: [{ type: 'text', text: sandboxPrompt }],
       },
     });

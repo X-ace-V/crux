@@ -5,6 +5,7 @@ import { getAnySessionWithClient } from '../../services/session/sessionManager.j
 import { sendSSE } from '../../services/sse.js';
 import { createLogger } from '../../utils/logger.js';
 import type { SessionState } from '../../state.js';
+import { contextModel } from '../../config/modelConfig.js';
 
 export const log = createLogger('MCP');
 
@@ -74,7 +75,7 @@ export async function notifyAgentOfToolChange(
 
     await client.session.prompt({
       path: { id: opcSessionId },
-      body: { noReply: true, parts: [{ type: 'text', text: notificationText }] },
+      body: { noReply: true, model: contextModel(activeSession.currentProvider, activeSession.currentModel), parts: [{ type: 'text', text: notificationText }] },
     });
     log.debug(`Agent notified: ${mcpName} ${action}`);
   } catch (err) {
