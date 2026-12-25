@@ -1,6 +1,6 @@
 // scripts/smoke-turn-errors.ts
 // Turn errors: a subagent's message.updated error does not end the parent turn (desktop,
-// channel and extension listeners), and the OpenRouter default. No network, no opencode:
+// channel and extension listeners), the OpenRouter default, and error redaction. No network:
 //   npx tsx scripts/smoke-turn-errors.ts
 
 import fs from 'fs';
@@ -83,6 +83,48 @@ const main = async () => {
       getDynamicDefaults(only).model === 'openrouter/free' && getOpencodeDefaultModel(only()) === 'openrouter/openrouter/free');
     check('openrouter: fusion stays as a later option, not first', PROVIDER_MODEL_MAP.openrouter.indexOf('openrouter/fusion') > 0);
     check('openrouter/free resolves from opencode\'s built-in catalog (no tool-less override)', !buildProviderModelConfig().openrouter?.models['openrouter/free']);
+  }
+
+  // ── Redaction: linear time, closed leaks, no over-redaction ──
+  {
+    const { redactKeys, formatTurnError } = await import('../channels/channelRouter.js');
+    const apiKeys = await import('../services/storage/apiKeys.js');
+    const slug = (await import('../auth/localTokenValidator.js')).getLocalIdentity().slug;
+    const ms = (f: () => unknown) => { const t = performance.now(); f(); return performance.now() - t; };
+    const adversarial = ['https://x.io/?' + 'a?'.repeat(50_000), 'a-'.repeat(50_000), 'Bearer '.repeat(15_000), 'https://'.repeat(13_000), `${'a'.repeat(19)}-`.repeat(5_000)];
+    apiKeys.saveProviderKey('openai', 'Zq8-saved-Key-Value', slug);
+    const slowest = Math.max(...adversarial.flatMap((t) => [ms(() => redactKeys(t, slug)), ms(() => formatTurnError(t, 'openai', slug))]));
+    check(`redaction: 100 KB of adversarial input in under 50 ms (slowest ${slowest.toFixed(1)} ms)`, slowest < 50);
+    check('redaction: a key cut by the length cap is dropped, not half-shown', !redactKeys(`${'x '.repeat(2047)}sk-${'k'.repeat(40)}`).includes('sk-k'));
+
+    const tg = `123456789:AAH${'b'.repeat(29)}Zx`;
+    check('redaction: Telegram bot token in a URL path, rest of the path kept',
+      redactKeys(`GET https://api.telegram.org/bot${tg}/sendMessage failed`) === 'GET https://api.telegram.org/bot123456789:[redacted]/sendMessage failed');
+    check('redaction: user:pass@ userinfo', redactKeys('connect https://admin:hunter2@db.example.com/x failed') === 'connect https://[redacted]@db.example.com/x failed');
+    check('redaction: whatever follows Bearer/Basic, but not a plain word',
+      redactKeys('Authorization: Bearer abc.def-ghi rejected') === 'Authorization: Bearer [redacted] rejected'
+      && redactKeys('header Basic dXNlcjpwYXNz') === 'header Basic [redacted]'
+      && redactKeys('Basic plan required; Bearer token missing') === 'Basic plan required; Bearer token missing');
+    const seg = 'aB3dE5gH7jK9mN1pQ3sT5vW7yZ9bC1dEf';
+    check('redaction: a secret-looking path segment goes, the Zen wrk_ id and uuids stay',
+      redactKeys(`https://hooks.x.io/services/${seg}/run`) === 'https://hooks.x.io/services/[redacted]/run'
+      && redactKeys('https://opencode.ai/workspace/wrk_01JABCDEFGHJKMNPQRSTVWXYZ12/billing') === 'https://opencode.ai/workspace/wrk_01JABCDEFGHJKMNPQRSTVWXYZ12/billing'
+      && redactKeys('https://a.io/runs/3f2b8c1e-9d4a-4b7e-8f6a-1c2d3e4f5a6b') === 'https://a.io/runs/3f2b8c1e-9d4a-4b7e-8f6a-1c2d3e4f5a6b');
+    const plain = 'https://a.io/s?author=jane&design=flat&keyword=cats&monkey=bob';
+    check('redaction: author=, design=, keyword= values are kept', redactKeys(plain) === plain);
+    check('redaction: whole secret param names and their *_key/*-token/*_secret forms are redacted',
+      redactKeys('https://a.io/?key=a&apikey=b&access_token=c&client_secret=d&sig=e&pwd=f&x-api-key=g&page=2')
+        === 'https://a.io/?key=[redacted]&apikey=[redacted]&access_token=[redacted]&client_secret=[redacted]&sig=[redacted]&pwd=[redacted]&x-api-key=[redacted]&page=2');
+    check('redaction: a secret param after a stray ? is still caught', redactKeys('https://a.io/?a=1?token=abc') === 'https://a.io/?a=1?token=[redacted]');
+
+    apiKeys.saveProviderKey('xai', 'NoDigitsMixedCase', slug); // 17 chars, no digit
+    apiKeys.saveProviderKey('google', 'my-local-endpoint', slug);
+    apiKeys.saveProviderKey('groq', 'lm-studio', slug);
+    check('redaction: a saved 12-23 char no-digit key mixing cases is exact-redacted', redactKeys('bad key NoDigitsMixedCase', slug) === 'bad key [redacted]');
+    check('redaction: saved placeholder words (lm-studio, my-local-endpoint) are kept',
+      redactKeys('open lm-studio at my-local-endpoint', slug) === 'open lm-studio at my-local-endpoint');
+    check('redaction: a saved key with a digit is exact-redacted', redactKeys('key Zq8-saved-Key-Value bad', slug) === 'key [redacted] bad');
+    for (const p of ['openai', 'xai', 'google', 'groq']) apiKeys.deleteProviderKey(p, slug);
   }
 
   fs.rmSync(tmp, { recursive: true, force: true });
