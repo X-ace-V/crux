@@ -58,14 +58,16 @@ at your own risk.
 
 Crux listens only to your Message yourself chat. Messages from other people,
 groups and status updates are ignored. Replies appear as sent by you, since
-they come from your linked device. Run only one Crux per WhatsApp account at a
+they come from your linked device, so every message Crux sends starts with a
+bold **🤖 Crux** line. While it works, Crux shows one "Thinking..." message
+and then edits it into the reply. Run only one Crux per WhatsApp account at a
 time; a second one takes over the link.
 
 Each time it connects, Crux asks WhatsApp's own server (`web.whatsapp.com`)
 for the current WhatsApp Web version, so WhatsApp accepts the connection. If
-that lookup fails, Crux uses the version built into its Baileys release. It
-sends links without previews. If WhatsApp still refuses the connection, Crux
-stops and says so; update Crux.
+that lookup fails, Crux uses the version built into its Baileys release and
+tries again later. It sends links without previews. If WhatsApp refuses the
+current version, Crux stops and says so; update Crux.
 
 ## Using a channel
 

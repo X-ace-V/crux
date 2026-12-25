@@ -109,6 +109,17 @@ export const CONNECT_SKEW_GRACE_S = 120;
 // fetch every URL in an agent reply.
 const NO_LINK_PREVIEW = null;
 
+// Crux is linked as the owner's own device, so in "Message yourself" its messages sit on the
+// sent side next to the owner's. Every message Crux sends starts with this header line.
+export const CRUX_LABEL = '🤖 *Crux*';
+const labelled = (text?: string) => (text ? `${CRUX_LABEL}\n${text}` : CRUX_LABEL);
+// The router's progress lines (channelProgress.ts sendOrEditStatus). WhatsApp gets them through
+// sendTextMessage, so they share one placeholder per chat that the reply is edited into.
+const STATUS_TEXT = /^_(Thinking\.\.\.|Running: .*\.\.\.|Delegating to .*)_$/s;
+// WhatsApp accepts edits for 15 minutes after sending; past that, send the reply as a new message.
+const PLACEHOLDER_EDIT_WINDOW_MS = 13 * 60_000;
+type Placeholder = { key: any; sentAt: number };
+
 const loadBaileys = async () => {
   const baileys = await import('baileys');
   makeWASocket = baileys.makeWASocket;
@@ -127,7 +138,7 @@ const FATAL_CLOSE_MESSAGES: Record<number, string> = {
   405: 'WhatsApp refused this version of Crux. Update Crux.', // WA Web client version too old
   403: 'WhatsApp blocked this login. Check the account in the WhatsApp app, then connect again.',
   411: 'WhatsApp needs multi-device for this account. Update WhatsApp on your phone, then connect again.',
-  500: 'WhatsApp rejected the saved login. Disconnect, then connect again to scan a new QR code.', // badSession
+  // Not 500 (badSession): Baileys documents it as a server error WA Web retries with the same creds.
 };
 
 // WhatsApp's lid addressing hides phone numbers: remoteJid arrives as
@@ -222,6 +233,10 @@ export class WhatsAppService implements ChannelAdapter {
   private selfJid = '';
   // Ids of messages this socket sent, so our replies in the self chat never loop back.
   private sentIds = new Set<string>();
+  // Per chat: the "Thinking..." placeholder (resolves to null if its send failed).
+  private placeholders = new Map<string, Promise<Placeholder | null>>();
+  // Whether the WA Web version came from a live lookup (a 405 is then fatal) or the baked-in fallback.
+  private waVersionIsLatest = false;
 
   constructor(ownerCruxUserId: string, authDir: string, options: WhatsAppOptions = {}) {
     this.ownerCruxUserId = ownerCruxUserId;
@@ -316,6 +331,7 @@ export class WhatsAppService implements ChannelAdapter {
     }
 
     const { version, isLatest } = await fetchLatestWaWebVersion({ signal: AbortSignal.timeout(WA_VERSION_LOOKUP_TIMEOUT_MS), redirect: 'error' });
+    this.waVersionIsLatest = isLatest;
     if (!isLatest) log.warn(`WA Web version lookup failed - using the version baked into Baileys (${version.join('.')})`);
 
     if (this.shuttingDown) { this.initializing = false; throw new Error('WhatsApp was stopped while it was starting'); }
@@ -437,7 +453,7 @@ export class WhatsAppService implements ChannelAdapter {
           this.clearAuthState();
           this.options.onLoggedOut?.();
           this.options.onStatus?.('error', 'WhatsApp unlinked Crux. Connect again to scan a new QR code.');
-        } else if (FATAL_CLOSE_MESSAGES[statusCode]) {
+        } else if (FATAL_CLOSE_MESSAGES[statusCode] && (statusCode !== 405 || this.waVersionIsLatest)) {
           const message = FATAL_CLOSE_MESSAGES[statusCode];
           log.error(`WhatsApp refused the connection (${statusCode}) - not reconnecting`);
           sendSSE('whatsapp_status', { status: 'disconnected', ownerCruxUserId: this.ownerCruxUserId });
@@ -445,6 +461,8 @@ export class WhatsAppService implements ChannelAdapter {
           this.options.onStatus?.('error', message);
           this.resetAfterTerminalFailure();
         } else if (this.reconnectAttempts < this.maxReconnectAttempts) {
+          // A retry runs the version lookup again, which replaces the stale baked-in version.
+          if (statusCode === 405) log.warn('WhatsApp refused the baked-in WA Web version (405) because the version lookup failed - retrying');
           this.reconnectAttempts++;
           const delay = Math.min(RECONNECT_BASE_DELAY_MS * Math.pow(RECONNECT_BACKOFF_MULTIPLIER, this.reconnectAttempts), MAX_RECONNECT_DELAY_MS);
           log.info(`Reconnecting in ${Math.round(delay)}ms (attempt ${this.reconnectAttempts})`);
@@ -509,6 +527,8 @@ export class WhatsAppService implements ChannelAdapter {
           msg.message?.conversation ||
           msg.message?.extendedTextMessage?.text ||
           '';
+        // Crux's own message (sentIds covers them; this also holds past its 500-id cap).
+        if (text.startsWith(CRUX_LABEL)) continue;
 
         const imageMsg = msg.message?.imageMessage;
         const docMsg = msg.message?.documentMessage;
@@ -682,11 +702,53 @@ export class WhatsAppService implements ChannelAdapter {
     }
   }
 
+  // Sends and records the id, so the echo into the self chat is ignored.
+  private async send(userId: string, content: any): Promise<any> {
+    const sent = await this.socket.sendMessage(userId, content);
+    this.rememberSent(sent);
+    this.bumpActivity();
+    return sent;
+  }
+
+  // Detaches the chat's placeholder so no later status line can edit over what comes next.
+  private async takePlaceholder(userId: string): Promise<Placeholder | null> {
+    const pending = this.placeholders.get(userId);
+    this.placeholders.delete(userId);
+    return (await pending) ?? null;
+  }
+
+  private async deletePlaceholder(userId: string, placeholder: Placeholder | null): Promise<void> {
+    if (placeholder) await this.send(userId, { delete: placeholder.key }).catch((err) => log.warn('Could not delete the placeholder:', err?.message));
+  }
+
   async sendTextMessage(userId: string, text: string): Promise<void> {
     if (!this.socket) throw new Error('WhatsApp not connected');
     try {
-      this.rememberSent(await this.socket.sendMessage(userId, { text, linkPreview: NO_LINK_PREVIEW }));
-      this.bumpActivity();
+      if (STATUS_TEXT.test(text)) {
+        // Chained, so a status line and the reply after it act on the placeholder in order.
+        const next = (this.placeholders.get(userId) ?? Promise.resolve(null)).then(async (placeholder) => {
+          if (!placeholder) {
+            const sent = await this.send(userId, { text: labelled(text), linkPreview: NO_LINK_PREVIEW });
+            return sent?.key ? { key: sent.key, sentAt: Date.now() } : null;
+          }
+          await this.send(userId, { text: labelled(text), edit: placeholder.key }).catch(() => {}); // keeps the older status
+          return placeholder;
+        });
+        this.placeholders.set(userId, next.catch(() => null));
+        await next;
+        return;
+      }
+      const placeholder = await this.takePlaceholder(userId);
+      if (placeholder && Date.now() - placeholder.sentAt < PLACEHOLDER_EDIT_WINDOW_MS) {
+        try {
+          await this.send(userId, { text: labelled(text), edit: placeholder.key });
+          return;
+        } catch (err) {
+          log.warn('Could not edit the placeholder into the reply, sending it as a new message:', (err as Error)?.message);
+        }
+      }
+      await this.send(userId, { text: labelled(text), linkPreview: NO_LINK_PREVIEW });
+      await this.deletePlaceholder(userId, placeholder);
     } catch (err) {
       sendChannelError('whatsapp', 'SEND_FAILED');
       throw err;
@@ -725,8 +787,9 @@ export class WhatsAppService implements ChannelAdapter {
     lines.push('', '_Reply with a number to select._');
 
     try {
-      this.rememberSent(await this.socket.sendMessage(userId, { text: lines.join('\n'), linkPreview: NO_LINK_PREVIEW }));
-      this.bumpActivity();
+      const placeholder = await this.takePlaceholder(userId);
+      await this.send(userId, { text: labelled(lines.join('\n')), linkPreview: NO_LINK_PREVIEW });
+      await this.deletePlaceholder(userId, placeholder);
     } catch (err) {
       sendChannelError('whatsapp', 'SEND_FAILED');
       throw err;
@@ -743,22 +806,10 @@ export class WhatsAppService implements ChannelAdapter {
     if (!this.socket) throw new Error('WhatsApp not connected');
 
     try {
-      if (mimetype.startsWith('image/')) {
-        this.rememberSent(await this.socket.sendMessage(userId, {
-          image: buffer,
-          mimetype,
-          caption,
-          fileName: filename,
-        }));
-      } else {
-        this.rememberSent(await this.socket.sendMessage(userId, {
-          document: buffer,
-          mimetype,
-          fileName: filename,
-          caption,
-        }));
-      }
-      this.bumpActivity();
+      const placeholder = await this.takePlaceholder(userId);
+      const media = mimetype.startsWith('image/') ? { image: buffer } : { document: buffer };
+      await this.send(userId, { ...media, mimetype, fileName: filename, caption: labelled(caption) });
+      await this.deletePlaceholder(userId, placeholder);
     } catch (err) {
       sendChannelError('whatsapp', 'SEND_FAILED');
       throw err;

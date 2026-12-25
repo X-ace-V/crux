@@ -749,11 +749,7 @@ const main = async () => {
     waClose.handleConnectionUpdate({ connection: 'close', lastDisconnect: { error: { output: { statusCode } } } }, stub);
   };
   closeWith(405);
-  check('whatsapp: 405 (client version refused) stops retrying and says to update Crux', waClose.reconnectTimer === null && waClose.reconnectAttempts === 0 && /Update Crux/.test(waErrors[0] ?? ''));
-  for (const code of [403, 411, 500]) closeWith(code);
-  check('whatsapp: 403/411/500 also stop retrying with an error', waClose.reconnectTimer === null && waErrors.length === 4);
-  closeWith(428);
-  check('whatsapp: a transient drop (428) schedules a reconnect, no error', waClose.reconnectTimer !== null && waClose.reconnectAttempts === 1 && waErrors.length === 4);
+  check('whatsapp: 405 on the baked-in fallback version (lookup failed) retries, no error', waClose.reconnectTimer !== null && waClose.reconnectAttempts === 1 && waErrors.length === 3);
   clearTimeout(waClose.reconnectTimer);
   check('whatsapp: qr without install token -> 401', (await call('GET', '/api/channels/whatsapp/qr', undefined, {})).status === 401);
   check('whatsapp: qr before connect -> disabled', (await call('GET', '/api/channels/whatsapp/qr')).body.status === 'disabled');
@@ -781,3 +777,53 @@ main().catch((err) => {
   console.error(err);
   process.exit(1);
 });
+  // Label + placeholder edit on a fake socket that records every sendMessage call.
+  const waCalls: any[] = [];
+  let waEditFails = false;
+  let waNextId = 0;
+  waSvc.socket = { sendMessage: async (_jid: string, content: any) => {
+    waCalls.push(content);
+    if (content.edit && waEditFails) throw new Error('edit refused');
+    return { key: { id: `out-${++waNextId}`, fromMe: true, remoteJid: SELF } };
+  }, ev: { removeAllListeners() {} }, end() {} };
+  const LABEL = `${wa.CRUX_LABEL}\n`;
+  const onceLabelled = (t?: string) => !!t && t.startsWith(LABEL) && t.split(wa.CRUX_LABEL).length === 2;
+  await waSvc.sendTextMessage(SELF, 'plain reply');
+  await waSvc.sendMenu(SELF, 'Pick', 'body', 'x', [{ id: 'm1', title: 'One' }]);
+  await waSvc.sendFile(SELF, Buffer.from('x'), 'text/plain', 'a.txt', 'here');
+  await waSvc.sendFile(SELF, Buffer.from('x'), 'image/png', 'a.png');
+  check('whatsapp: text, menu and file captions carry the Crux label exactly once', waCalls.length === 4 && onceLabelled(waCalls[0].text) && onceLabelled(waCalls[1].text) && onceLabelled(waCalls[2].caption) && waCalls[3].caption === wa.CRUX_LABEL);
+  waSvc.pendingMenus.clear();
+  waCalls.length = 0;
+  void waSvc.sendTextMessage(SELF, '_Thinking..._'); // the router fires status lines without awaiting
+  void waSvc.sendTextMessage(SELF, '_Running: bash..._');
+  await waSvc.sendTextMessage(SELF, 'final answer');
+  const phKey = waCalls[0]?.text === `${LABEL}_Thinking..._` ? { id: 'out-5' } : null;
+  check('whatsapp: "Thinking..." is one placeholder; later status and the reply edit it in place', waCalls.length === 3 && !!phKey && waCalls[1].edit?.id === 'out-5' && waCalls[2].edit?.id === 'out-5' && waCalls[2].text === `${LABEL}final answer` && !waCalls.some((c) => c.delete));
+  waCalls.length = 0;
+  waEditFails = true;
+  await waSvc.sendTextMessage(SELF, '_Thinking..._');
+  await waSvc.sendTextMessage(SELF, 'final after failed edit');
+  check('whatsapp: a failed edit sends the reply normally and deletes the placeholder', waCalls.length === 4 && waCalls[1].edit && !waCalls[2].edit && waCalls[2].text === `${LABEL}final after failed edit` && waCalls[3].delete?.id === 'out-8');
+  waEditFails = false;
+  waCalls.length = 0;
+  await waSvc.sendTextMessage(SELF, '_Thinking..._');
+  waSvc.placeholders.set(SELF, waSvc.placeholders.get(SELF).then((p: any) => ({ ...p, sentAt: Date.now() - 20 * 60_000 })));
+  await waSvc.sendTextMessage(SELF, 'slow answer');
+  check('whatsapp: a placeholder past the edit window is replaced by a new message and deleted', waCalls.length === 3 && !waCalls[1].edit && waCalls[2].delete);
+  const waGotBefore = waGot.length;
+  await up({ id: 'out-1', fromMe: true, remoteJid: SELF }, `${LABEL}plain reply`);
+  await up({ id: 'unknown-id', fromMe: true, remoteJid: SELF }, `${LABEL}reply sent before a restart`);
+  await up({ id: 'own-1', fromMe: true, remoteJid: SELF }, '/help');
+  check('whatsapp: labelled messages we sent never reach the agent; the owner\'s commands still do', waGot.length === waGotBefore + 1 && waGot.at(-1).isCommand && waGot.at(-1).text === '/help');
+  waClose.waVersionIsLatest = true;
+  closeWith(405);
+  check('whatsapp: 405 with a live-looked-up version stops retrying and says to update Crux', waClose.reconnectTimer === null && waClose.reconnectAttempts === 0 && /Update Crux/.test(waErrors[0] ?? ''));
+  for (const code of [403, 411]) closeWith(code);
+  check('whatsapp: 403/411 also stop retrying with an error', waClose.reconnectTimer === null && waErrors.length === 3);
+  for (const code of [428, 500]) {
+    closeWith(code);
+    check(`whatsapp: ${code} schedules a reconnect, no error`, waClose.reconnectTimer !== null && waClose.reconnectAttempts === 1 && waErrors.length === 3);
+    clearTimeout(waClose.reconnectTimer); waClose.reconnectTimer = null; waClose.reconnectAttempts = 0;
+  }
+  waClose.waVersionIsLatest = false;
