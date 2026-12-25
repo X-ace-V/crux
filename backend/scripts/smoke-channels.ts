@@ -379,6 +379,61 @@ const main = async () => {
   check('no keys and no Free models -> unresolved, help text points to Settings → Keys', unavailable.provider === undefined && unavailable.model === undefined
     && /Settings → Keys/.test(NO_CHAT_PROVIDER_HELP) && !/web app/.test(NO_CHAT_PROVIDER_HELP));
 
+  // ── Browser extension: keyless Free path, key precedence, provider errors ──
+  {
+    const { resolveExtensionChat } = await import('../routes/browser-extension/extensionChat.js');
+    const { enginesRoute } = await import('../routes/browser-extension/engines.js');
+    const apiKeys = await import('../services/storage/apiKeys.js');
+    const ext = 'smoke-ext';
+    const keyless = await resolveExtensionChat(ext);
+    check('extension act, zero keys: opencode + the first Free model', 'provider' in keyless && keyless.provider === 'opencode' && keyless.model === free[0]);
+    const listed: any = await enginesRoute({ authUser: { slug: ext } } as any, {} as any);
+    check('extension engines, zero keys: only the opencode Free engine', listed.engines.length === 1 && listed.engines[0].id === 'opencode' && listed.engines[0].models[0].id === free[0]);
+    check('extension act: a keyless opencode non-Free model is refused', 'error' in (await resolveExtensionChat(ext, 'opencode', 'not-a-free-model')));
+    apiKeys.saveProviderKey('google', 'fake-google-key', ext);
+    const keyed = await resolveExtensionChat(ext);
+    check('extension act: a saved key wins over Free', 'provider' in keyed && keyed.provider === 'google' && !!keyed.model);
+    const picked = await resolveExtensionChat(ext, 'opencode', free[0]);
+    check('extension act: an explicit Free pick wins over the saved key', 'provider' in picked && picked.provider === 'opencode' && picked.model === free[0]);
+    apiKeys.deleteProviderKey('google', ext);
+
+    const { extensionState } = await import('../services/browser-extension/extensionState.js');
+    const { startExtensionEventListener } = await import('../services/browser-extension/extensionEventListener.js');
+    const { createSessionState } = await import('../state.js');
+    const sent: any[] = [];
+    const providerError = { name: 'APIError', data: { message: 'API key not valid. Please pass a valid API key. AIzaSyD-abcdefghijklmnop1234\n    at x (/x/provider.js:1:1)' } };
+    const events: any[] = [
+      { type: 'message.updated', properties: { info: { id: 'm1', role: 'assistant', error: providerError, time: { completed: 1 } } } },
+      { type: 'message.updated', properties: { info: { id: 'm1', role: 'assistant', error: providerError, time: { completed: 1 } } } },
+      { type: 'session.error', properties: { error: providerError } },
+      { type: 'session.idle', properties: {} },
+    ];
+    const es = createSessionState('ext-smoke-err', 0);
+    es.client = { event: { subscribe: async () => ({ stream: (async function* () { yield* events; })() }) } } as any;
+    const extSession: any = {
+      id: 'ext-smoke-err', provider: 'google', activeRequestId: 'req-1', streamBuffer: '', messages: [], sdkToDbMessageId: new Map(),
+      sseClients: new Set([{ write: (p: string) => { sent.push(JSON.parse(p.slice(6))); } }]),
+    };
+    extensionState.sessions.set(extSession.id, extSession);
+    await startExtensionEventListener(extSession, es);
+    const errors = sent.filter((e) => e.type === 'error');
+    check('extension provider error: exactly one error reply with the provider text', errors.length === 1 && /API key not valid/.test(errors[0].data.error));
+    check('extension provider error: keys redacted, no stack trace', !/AIza|provider\.js/.test(errors[0]?.data.error) && /\[redacted\]/.test(errors[0]?.data.error));
+    check('extension provider error: turn ends as error once, busy state released', sent.filter((e) => e.type === 'status').map((e) => e.data.status).join() === 'error' && extSession.activeRequestId === null);
+    sent.length = 0;
+    let aborted = 0;
+    const retry = { type: 'session.status', properties: { sessionID: 'oc-1', status: { type: 'retry', attempt: 1, message: 'Free usage exceeded, subscribe to Go', action: { reason: 'free_tier_limit', title: 'Free limit reached' } } } };
+    events.splice(0, events.length, retry, retry, { type: 'session.error', properties: { error: { name: 'AbortError', data: { message: 'aborted' } } } }, { type: 'session.idle', properties: {} });
+    es.eventAbortController = null;
+    (es.client as any).session = { abort: async () => { aborted++; } };
+    extSession.activeRequestId = 'req-2';
+    await startExtensionEventListener(extSession, es);
+    check('extension: a retry that waiting cannot fix (Free limit) ends the turn with one error and aborts it',
+      sent.filter((e) => e.type === 'error').length === 1 && /Free usage exceeded/.test(sent.find((e) => e.type === 'error')?.data.error) && aborted === 1
+      && sent.filter((e) => e.type === 'status').map((e) => e.data.status).join() === 'error');
+    extensionState.sessions.delete(extSession.id);
+  }
+
   // ── Telegram end to end through the HTTP routes ──
   const manager = await import('../channels/channelManager.js');
   manager.setTelegramApiRootForTests(apiRoot);

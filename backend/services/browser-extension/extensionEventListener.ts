@@ -11,6 +11,7 @@ import { getUserPaths } from '../../config.js';
 import { isScreenshotTool, popScreenshotForCompletedTool } from '../../utils/screenshotCache.js';
 import { createLogger, errMsg } from '../../utils/logger.js';
 import { releaseBrowserControl } from '../mcp/browserControlLock.js';
+import { formatTurnError } from '../../channels/channelRouter.js';
 
 const log = createLogger('EXT-EVENTS');
 
@@ -73,8 +74,24 @@ export const startExtensionEventListener = async (
           break;
 
         case 'message.updated':
-          handleMessageUpdated(eventProperties, extensionSession);
+          if (eventProperties.info?.error) handleTurnError(eventProperties.info.error, extensionSession, sessionState);
+          else handleMessageUpdated(eventProperties, extensionSession);
           break;
+
+        case 'session.error':
+          if (eventProperties.error) handleTurnError(eventProperties.error, extensionSession, sessionState);
+          break;
+
+        case 'session.status': {
+          // A retry that carries an `action` (e.g. "Free limit reached") won't recover by waiting:
+          // opencode would retry it for minutes with no event, so report it and stop the turn.
+          const status = eventProperties.status;
+          if (status?.type === 'retry' && status.action && extensionSession.activeRequestId) {
+            handleTurnError({ data: { message: String(status.message || status.action.title || 'Provider unavailable') } }, extensionSession, sessionState);
+            void sessionState.client?.session.abort({ path: { id: eventProperties.sessionID ?? sessionState.opencodeSession?.id } }).catch(() => {});
+          }
+          break;
+        }
 
         case 'session.idle':
           handleSessionIdle(extensionSession);
@@ -396,6 +413,23 @@ function handleSessionIdle(extensionSession: ExtensionSession): void {
   extensionSession.activeRequestId = null;
   extensionSession.streamBuffer = '';
   releaseBrowserControl('extension', sessionId, requestId || undefined);
+}
+
+// A provider failure ends the turn with one plain, redacted error (the channels' wording)
+// instead of an empty reply. Clearing activeRequestId makes the repeats of the same
+// failure (message.updated ticks, then session.error) and the following idle no-ops.
+function handleTurnError(error: { name?: string; data?: { message?: string } }, extensionSession: ExtensionSession, sessionState: SessionState): void {
+  const sessionId = extensionSession.id;
+  const requestId = extensionSession.activeRequestId;
+  const rawMsg = error.data?.message || error.name || 'Unknown provider error';
+  if (!requestId || error.name === 'AbortError' || /aborted/i.test(rawMsg)) return; // cancel is not a failure
+
+  log.error(`Extension provider error for ${sessionId}: ${rawMsg}`);
+  sendExtensionSse(sessionId, 'error', { sessionId, requestId, error: formatTurnError(rawMsg, extensionSession.provider || sessionState.currentProvider) });
+  sendExtensionSse(sessionId, 'status', { sessionId, requestId, status: 'error' });
+  extensionSession.activeRequestId = null;
+  extensionSession.streamBuffer = '';
+  releaseBrowserControl('extension', sessionId, requestId);
 }
 
 export const startAgentEventListener = startExtensionEventListener;

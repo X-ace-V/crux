@@ -12,6 +12,8 @@ const CLI_PREFERENCE_TO_PROVIDER: Record<string, ExtensionCliMapping> = {
   gemini:   { provider: 'google',    defaultModel: 'gemini-3.5-flash' },
   grok:     { provider: 'xai',       defaultModel: 'grok-4.5' },
   openrouter: { provider: 'openrouter', defaultModel: 'meta-llama/llama-4-scout:free' },
+  // Keyless Free models: no fixed default, actRoute picks the first live Free model.
+  opencode: { provider: 'opencode', defaultModel: '' },
 };
 
 const PROVIDER_TO_CLI_PREFERENCE: Record<string, string> = {

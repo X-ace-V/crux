@@ -6,7 +6,9 @@ import { applyProviderKey } from '../../services/session/providerKeys.js';
 import { resolveCliPreference } from '../../services/browser-extension/cliPreferenceMap.js';
 import { sendExtensionSse } from '../../services/browser-extension/extensionSse.js';
 import { hasProviderKey, getAllProviderKeys, getProviderKey } from '../../services/storage/apiKeys.js';
-import { getDefaultModelForProvider } from '../../config/modelConfig.js';
+import { getDefaultModelForProvider, getDynamicDefaults, NO_CHAT_PROVIDER_HELP } from '../../config/modelConfig.js';
+import { getOpencodeFreeModels } from '../models.js';
+import { formatTurnError } from '../../channels/channelRouter.js';
 import {
   saveMessage,
   saveSession,
@@ -39,6 +41,24 @@ interface ActBody {
   images?: ChatImage[];
 }
 
+// Same precedence as the channels: an explicit choice wins, then a saved chat key, then the first keyless Free model.
+export const resolveExtensionChat = async (
+  username: string,
+  cliPreference?: string,
+  requestedModel?: string,
+): Promise<{ provider: string; model: string } | { error: string }> => {
+  const freeModels = await getOpencodeFreeModels(username);
+  const resolved = resolveCliPreference(cliPreference, requestedModel)
+    ?? getDynamicDefaults(() => getAllProviderKeys(username), freeModels);
+  const { provider } = resolved;
+  const model = resolved.model || (provider === 'opencode' ? freeModels[0] : provider && getDefaultModelForProvider(provider));
+  if (!provider || !model) return { error: NO_CHAT_PROVIDER_HELP };
+  if (!hasProviderKey(provider, username) && !(provider === 'opencode' && freeModels.includes(model))) {
+    return { error: `No API key for provider "${provider}". Please add it in the Crux desktop app.` };
+  }
+  return { provider, model };
+};
+
 // POST /agent/chat/:sessionId/act
 export const actRoute = async (
   req: FastifyRequest<{ Params: { sessionId: string }; Body: ActBody }>,
@@ -66,27 +86,9 @@ export const actRoute = async (
 
   const requestId = clientRequestId || crypto.randomUUID();
 
-  let provider: string;
-  let model: string;
-
-  const resolved = resolveCliPreference(cliPreference, requestedModel);
-  if (resolved) {
-    provider = resolved.provider;
-    model = resolved.model;
-  } else {
-    const keys = getAllProviderKeys(username);
-    if (keys.length === 0) {
-      return reply.code(400).send({ error: 'No API keys configured. Please add API keys in the Crux desktop app.' });
-    }
-    provider = keys[0].id;
-    model = getDefaultModelForProvider(provider) || '';
-  }
-
-  if (!hasProviderKey(provider, username)) {
-    return reply.code(400).send({
-      error: `No API key for provider "${provider}". Please add it in the Crux desktop app.`,
-    });
-  }
+  const chat = await resolveExtensionChat(username, cliPreference, requestedModel);
+  if ('error' in chat) return reply.code(400).send({ error: chat.error });
+  const { provider, model } = chat;
 
   log.debug(`Extension chat: session=${sessionId}, provider=${provider}, model=${model}`);
 
@@ -246,7 +248,9 @@ export const actRoute = async (
             continue;
           }
           log.error('Extension prompt error:', err);
-          sendExtensionSse(sessionId, 'error', { sessionId, requestId, error: err.message });
+          if (extensionSession.activeRequestId !== requestId) return; // the listener already reported this turn
+          extensionSession.activeRequestId = null; // so a session.error for the same failure stays quiet
+          sendExtensionSse(sessionId, 'error', { sessionId, requestId, error: formatTurnError(String(err?.message ?? err), provider) });
           sendExtensionSse(sessionId, 'status', { sessionId, requestId, status: 'error' });
           releaseBrowserControl('extension', sessionId, requestId);
         }

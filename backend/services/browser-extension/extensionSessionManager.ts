@@ -16,7 +16,7 @@ import {
   killSessionServer,
 } from '../session/opencode.js';
 import { getAllProviderKeys } from '../storage/apiKeys.js';
-import { buildProviderModelConfig } from '../../config/modelConfig.js';
+import { buildProviderModelConfig, getOpencodeDefaultModel } from '../../config/modelConfig.js';
 import { generateBrowserSystemPrompt } from './browserPrompt.js';
 import { buildMarkdownMemoryPrompt, ensureMarkdownMemoryFiles } from '../memory/markdownMemory.js';
 import { startExtensionEventListener } from './extensionEventListener.js';
@@ -85,6 +85,7 @@ const buildExtensionOpencodeConfig = (username?: string) => ({
   },
   plugin: [BROWSER_PLUGIN_URL],
   mcp: {},
+  model: getOpencodeDefaultModel(getAllProviderKeys(username)),
   provider: buildProviderModelConfig(username),
   agent: {},
   experimental: { mcp_timeout: OPENCODE_MCP_TIMEOUT_MS },

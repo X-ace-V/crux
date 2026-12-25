@@ -4,7 +4,8 @@ import { PROVIDER_MODEL_MAP } from '../../config/modelConfig.js';
 import { getAllProviderKeys } from '../../services/storage/apiKeys.js';
 import { listLocalEndpoints } from '../../services/storage/localEndpoints.js';
 import { getCliNameForProvider } from '../../services/browser-extension/cliPreferenceMap.js';
-// GET /agent/engines — only includes providers with stored API keys
+import { getOpencodeFreeModels } from '../models.js';
+// GET /agent/engines — providers with stored API keys, local endpoints, then the keyless opencode Free models
 export const enginesRoute = async (req: FastifyRequest, reply: FastifyReply) => {
   const username = (req as any).authUser?.slug;
   if (!username) {
@@ -42,6 +43,17 @@ export const enginesRoute = async (req: FastifyRequest, reply: FastifyReply) => 
         id: model.id,
         name: model.id,
       })),
+    });
+  }
+
+  // Last, so a saved key stays the default pick; with zero keys it is the only engine.
+  const freeModels = await getOpencodeFreeModels(username);
+  if (freeModels.length) {
+    engines.push({
+      id: 'opencode',
+      name: 'opencode Free',
+      providerId: 'opencode',
+      models: freeModels.map((id) => ({ id, name: id })),
     });
   }
 
