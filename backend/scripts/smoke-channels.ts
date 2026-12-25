@@ -792,44 +792,6 @@ const main = async () => {
   check('whatsapp: replies never build a link preview (no URL fetch)', waSent.length === 1 && waSent[0].linkPreview === null && urlFetches === 0);
   await up({ id: 'sent-1', fromMe: true, remoteJid: SELF }, 'agent reply');
   check('whatsapp: our own reply echoed into the self chat does not loop', waGot.length === 2);
-  await waSvc.shutdown();
-  // Close handling on a stub socket (never opened): fatal codes stop, transient drops retry.
-  const waErrors: string[] = [];
-  const waClose: any = new wa.WhatsAppService(router.LOCAL_OWNER, path.join(process.env.CRUX_DATA_DIR!, 'wa-close'), { onStatus: (_s, e) => waErrors.push(e ?? '') });
-  const closeWith = (statusCode: number) => {
-    const stub = { ev: { removeAllListeners() {} }, end() {} };
-    waClose.socket = stub;
-    waClose.handleConnectionUpdate({ connection: 'close', lastDisconnect: { error: { output: { statusCode } } } }, stub);
-  };
-  closeWith(405);
-  check('whatsapp: 405 on the baked-in fallback version (lookup failed) retries, no error', waClose.reconnectTimer !== null && waClose.reconnectAttempts === 1 && waErrors.length === 3);
-  clearTimeout(waClose.reconnectTimer);
-  check('whatsapp: qr without install token -> 401', (await call('GET', '/api/channels/whatsapp/qr', undefined, {})).status === 401);
-  check('whatsapp: qr before connect -> disabled', (await call('GET', '/api/channels/whatsapp/qr')).body.status === 'disabled');
-  const waAuth = (await import('../config.js')).getUserPaths((await import('../auth/localTokenValidator.js')).getLocalIdentity().slug).whatsappAuthDir;
-  fs.mkdirSync(waAuth, { recursive: true });
-  fs.writeFileSync(path.join(waAuth, 'creds.json'), '{}');
-  chCfg.saveChannelConfig('whatsapp', { pub: { phone: '15551234567', name: 'Me' }, secrets: {} });
-  const waStatus = (await call('GET', '/api/channels/status')).body.whatsapp;
-  check('whatsapp: status lists the linked phone', waStatus?.configured === true && waStatus.phone === '15551234567');
-  check('whatsapp: disconnect wipes the auth dir + config', (await call('DELETE', '/api/channels/whatsapp')).status === 200 && !fs.existsSync(waAuth) && !chCfg.loadChannelConfig('whatsapp'));
-
-  check('no test message reached the agent', agentCalls.length === 0);
-  await manager.stopAllChannels();
-  await app.close();
-  dGateway.close();
-  fakeDiscord.close();
-  fakeBotApi.close();
-  fs.rmSync(process.env.CRUX_DATA_DIR!, { recursive: true, force: true });
-  console.log(failed ? `\n${failed} check(s) failed` : '\nAll channel checks passed');
-  // Importing the router pulls in session/opencode modules that keep timers.
-  process.exit(failed ? 1 : 0);
-};
-
-main().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
   // Label + placeholder edit on a fake socket that records every sendMessage call.
   const waCalls: any[] = [];
   let waEditFails = false;
@@ -869,6 +831,15 @@ main().catch((err) => {
   await up({ id: 'unknown-id', fromMe: true, remoteJid: SELF }, `${LABEL}reply sent before a restart`);
   await up({ id: 'own-1', fromMe: true, remoteJid: SELF }, '/help');
   check('whatsapp: labelled messages we sent never reach the agent; the owner\'s commands still do', waGot.length === waGotBefore + 1 && waGot.at(-1).isCommand && waGot.at(-1).text === '/help');
+  await waSvc.shutdown();
+  // Close handling on a stub socket (never opened): fatal codes stop, transient drops retry.
+  const waErrors: string[] = [];
+  const waClose: any = new wa.WhatsAppService(router.LOCAL_OWNER, path.join(process.env.CRUX_DATA_DIR!, 'wa-close'), { onStatus: (_s, e) => waErrors.push(e ?? '') });
+  const closeWith = (statusCode: number) => {
+    const stub = { ev: { removeAllListeners() {} }, end() {} };
+    waClose.socket = stub;
+    waClose.handleConnectionUpdate({ connection: 'close', lastDisconnect: { error: { output: { statusCode } } } }, stub);
+  };
   waClose.waVersionIsLatest = true;
   closeWith(405);
   check('whatsapp: 405 with a live-looked-up version stops retrying and says to update Crux', waClose.reconnectTimer === null && waClose.reconnectAttempts === 0 && /Update Crux/.test(waErrors[0] ?? ''));
@@ -880,3 +851,32 @@ main().catch((err) => {
     clearTimeout(waClose.reconnectTimer); waClose.reconnectTimer = null; waClose.reconnectAttempts = 0;
   }
   waClose.waVersionIsLatest = false;
+  closeWith(405);
+  check('whatsapp: 405 on the baked-in fallback version (lookup failed) retries, no error', waClose.reconnectTimer !== null && waClose.reconnectAttempts === 1 && waErrors.length === 3);
+  clearTimeout(waClose.reconnectTimer);
+  check('whatsapp: qr without install token -> 401', (await call('GET', '/api/channels/whatsapp/qr', undefined, {})).status === 401);
+  check('whatsapp: qr before connect -> disabled', (await call('GET', '/api/channels/whatsapp/qr')).body.status === 'disabled');
+  const waAuth = (await import('../config.js')).getUserPaths((await import('../auth/localTokenValidator.js')).getLocalIdentity().slug).whatsappAuthDir;
+  fs.mkdirSync(waAuth, { recursive: true });
+  fs.writeFileSync(path.join(waAuth, 'creds.json'), '{}');
+  chCfg.saveChannelConfig('whatsapp', { pub: { phone: '15551234567', name: 'Me' }, secrets: {} });
+  const waStatus = (await call('GET', '/api/channels/status')).body.whatsapp;
+  check('whatsapp: status lists the linked phone', waStatus?.configured === true && waStatus.phone === '15551234567');
+  check('whatsapp: disconnect wipes the auth dir + config', (await call('DELETE', '/api/channels/whatsapp')).status === 200 && !fs.existsSync(waAuth) && !chCfg.loadChannelConfig('whatsapp'));
+
+  check('no test message reached the agent', agentCalls.length === 0);
+  await manager.stopAllChannels();
+  await app.close();
+  dGateway.close();
+  fakeDiscord.close();
+  fakeBotApi.close();
+  fs.rmSync(process.env.CRUX_DATA_DIR!, { recursive: true, force: true });
+  console.log(failed ? `\n${failed} check(s) failed` : '\nAll channel checks passed');
+  // Importing the router pulls in session/opencode modules that keep timers.
+  process.exit(failed ? 1 : 0);
+};
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
