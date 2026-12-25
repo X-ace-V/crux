@@ -79,9 +79,9 @@ const TITLE_PROMPT_CONCISE = `You output ONLY a thread title of 2-4 words. Be sp
 
 const TITLE_MODELS: Record<string, string> = {
   google: 'gemini-3.1-flash-lite',
-  openai: 'gpt-5-nano',
+  openai: 'gpt-5.6-luna',
   anthropic: 'claude-haiku-4-5-20251001',
-  xai: 'grok-build-0.1',
+  xai: 'grok-4.3',
   openrouter: 'google/gemini-3.1-flash-lite',
   // opencode Zen gateway — a FREE flash model so it works on the no-payment tier
   // (paid Zen models 401 with a CreditsError). Last in TITLE_PROVIDERS, so the

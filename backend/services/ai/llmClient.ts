@@ -33,10 +33,10 @@ export const PROVIDER_ENDPOINTS: Record<string, string> = {
 // Cheap fallback models used only when a caller does NOT pin an exact model
 // (useExactModel = false). Callers that need a specific model pass it directly.
 const FALLBACK_MODELS: Record<string, string> = {
-  google: 'gemini-3.5-flash',
-  openai: 'gpt-5-nano',
+  google: 'gemini-3.8-flash',
+  openai: 'gpt-5.6-luna',
   anthropic: 'claude-haiku-4-5-20251001',
-  xai: 'grok-build-0.1',
+  xai: 'grok-4.3',
   openrouter: 'google/gemini-3.1-flash-lite',
 };
 

@@ -54,6 +54,19 @@ const main = async () => {
     check(`${provider} default ${models[0]} is a verified model`, VERIFIED_DEFAULTS[provider] === models[0]);
   }
 
+  // Live Assist calls provider APIs directly: its ids must be ones the chat map keeps, and its defaults verified.
+  const la = await import('../services/liveAssist/llm/modelMap.js');
+  const VERIFIED_LIVE_ASSIST_DEFAULTS: Record<string, string> = {
+    google: 'gemini-3.1-flash-lite', openai: 'gpt-5.6-luna', openrouter: 'google/gemini-3.1-flash-lite', xai: 'grok-4.3', anthropic: 'claude-haiku-4-5',
+  };
+  for (const [provider, def] of Object.entries(VERIFIED_LIVE_ASSIST_DEFAULTS)) {
+    const list = la.LIVE_ASSIST_AVAILABLE_MODELS[provider as keyof typeof la.LIVE_ASSIST_AVAILABLE_MODELS];
+    check(`live assist ${provider} default ${def} is verified`, la.LIVE_ASSIST_DEFAULT_MODEL[provider as keyof typeof la.LIVE_ASSIST_DEFAULT_MODEL] === def);
+    check(`live assist ${provider} grounding model is listed`, list.includes(la.LIVE_ASSIST_GROUNDING_MODEL[provider as keyof typeof la.LIVE_ASSIST_GROUNDING_MODEL]));
+    const unknown = list.filter((m) => !PROVIDER_MODEL_MAP[provider].includes(m));
+    check(`live assist ${provider} ids all in the chat map${unknown.length ? ` (not: ${unknown.join()})` : ''}`, unknown.length === 0);
+  }
+
   fs.rmSync(process.env.CRUX_DATA_DIR!, { recursive: true, force: true });
   if (failed) { console.error(`${failed} api-key check(s) failed`); process.exit(1); }
   console.log('all api-key checks passed');

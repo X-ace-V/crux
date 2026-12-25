@@ -20,7 +20,7 @@ export const LIVE_ASSIST_DEFAULT_MODEL: Record<LiveAssistProviderId, string> = {
   // gemini-2.5-flash-lite is deprecated (shuts down Oct 16, 2026); its stable
   // successor gemini-3.1-flash-lite is the cheap default now.
   google:     'gemini-3.1-flash-lite',
-  openai:     'gpt-5-nano-2025-08-07',
+  openai:     'gpt-5.6-luna',
   // Mirror Google direct — OpenRouter routes the same Gemini model with a
   // tiny markup; same accuracy, same latency, no surprise cost jump.
   openrouter: 'google/gemini-3.1-flash-lite',
@@ -45,7 +45,7 @@ export const LIVE_ASSIST_DEFAULT_MODEL: Record<LiveAssistProviderId, string> = {
 export const LIVE_ASSIST_GROUNDING_MODEL: Record<LiveAssistProviderId, string> = {
   google:     'gemini-3-flash-preview',
   openrouter: 'google/gemini-3-flash-preview',
-  openai:     'gpt-5-mini',
+  openai:     'gpt-5.4-mini',
   xai:        'grok-4.3',
   anthropic:  'claude-haiku-4-5',
   // No bounding-box-tuned free model exists; reuse the free vision default so
@@ -66,12 +66,10 @@ export const LIVE_ASSIST_AVAILABLE_MODELS: Record<LiveAssistProviderId, readonly
   // `-pro` variants are not Chat Completions models (Responses-API only), so
   // they're excluded here; they'd 400 with "not a chat model" on dispatch.
   openai: [
-    'gpt-5-nano-2025-08-07',
-    'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna',
+    'gpt-5.6-luna',
+    'gpt-5.6-sol', 'gpt-5.6-terra',
     'gpt-5.5',
-    'gpt-5.4', 'gpt-5.4-mini', 'gpt-5.4-nano',
-    'gpt-5.3-codex',
-    'gpt-5', 'gpt-5-mini', 'gpt-5-nano',
+    'gpt-5.4', 'gpt-5.4-mini',
   ],
   anthropic: [
     'claude-haiku-4-5',
@@ -80,45 +78,37 @@ export const LIVE_ASSIST_AVAILABLE_MODELS: Record<LiveAssistProviderId, readonly
     'claude-sonnet-5',
     'claude-opus-4-7',
     'claude-opus-4-6', 'claude-sonnet-4-6',
-    'claude-opus-4-5', 'claude-sonnet-4-5',
-    'claude-opus-4-1',
-    'claude-sonnet-4-0', 'claude-opus-4-0',
   ],
   google: [
     'gemini-3.1-flash-lite',
-    'gemini-3.5-flash',
+    'gemini-3.8-flash',
     'gemini-3.1-pro-preview', 'gemini-3-flash-preview',
   ],
   xai: [
     'grok-4.3',
     'grok-4.5',
-    'grok-build-0.1',
-    'grok-4.20', 'grok-4.20-multi-agent',
-    'grok-4',
   ],
   openrouter: [
     'google/gemini-3.1-flash-lite',
-    'openai/gpt-5-nano-2025-08-07',
     'openai/gpt-5.6-sol', 'openai/gpt-5.6-sol-pro',
     'openai/gpt-5.6-terra', 'openai/gpt-5.6-terra-pro',
     'openai/gpt-5.6-luna', 'openai/gpt-5.6-luna-pro',
     'openai/gpt-5.5-pro', 'openai/gpt-5.5',
     'openai/gpt-5.4-pro', 'openai/gpt-5.4', 'openai/gpt-5.4-mini', 'openai/gpt-5.4-nano',
-    'openai/gpt-5.3-codex', 'openai/gpt-5.3-chat',
-    'openai/gpt-5.2-chat',
-    'openai/gpt-5', 'openai/gpt-5-mini', 'openai/gpt-5-nano',
+    'openai/gpt-5.3-codex',
+    'openai/gpt-5-mini',
     'google/gemini-3.5-flash',
     'google/gemini-3.1-pro-preview',
     'google/gemini-3-flash-preview',
     'anthropic/claude-fable-5',
-    'anthropic/claude-opus-4.8', 'anthropic/claude-opus-4.8-fast',
+    'anthropic/claude-opus-4.8',
     'anthropic/claude-sonnet-5',
-    'anthropic/claude-opus-4.7', 'anthropic/claude-opus-4.7-fast',
+    'anthropic/claude-opus-4.7',
     'anthropic/claude-sonnet-4.6', 'anthropic/claude-opus-4.6', 'anthropic/claude-opus-4.5',
     'anthropic/claude-haiku-4.5', 'anthropic/claude-sonnet-4.5',
-    'x-ai/grok-4.5', 'x-ai/grok-4.3', 'x-ai/grok-build-0.1', 'x-ai/grok-4.20', 'x-ai/grok-4.20-multi-agent', 'x-ai/grok-4',
+    'x-ai/grok-4.5', 'x-ai/grok-4.3', 'x-ai/grok-4.20', 'x-ai/grok-4.20-multi-agent',
     'z-ai/glm-5v-turbo',
-    'moonshotai/kimi-k2.7-code', 'moonshotai/kimi-k2.6', 'moonshotai/kimi-k2.5',
+    'moonshotai/kimi-k2.7-code', 'moonshotai/kimi-k2.6',
     'qwen/qwen3.6-plus', 'qwen/qwen3.6-flash',
     'qwen/qwen3.6-27b', 'qwen/qwen3.6-35b-a3b',
     'qwen/qwen3.5-9b', 'qwen/qwen3.5-35b-a3b', 'qwen/qwen3.5-27b',
