@@ -250,7 +250,7 @@ export const actRoute = async (
           log.error('Extension prompt error:', err);
           if (extensionSession.activeRequestId !== requestId) return; // the listener already reported this turn
           extensionSession.activeRequestId = null; // so a session.error for the same failure stays quiet
-          sendExtensionSse(sessionId, 'error', { sessionId, requestId, error: formatTurnError(String(err?.message ?? err), provider) });
+          sendExtensionSse(sessionId, 'error', { sessionId, requestId, error: formatTurnError(String(err?.message ?? err), provider, username) });
           sendExtensionSse(sessionId, 'status', { sessionId, requestId, status: 'error' });
           releaseBrowserControl('extension', sessionId, requestId);
         }

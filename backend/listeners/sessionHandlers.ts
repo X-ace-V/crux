@@ -25,7 +25,7 @@ import {
   registerMessageIdMapping,
   clearAllMessageIdMappings,
 } from '../utils/messageStateHelpers.js';
-import { getCurrentAssistantMessageId, resetMessageTracking, flushPendingCompactions } from './messageHandlers.js';
+import { getCurrentAssistantMessageId, resetMessageTracking, flushPendingCompactions, handleSessionError } from './messageHandlers.js';
 import { onSessionIdle as channelOnSessionIdle } from '../channels/channelRouter.js';
 import { createLogger } from '../utils/logger.js';
 import { releaseBrowserControl } from '../services/mcp/browserControlLock.js';
@@ -55,6 +55,14 @@ const getMessageIdForDiff = (sessionState: SessionState): string | null => {
   return null;
 };
 
+// A retry that carries an `action` (Zen's "Free limit reached", Go's usage cap) won't recover
+// by waiting: opencode would retry it for minutes with no other event. Returns the text to
+// report (null for an ordinary backoff retry) so callers end the turn with it and abort.
+export const unrecoverableRetryMessage = (status: any): string | null =>
+  status?.type === 'retry' && status.action
+    ? [status.message || status.action.title || 'Provider unavailable', status.action.link].filter(Boolean).join(' ')
+    : null;
+
 export const handleSessionStatus = (properties: SessionStatusProperties, sessionState: SessionState): void => {
   const status = properties.status || properties;
   log.debug(`(${sessionState.sessionId}): ${JSON.stringify(status)}`);
@@ -70,6 +78,17 @@ export const handleSessionStatus = (properties: SessionStatusProperties, session
 
   if (status?.type === 'retry' && typeof status.message === 'string' && status.message) {
     sessionState.lastRetryError = status.message;
+  }
+
+  // Report it like a session.error and abort, once per turn (turnError is reset when a prompt
+  // is armed); the abort's session.idle then ends the turn, so channels relay one message
+  // and busy/queue state is freed.
+  const fatal = unrecoverableRetryMessage(status);
+  const opencodeSessionId = properties.sessionID || sessionState.opencodeSession?.id;
+  if (fatal && opencodeSessionId && sessionState.turnError == null) {
+    handleSessionError({ error: { name: 'APIError', data: { message: fatal } } }, sessionState);
+    void sessionState.client?.session.abort({ path: { id: opencodeSessionId } })
+      .catch((err: unknown) => log.warn(`Abort after unrecoverable retry failed: ${(err as Error)?.message || err}`));
   }
 
   sendSSE('session_status', { status, sessionId: sessionState.sessionId });

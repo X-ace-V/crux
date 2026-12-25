@@ -286,7 +286,7 @@ const onSessionIdleInner = async (
   } finally {
     // One plain message per failed prompt; '' marks it delivered so a second idle stays quiet.
     if (sessionState.turnError) {
-      const text = formatTurnError(sessionState.turnError, sessionState.currentProvider);
+      const text = formatTurnError(sessionState.turnError, sessionState.currentProvider, sessionState.username);
       sessionState.turnError = '';
       await adapter.sendTextMessage(binding.channelUserId, text).catch(() => {});
     }
@@ -296,13 +296,25 @@ const onSessionIdleInner = async (
   }
 };
 
-// Key-like tokens (provider key prefixes, or 24+ chars mixing letters and digits).
-const KEY_LIKE = /\b(?:sk-|AIza|xai-|gsk_)[\w-]{8,}|\b(?=[\w-]*\d)(?=[\w-]*[A-Za-z])[\w-]{24,}/g;
-export const redactKeys = (text: string): string => text.replace(KEY_LIKE, '[redacted]');
+// Known key prefixes (OpenAI/Anthropic/OpenRouter/Zen sk-, Google, xAI, Groq, Tavily, GitHub/Copilot tokens), redacted anywhere.
+const KEY_PREFIXED = /\b(?:sk-|AIza|xai-|gsk_|tvly-|gh[opsu]_)[\w-]{8,}/g;
+// Unprefixed keys (e.g. Deepgram's 40 hex): 24+ chars mixing letters and digits with a 20+ char
+// alphanumeric run, so dated ids like claude-haiku-4-5-20251001 stay. Not applied inside URLs.
+const KEY_LIKE = /\b(?=[\w-]*\d)(?=[\w-]*[A-Za-z])(?=[\w-]*[A-Za-z0-9]{20})[\w-]{24,}/g;
+// The user's saved key values are redacted verbatim: catches keys with no digits or with .+/ characters.
+export const redactKeys = (text: string, username?: string | null): string => {
+  for (const { apiKey } of username ? getAllProviderKeys(username) : []) {
+    if (apiKey.length >= 8) text = text.split(apiKey).join('[redacted]');
+  }
+  return text.replace(KEY_PREFIXED, '[redacted]')
+    .split(/(https?:\/\/\S+)/)
+    .map((part, i) => (i % 2 ? part : part.replace(KEY_LIKE, '[redacted]')))
+    .join('');
+};
 
 // The provider's own error text: first line only (no stack), trimmed, keys redacted.
-export const formatTurnError = (raw: string, provider: string): string => {
-  const text = redactKeys(raw.split('\n')[0].trim()).slice(0, ERROR_MESSAGE_TRUNCATE_LENGTH);
+export const formatTurnError = (raw: string, provider: string, username?: string | null): string => {
+  const text = redactKeys(raw.split('\n')[0].trim(), username).slice(0, ERROR_MESSAGE_TRUNCATE_LENGTH);
   const { userMessage } = classifyPromptError(text, provider);
   return userMessage.includes(text) ? userMessage : `${userMessage}\n${text}`;
 };
@@ -602,7 +614,7 @@ const firePrompt = async (
   } catch (err: any) {
     log.error(`${tag} opencode prompt() threw:`, err);
     sessionState.turnError = ''; // reported here; the idle path must not repeat it
-    const { userMessage, errorCode } = classifyPromptError(redactKeys(err?.message || ''), provider!);
+    const { userMessage, errorCode } = classifyPromptError(redactKeys(err?.message || '', sessionState.username), provider!);
     if (errorCode) {
       sendChannelError(msg.channelType as 'whatsapp' | 'telegram' | 'discord', errorCode);
     }

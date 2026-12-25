@@ -12,6 +12,7 @@ import { isScreenshotTool, popScreenshotForCompletedTool } from '../../utils/scr
 import { createLogger, errMsg } from '../../utils/logger.js';
 import { releaseBrowserControl } from '../mcp/browserControlLock.js';
 import { formatTurnError } from '../../channels/channelRouter.js';
+import { unrecoverableRetryMessage } from '../../listeners/sessionHandlers.js';
 
 const log = createLogger('EXT-EVENTS');
 
@@ -83,11 +84,9 @@ export const startExtensionEventListener = async (
           break;
 
         case 'session.status': {
-          // A retry that carries an `action` (e.g. "Free limit reached") won't recover by waiting:
-          // opencode would retry it for minutes with no event, so report it and stop the turn.
-          const status = eventProperties.status;
-          if (status?.type === 'retry' && status.action && extensionSession.activeRequestId) {
-            handleTurnError({ data: { message: String(status.message || status.action.title || 'Provider unavailable') } }, extensionSession, sessionState);
+          const fatal = unrecoverableRetryMessage(eventProperties.status);
+          if (fatal && extensionSession.activeRequestId) {
+            handleTurnError({ data: { message: fatal } }, extensionSession, sessionState);
             void sessionState.client?.session.abort({ path: { id: eventProperties.sessionID ?? sessionState.opencodeSession?.id } }).catch(() => {});
           }
           break;
@@ -425,7 +424,7 @@ function handleTurnError(error: { name?: string; data?: { message?: string } }, 
   if (!requestId || error.name === 'AbortError' || /aborted/i.test(rawMsg)) return; // cancel is not a failure
 
   log.error(`Extension provider error for ${sessionId}: ${rawMsg}`);
-  sendExtensionSse(sessionId, 'error', { sessionId, requestId, error: formatTurnError(rawMsg, extensionSession.provider || sessionState.currentProvider) });
+  sendExtensionSse(sessionId, 'error', { sessionId, requestId, error: formatTurnError(rawMsg, extensionSession.provider || sessionState.currentProvider, sessionState.username) });
   sendExtensionSse(sessionId, 'status', { sessionId, requestId, status: 'error' });
   extensionSession.activeRequestId = null;
   extensionSession.streamBuffer = '';

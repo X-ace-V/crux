@@ -293,6 +293,18 @@ const main = async () => {
     check('prompt failure: exactly one chat message with the provider text', replies.length === 1 && /API key not valid/.test(replies[0]));
     check('prompt failure: keys redacted, no stack trace', !/AIza|sk-proj|provider\.js/.test(replies[0]) && /\[redacted\]/.test(replies[0]));
     check('prompt failure: plain words like GOOGLE_GENERATIVE_AI_API_KEY are kept', router.redactKeys('set GOOGLE_GENERATIVE_AI_API_KEY') === 'set GOOGLE_GENERATIVE_AI_API_KEY');
+    const keep = (t: string) => router.redactKeys(t, slug) === t;
+    check('redaction keeps dated model ids', keep('model claude-haiku-4-5-20251001 not found') && keep('gemini-3.1-pro-preview-06-05 is unavailable'));
+    check('redaction keeps ids inside URLs (Zen billing link)', keep('Add a payment method here: https://opencode.ai/workspace/wrk_01JABCDEFGHJKMNPQRSTVWXYZ12/billing'));
+    check('redaction still catches an unprefixed key and a prefixed key inside a URL',
+      router.redactKeys('bad key 0123456789abcdef0123456789abcdef01234567', slug) === 'bad key [redacted]'
+      && router.redactKeys('GET https://x.googleapis.com/v1?key=AIzaSyD-abcdefghijklmnop1234', slug) === 'GET https://x.googleapis.com/v1?key=[redacted]');
+    apiKeys.saveProviderKey('openai', 'abcdefghijklmnopqrstuvwxyzABCDEF', slug);
+    apiKeys.saveProviderKey('xai', 'ya29.A0b+cDeF/gHiJkLmN.oPqR', slug);
+    check('redaction catches the saved key with no digits', router.redactKeys('Incorrect key abcdefghijklmnopqrstuvwxyzABCDEF.', slug) === 'Incorrect key [redacted].');
+    check('redaction catches the saved key with .+/ characters', router.redactKeys('token ya29.A0b+cDeF/gHiJkLmN.oPqR rejected', slug) === 'token [redacted] rejected');
+    apiKeys.deleteProviderKey('openai', slug);
+    apiKeys.deleteProviderKey('xai', slug);
     st.turnError = "The model didn't respond. Last error: Unable to connect";
     await router.onSessionIdle(st);
     check('no-progress stall reaches the chat too', replies.length === 2 && /didn't respond/.test(replies[1]));
@@ -432,6 +444,45 @@ const main = async () => {
       sent.filter((e) => e.type === 'error').length === 1 && /Free usage exceeded/.test(sent.find((e) => e.type === 'error')?.data.error) && aborted === 1
       && sent.filter((e) => e.type === 'status').map((e) => e.data.status).join() === 'error');
     extensionState.sessions.delete(extSession.id);
+  }
+
+  // ── Desktop + channel listener: a retry with an action (Free limit) ends the turn at once ──
+  {
+    const { createSessionState, globalState } = await import('../state.js');
+    const { startEventListener } = await import('../listeners/index.js');
+    const { armNoProgressWatchdog, clearNoProgressWatchdog } = await import('../listeners/sessionHandlers.js');
+    const retry = (action?: object) => ({ type: 'session.status', properties: { sessionID: 'oc-r', status: { type: 'retry', attempt: 1, message: 'Free usage exceeded, subscribe to Go', ...(action && { action }) } } });
+    const action = { reason: 'free_tier_limit', provider: 'opencode', title: 'Free limit reached', link: 'https://opencode.ai/go' };
+    const run = async (sid: string, events: any[]) => {
+      const rs = createSessionState(sid, 0);
+      let aborts = 0;
+      rs.client = { session: { abort: async () => { aborts++; return { data: true }; } }, event: { subscribe: async () => ({ stream: (async function* () { yield* events; })() }) } } as any;
+      const from = globalState.eventSeq;
+      armNoProgressWatchdog(rs);
+      await startEventListener(rs);
+      await sleep(100);
+      const evs = globalState.eventBuffer.filter((e: any) => e.seq > from && e.eventData?.sessionId === sid);
+      const out = { rs, aborts, errors: evs.filter((e: any) => e.eventType === 'error') as any[], idles: evs.filter((e: any) => e.eventType === 'session_idle').length };
+      clearNoProgressWatchdog(rs);
+      return out;
+    };
+    // Live opencode 1.19.6 order: retry(action), [our abort], assistant message.updated, status idle, session.idle.
+    const ended = [{ type: 'message.updated', properties: { info: { id: 'a1', role: 'assistant', time: { completed: 1 } } } }, { type: 'session.status', properties: { status: { type: 'idle' } } }, { type: 'session.idle', properties: {} }];
+    const d = await run('desktop-retry-smoke', [retry(action), retry(action), ...ended]);
+    check('desktop: retry with an action -> one error with the provider text and link, one abort, one idle',
+      d.errors.length === 1 && d.errors[0].eventData.message === 'Free usage exceeded, subscribe to Go https://opencode.ai/go' && d.aborts === 1 && d.idles === 1);
+    check('desktop: retry with an action -> busy state released (watchdog off, idle done)', d.rs.noProgressWatchdog === null && !(d.rs as any)._idleSaving);
+    const sentToChat: string[] = [];
+    router.registerAdapter({ ...fake, channelType: 'whatsapp', sendTextMessage: async (_u: string, t: string) => { sentToChat.push(t); } });
+    globalState.channelSessions.set('channel-retry-smoke', { channelType: 'whatsapp', channelUserId: 'owner', adapterKey: 'whatsapp', ownerCruxUserId: router.LOCAL_OWNER });
+    const c = await run('channel-retry-smoke', [retry(action), retry(action), ...ended]);
+    check('channel: retry with an action -> exactly one chat message, link kept, one abort',
+      sentToChat.length === 1 && /Free usage exceeded/.test(sentToChat[0]) && sentToChat[0].includes('https://opencode.ai/go') && c.aborts === 1 && c.idles === 1);
+    globalState.channelSessions.delete('channel-retry-smoke');
+    router.removeAdapter(router.LOCAL_OWNER, 'whatsapp');
+    const t = await run('desktop-backoff-smoke', [retry(), retry()]);
+    check('a retry without an action (ordinary backoff) is not aborted or reported', t.aborts === 0 && t.errors.length === 0 && t.idles === 0
+      && t.rs.lastRetryError === 'Free usage exceeded, subscribe to Go');
   }
 
   // ── Telegram end to end through the HTTP routes ──
