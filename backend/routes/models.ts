@@ -78,14 +78,20 @@ const VALIDATION_TIMEOUT_MS = 10_000;
 // ALWAYS appears even when no opencode session is running (the live fetch needs a
 // client — and the opencode group is the only menu group that does). opencode marks
 // genuinely-free models with a `-free` suffix, plus the unsuffixed `big-pickle`.
+// shortcut: snapshot of the live keyless list (opencode 1.19.6, 2026-12-25); it goes stale as Zen rotates free models and is only the offline/cold-start fallback, refresh it when it drifts.
 const OPENCODE_FREE_FALLBACK = [
   'big-pickle',
-  'deepseek-v4-flash-free',
-  'mimo-v2.5-free',
-  'qwen3.6-plus-free',
-  'minimax-m3-free',
-  'nemotron-3-ultra-free',
-  'north-mini-code-free',
+  'beam-free',
+  'deepseek-v4.1-flash-free',
+  'flint-40b-free',
+  'glm-5.3-flash-free',
+  'hy4-flash-free',
+  'iceman-free',
+  'inkling-2-small-free',
+  'longcat-2.5-free',
+  'mimo-v2.6-flash-free',
+  'nemotron-3.5-lightning-free',
+  'nemotron-3.5-super-vl-free',
 ];
 
 const PROVIDER_NAMES: Record<string, string> = {
