@@ -81,7 +81,7 @@ export const toUiError = (
     case 'RATE_LIMIT':
       return {
         title: `${providerLabel(providerId)} is rate-limiting`,
-        body: backendMessage || 'Pausing hints briefly. Will auto-resume.',
+        body: backendMessage || 'Rate limit reached. Try again in a moment.',
         terminal: false,
         severity: 'info',
       };

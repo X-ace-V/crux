@@ -905,6 +905,9 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
     setSessionTitle(null);
     setAudioPaused(false);
     setRetryStatus(null);
+    // A failed turn's banner must not outlive the session.
+    turnErrorRef.current = false;
+    setError(null);
     setCurrentPersona(getUserStorage(PERSONA_DEFAULT_STORAGE_KEY) || null);
     setIsEditingPersona(false);
     setState('idle');
