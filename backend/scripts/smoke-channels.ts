@@ -483,6 +483,42 @@ const main = async () => {
     const t = await run('desktop-backoff-smoke', [retry(), retry()]);
     check('a retry without an action (ordinary backoff) is not aborted or reported', t.aborts === 0 && t.errors.length === 0 && t.idles === 0
       && t.rs.lastRetryError === 'Free usage exceeded, subscribe to Go');
+
+    // Subagent: the Free-limit retry arrives on the CHILD session; the root must be aborted too.
+    const runRoot = async (sid: string, events: any[]) => {
+      const rs = createSessionState(sid, 0);
+      rs.opencodeSession = { id: 'oc-root' } as any;
+      const abortIds: string[] = [];
+      rs.client = { session: { abort: async ({ path }: any) => { abortIds.push(path.id); return { data: true }; } }, event: { subscribe: async () => ({ stream: (async function* () { yield* events; })() }) } } as any;
+      const from = globalState.eventSeq;
+      await startEventListener(rs);
+      await sleep(100);
+      const evs = globalState.eventBuffer.filter((e: any) => e.seq > from && e.eventData?.sessionId === sid);
+      return { rs, abortIds: abortIds.sort(), errors: evs.filter((e: any) => e.eventType === 'error').length, idles: evs.filter((e: any) => e.eventType === 'session_idle').length };
+    };
+    const on = (sessionID: string, ev: any) => ({ ...ev, properties: { ...ev.properties, sessionID } });
+    const childIdle = { type: 'session.idle', properties: { sessionID: 'oc-child' } };
+    const childError = { type: 'session.error', properties: { sessionID: 'oc-child', error: { name: 'APIError', data: { message: 'child failed' } } } };
+    const sub = await runRoot('desktop-subagent-retry-smoke', [on('oc-child', retry(action)), childIdle, on('oc-root', retry(action)), { type: 'session.idle', properties: { sessionID: 'oc-root' } }]);
+    check('subagent retry with an action -> root and child aborted once, one error, turn released by the root idle',
+      sub.abortIds.join() === 'oc-child,oc-root' && sub.errors === 1 && sub.idles === 1 && !(sub.rs as any)._idleSaving);
+    const kid = await runRoot('desktop-child-idle-smoke', [childIdle, childError]);
+    check('a child session idle/error does not end the parent turn', kid.idles === 0 && kid.errors === 0 && kid.abortIds.length === 0);
+    const chatOut: string[] = [];
+    router.registerAdapter({ ...fake, channelType: 'whatsapp', sendTextMessage: async (_u: string, t: string) => { chatOut.push(t); } });
+    globalState.channelSessions.set('channel-child-idle-smoke', { channelType: 'whatsapp', channelUserId: 'owner', adapterKey: 'whatsapp', ownerCruxUserId: router.LOCAL_OWNER });
+    await runRoot('channel-child-idle-smoke', [childIdle]);
+    const chatAfterChild = chatOut.length;
+    globalState.channelSessions.delete('channel-child-idle-smoke');
+    globalState.channelSessions.set('channel-subagent-retry-smoke', { channelType: 'whatsapp', channelUserId: 'owner', adapterKey: 'whatsapp', ownerCruxUserId: router.LOCAL_OWNER });
+    const csub = await runRoot('channel-subagent-retry-smoke', [on('oc-child', retry(action)), childIdle, { type: 'session.idle', properties: { sessionID: 'oc-root' } }]);
+    check('channel: a child idle sends nothing; a subagent Free-limit retry ends the turn with exactly one chat message',
+      chatAfterChild === 0 && chatOut.length === 1 && /Free usage exceeded/.test(chatOut[0]) && csub.abortIds.join() === 'oc-child,oc-root');
+    globalState.channelSessions.delete('channel-subagent-retry-smoke');
+    router.removeAdapter(router.LOCAL_OWNER, 'whatsapp');
+    const { unrecoverableRetryMessage } = await import('../listeners/sessionHandlers.js');
+    check('Go usage limit: the link is not appended when the message already ends with it',
+      unrecoverableRetryMessage({ type: 'retry', message: 'Go usage limit reached. Upgrade: https://opencode.ai/go', action: { link: 'https://opencode.ai/go' } }) === 'Go usage limit reached. Upgrade: https://opencode.ai/go');
   }
 
   // ── Telegram end to end through the HTTP routes ──

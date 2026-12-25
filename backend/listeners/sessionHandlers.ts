@@ -58,10 +58,29 @@ const getMessageIdForDiff = (sessionState: SessionState): string | null => {
 // A retry that carries an `action` (Zen's "Free limit reached", Go's usage cap) won't recover
 // by waiting: opencode would retry it for minutes with no other event. Returns the text to
 // report (null for an ordinary backoff retry) so callers end the turn with it and abort.
-export const unrecoverableRetryMessage = (status: any): string | null =>
-  status?.type === 'retry' && status.action
-    ? [status.message || status.action.title || 'Provider unavailable', status.action.link].filter(Boolean).join(' ')
-    : null;
+export const unrecoverableRetryMessage = (status: any): string | null => {
+  if (status?.type !== 'retry' || !status.action) return null;
+  const text = status.message || status.action.title || 'Provider unavailable';
+  const link = status.action.link;
+  // Go's usage-limit message already ends with the link.
+  return link && !text.includes(link) ? `${text} ${link}` : text;
+};
+
+// True for an event from a child (subagent) session: the root turn goes on after it.
+export const isChildSessionEvent = (properties: { sessionID?: string } | undefined, sessionState: SessionState): boolean => {
+  const root = sessionState.opencodeSession?.id;
+  return !!(root && properties?.sessionID && properties.sessionID !== root);
+};
+
+// Aborts the root session, which ends the whole turn, plus the event's child session if it
+// came from a subagent: aborting only the child would leave the parent retrying.
+export const abortTurnSessions = (sessionState: SessionState, eventSessionId?: string): void => {
+  for (const id of new Set([sessionState.opencodeSession?.id, eventSessionId])) {
+    if (!id) continue;
+    void sessionState.client?.session.abort({ path: { id } })
+      .catch((err: unknown) => log.warn(`Abort after unrecoverable retry failed: ${(err as Error)?.message || err}`));
+  }
+};
 
 export const handleSessionStatus = (properties: SessionStatusProperties, sessionState: SessionState): void => {
   const status = properties.status || properties;
@@ -84,11 +103,9 @@ export const handleSessionStatus = (properties: SessionStatusProperties, session
   // is armed); the abort's session.idle then ends the turn, so channels relay one message
   // and busy/queue state is freed.
   const fatal = unrecoverableRetryMessage(status);
-  const opencodeSessionId = properties.sessionID || sessionState.opencodeSession?.id;
-  if (fatal && opencodeSessionId && sessionState.turnError == null) {
+  if (fatal && (properties.sessionID || sessionState.opencodeSession?.id) && sessionState.turnError == null) {
     handleSessionError({ error: { name: 'APIError', data: { message: fatal } } }, sessionState);
-    void sessionState.client?.session.abort({ path: { id: opencodeSessionId } })
-      .catch((err: unknown) => log.warn(`Abort after unrecoverable retry failed: ${(err as Error)?.message || err}`));
+    abortTurnSessions(sessionState, properties.sessionID);
   }
 
   sendSSE('session_status', { status, sessionId: sessionState.sessionId });

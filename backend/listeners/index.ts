@@ -2,7 +2,7 @@
 import { SessionState, globalState } from '../state.js';
 import { sendSSE } from '../services/sse.js';
 import { handleMessagePartUpdated, handleMessageUpdated, handleSessionError, resetMessageTracking } from './messageHandlers.js';
-import { handleSessionStatus, handleSessionIdle, handleSessionDiff, clearNoProgressWatchdog } from './sessionHandlers.js';
+import { handleSessionStatus, handleSessionIdle, handleSessionDiff, clearNoProgressWatchdog, isChildSessionEvent } from './sessionHandlers.js';
 import { handlePermissionAsked } from './bashApproval.js';
 import { createLogger } from '../utils/logger.js';
 
@@ -55,6 +55,12 @@ export const startEventListener = async (sessionState: SessionState): Promise<vo
       }
 
       const { type, properties } = event;
+
+      // A subagent's own idle/error is not the end of the turn: the parent goes on with its result.
+      if ((type === 'session.idle' || type === 'session.error') && isChildSessionEvent(properties, sessionState)) {
+        log.debug(`Child session ${type} (${properties.sessionID}) for ${sessionState.sessionId}, turn continues`);
+        continue;
+      }
 
       // Only assistant-side streaming progress clears the no-progress
       // watchdog. Events that fire within milliseconds of a prompt —

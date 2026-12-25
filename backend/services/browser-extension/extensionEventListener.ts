@@ -12,7 +12,7 @@ import { isScreenshotTool, popScreenshotForCompletedTool } from '../../utils/scr
 import { createLogger, errMsg } from '../../utils/logger.js';
 import { releaseBrowserControl } from '../mcp/browserControlLock.js';
 import { formatTurnError } from '../../channels/channelRouter.js';
-import { unrecoverableRetryMessage } from '../../listeners/sessionHandlers.js';
+import { unrecoverableRetryMessage, isChildSessionEvent, abortTurnSessions } from '../../listeners/sessionHandlers.js';
 
 const log = createLogger('EXT-EVENTS');
 
@@ -69,6 +69,9 @@ export const startExtensionEventListener = async (
 
       const { type, properties: eventProperties } = event;
 
+      // A subagent's own idle/error is not the end of the turn: the parent goes on with its result.
+      if ((type === 'session.idle' || type === 'session.error') && isChildSessionEvent(eventProperties, sessionState)) continue;
+
       switch (type) {
         case 'message.part.updated':
           handlePartUpdated(eventProperties, extensionSession);
@@ -87,7 +90,7 @@ export const startExtensionEventListener = async (
           const fatal = unrecoverableRetryMessage(eventProperties.status);
           if (fatal && extensionSession.activeRequestId) {
             handleTurnError({ data: { message: fatal } }, extensionSession, sessionState);
-            void sessionState.client?.session.abort({ path: { id: eventProperties.sessionID ?? sessionState.opencodeSession?.id } }).catch(() => {});
+            abortTurnSessions(sessionState, eventProperties.sessionID);
           }
           break;
         }
