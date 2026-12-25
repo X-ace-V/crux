@@ -274,6 +274,14 @@ const fetchOpencodeCatalog = async (username?: string): Promise<OpencodeCatalog>
   }
 };
 
+// The keyless opencode Free models, same rule the picker uses: the live catalog's
+// cost-0 models, else the static fallback. Channels default to the first one when
+// no chat key is saved, exactly like the desktop's fresh-install preselect.
+export const getOpencodeFreeModels = async (username?: string | null): Promise<string[]> => {
+  const free = (await fetchOpencodeCatalog(username ?? undefined)).opencode?.free;
+  return free?.length ? free : [...OPENCODE_FREE_FALLBACK];
+};
+
 // Rich per-model metadata sent to the picker for the hover-card details panel.
 export interface ModelDetail {
   name: string;

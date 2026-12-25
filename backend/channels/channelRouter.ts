@@ -23,6 +23,7 @@ import {
 } from '../services/storage/database.js';
 import { getAllProviderKeys } from '../services/storage/apiKeys.js';
 import { getDynamicDefaults, NO_CHAT_PROVIDER_HELP } from '../config/modelConfig.js';
+import { getOpencodeFreeModels } from '../routes/models.js';
 import { generateSandboxSystemPrompt } from '../services/session/systemPrompt.js';
 import { buildMarkdownMemoryPrompt, ensureMarkdownMemoryFiles } from '../services/memory/markdownMemory.js';
 import { buildConversationReplay } from '../services/session/contextReplay.js';
@@ -435,6 +436,16 @@ const sendToAI = async (
   }
 };
 
+// An explicit /provider or /model choice wins; else a saved chat key; else the
+// keyless opencode Free model. Both undefined only when none of those exist.
+export const resolveChannelChat = async (
+  s: Pick<SessionState, 'username' | 'currentProvider' | 'currentModel'>,
+  storedKeys: { id: string }[],
+): Promise<{ provider: string | undefined; model: string | undefined }> =>
+  s.currentProvider && s.currentModel
+    ? { provider: s.currentProvider, model: s.currentModel }
+    : getDynamicDefaults(() => storedKeys, await getOpencodeFreeModels(s.username));
+
 const firePrompt = async (
   sessionState: SessionState,
   msg: ChannelMessage,
@@ -450,14 +461,7 @@ const firePrompt = async (
 
   const storedKeys = getAllProviderKeys(sessionState.username);
   log.info(`${tag} firePrompt: ${storedKeys.length} provider key(s) configured for ${sessionState.username}`);
-  // User may have switched provider/model via /provider or /model commands mid-session
-  let provider: string | undefined = sessionState.currentProvider;
-  let model: string | undefined = sessionState.currentModel;
-  if (!provider || !model) {
-    const defaults = getDynamicDefaults(() => storedKeys);
-    provider = defaults.provider;
-    model = defaults.model;
-  }
+  const { provider, model } = await resolveChannelChat(sessionState, storedKeys);
 
   if (!provider || !model) {
     log.error(`${tag} firePrompt: no provider/model resolved (storedKeys=${storedKeys.length}, current=${sessionState.currentProvider}/${sessionState.currentModel})`);
@@ -694,7 +698,7 @@ const resolveSession = async (msg: ChannelMessage): Promise<SessionState | null>
     }
 
     const storedKeys = getAllProviderKeys(resolvedUsername);
-    const { provider, model } = getDynamicDefaults(() => storedKeys);
+    const { provider, model } = getDynamicDefaults(() => storedKeys, await getOpencodeFreeModels(resolvedUsername));
 
     // Log the auth posture before we hand off to opencode — when smCreateSession
     // throws downstream, this line is the breadcrumb that tells you whether

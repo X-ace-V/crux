@@ -226,7 +226,7 @@ const main = async () => {
     shutdown: async () => {},
     sendTextMessage: async (_u: string, t: string) => { replies.push(t); },
     sendTypingIndicator: async () => {},
-    sendMenu: async (_u: string, title: string) => { replies.push(title); },
+    sendMenu: async (_u: string, title: string, _b?: string, _c?: string, items?: { id: string }[]) => { replies.push([title, ...(items ?? []).map((i) => i.id)].join(' ')); },
     sendFile: async () => {},
     isConnected: () => true,
     isAuthorizedSender: (id: string) => authorized && id === 'owner',
@@ -244,7 +244,25 @@ const main = async () => {
   check('router: other sender still dropped', replies.length === 0);
   emit('owner', '/help');
   check('router: authorized sender is handled', await waitFor(() => replies.length > 0));
+  emit('owner', '/provider');
+  check('/provider with no keys offers the keyless opencode Free models', await waitFor(() => replies.some((r) => /^Switch Provider .*provider:opencode/.test(r))));
   router.removeAdapter(router.LOCAL_OWNER, 'discord');
+
+  // ── Chat provider/model resolution for channel messages ──
+  const { getDynamicDefaults, NO_CHAT_PROVIDER_HELP } = await import('../config/modelConfig.js');
+  const { getOpencodeFreeModels } = await import('../routes/models.js');
+  const free = await getOpencodeFreeModels('smoke');
+  check('opencode Free models resolve with no warm session (static fallback)', free.length > 0);
+  const fresh = { username: 'smoke', currentProvider: undefined, currentModel: undefined } as any;
+  const noKeys = await router.resolveChannelChat(fresh, []);
+  check('no keys -> first keyless opencode Free model', noKeys.provider === 'opencode' && noKeys.model === free[0]);
+  const keyed = await router.resolveChannelChat(fresh, [{ id: 'deepgram' }, { id: 'google' }]);
+  check('saved chat key wins over the Free fallback', keyed.provider === 'google' && !!keyed.model);
+  const chosen = await router.resolveChannelChat({ ...fresh, currentProvider: 'opencode', currentModel: free[0] }, [{ id: 'google' }]);
+  check('explicit /provider or /model choice wins over saved keys', chosen.provider === 'opencode' && chosen.model === free[0]);
+  const unavailable = getDynamicDefaults(() => [], []);
+  check('no keys and no Free models -> unresolved, help text points to Settings → Keys', unavailable.provider === undefined && unavailable.model === undefined
+    && /Settings → Keys/.test(NO_CHAT_PROVIDER_HELP) && !/web app/.test(NO_CHAT_PROVIDER_HELP));
 
   // ── Telegram end to end through the HTTP routes ──
   const manager = await import('../channels/channelManager.js');

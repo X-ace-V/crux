@@ -23,7 +23,8 @@ import {
   updateSession,
 } from '../services/storage/database.js';
 import { getAllProviderKeys } from '../services/storage/apiKeys.js';
-import { getDynamicDefaults, getDefaultModelForProvider, PROVIDER_MODEL_MAP, isChatProvider, NO_CHAT_PROVIDER_HELP } from '../config/modelConfig.js';
+import { getDynamicDefaults, PROVIDER_MODEL_MAP, isChatProvider, NO_CHAT_PROVIDER_HELP } from '../config/modelConfig.js';
+import { getOpencodeFreeModels } from '../routes/models.js';
 import { generateSystemPrompt } from '../services/session/systemPrompt.js';
 import { parseCommand, matchProjectCommand, matchProjectByName, unescapeCommandName, generateStartText, generateStatusText } from './commandParser.js';
 import { getUser, bindSession } from './pairingStore.js';
@@ -196,6 +197,10 @@ export const executeCommand = async (
 
 // ── Provider / Model Commands ──
 
+// Chat models a channel can switch to: the static map, or the keyless opencode Free models.
+const chatModelsFor = async (provider: string, username?: string | null): Promise<string[]> =>
+  provider === 'opencode' ? getOpencodeFreeModels(username) : (PROVIDER_MODEL_MAP[provider] || []);
+
 const handleProviderCommand = async (
   cmd: ReturnType<typeof parseCommand>,
   msg: ChannelMessage,
@@ -211,6 +216,8 @@ const handleProviderCommand = async (
   // Only chat-capable providers can be switched to — a stored deepgram
   // (speech-to-text) key is not a valid chat provider and must not be offered.
   const configuredProviders = storedKeys.map(k => k.id).filter(isChatProvider);
+  // opencode's Free models need no key, so it's always offered when the list resolves.
+  if ((await getOpencodeFreeModels(resolvedUsername)).length > 0) configuredProviders.push('opencode');
 
   if (configuredProviders.length === 0) {
     await adapter.sendTextMessage(msg.channelUserId, NO_CHAT_PROVIDER_HELP);
@@ -254,7 +261,7 @@ const handleModelCommand = async (
     return;
   }
 
-  const models = PROVIDER_MODEL_MAP[currentProvider] || [];
+  const models = await chatModelsFor(currentProvider, sessionState?.username);
 
   if (cmd.subcommand) {
     const match = models.find(m => m.toLowerCase() === cmd.subcommand.toLowerCase())
@@ -292,7 +299,7 @@ const switchProvider = async (
   sessionState: SessionState | null | undefined,
   storedKeys: { id: string; apiKey: string }[],
 ): Promise<void> => {
-  const defaultModel = getDefaultModelForProvider(providerId);
+  const defaultModel = (await chatModelsFor(providerId, sessionState?.username))[0];
   if (!defaultModel) {
     await adapter.sendTextMessage(msg.channelUserId, `"${providerId}" is not a chat provider (no models). Pick a chat provider like google or anthropic.`);
     return;
@@ -407,7 +414,7 @@ const handleDynamicProjectCommand = async (
     markSessionNeedsTitle(sessionId);
 
     const storedKeys = getAllProviderKeys(cruxUsername);
-    const { provider, model } = getDynamicDefaults(() => storedKeys);
+    const { provider, model } = getDynamicDefaults(() => storedKeys, await getOpencodeFreeModels(cruxUsername));
 
     if (sessionState.client && sessionState.opencodeSession && provider && model) {
       sessionState.currentProvider = provider;
@@ -538,19 +545,22 @@ const handleContinueCommand = async (
     await bindSession(msg.channelType, msg.channelUserId, sessionId);
 
     const storedKeys = getAllProviderKeys(continueSlug);
+    const freeModels = await getOpencodeFreeModels(continueSlug);
     // Restore the provider/model this chat last used, as long as the key still
-    // exists and is chat-capable; otherwise fall back to the account default.
+    // exists and is chat-capable (or it's a keyless opencode Free model);
+    // otherwise fall back to the account default.
     let provider: string | undefined;
     let model: string | undefined;
     if (
-      match.provider && match.model &&
-      isChatProvider(match.provider) &&
-      storedKeys.some((k) => k.id === match.provider)
+      match.provider && match.model && (
+        (isChatProvider(match.provider) && storedKeys.some((k) => k.id === match.provider)) ||
+        (match.provider === 'opencode' && freeModels.includes(match.model))
+      )
     ) {
       provider = match.provider;
       model = match.model;
     } else {
-      ({ provider, model } = getDynamicDefaults(() => storedKeys));
+      ({ provider, model } = getDynamicDefaults(() => storedKeys, freeModels));
     }
 
     if (!provider || !model) {

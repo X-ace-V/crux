@@ -480,26 +480,27 @@ export const getDefaultModelForProvider = (providerId: string): string | null =>
 export const isChatProvider = (providerId: string | undefined | null): boolean =>
   !!providerId && (PROVIDER_MODEL_MAP[providerId]?.length ?? 0) > 0;
 
-// Returns undefined for both fields when no CHAT-capable API key is configured —
-// callers must handle that. Skips non-chat keys (e.g. deepgram) so a user who
-// only has, say, google + deepgram gets google, not a provider with no model.
+// A saved CHAT-capable key wins; without one, the first keyless opencode Free
+// model (from getOpencodeFreeModels) if given. Returns undefined for both fields
+// when neither exists — callers must handle that. Skips non-chat keys (e.g.
+// deepgram) so a user who only has google + deepgram gets google.
 export const getDynamicDefaults = (
   getConfiguredProviders: () => { id: string }[],
+  freeModels: string[] = [],
 ): { provider: string | undefined; model: string | undefined } => {
   const keys = getConfiguredProviders();
   const chatKey = keys.find((k) => isChatProvider(k.id));
-  if (!chatKey) return { provider: undefined, model: undefined };
+  if (!chatKey) return freeModels[0] ? { provider: 'opencode', model: freeModels[0] } : { provider: undefined, model: undefined };
 
   const provider = chatKey.id;
   const model = getDefaultModelForProvider(provider) ?? undefined;
   return { provider, model };
 };
 
-// Guidance shown when no chat provider/model can be resolved. Multi-line so the
-// user knows the concrete next steps instead of a dead-end "set up a key".
+// Shown only when no saved chat key AND no opencode Free model could be resolved.
 export const NO_CHAT_PROVIDER_HELP =
-  'No AI chat provider is set up for this chat yet.\n\n' +
+  'No AI chat provider is available for this chat right now.\n\n' +
   'To start chatting:\n' +
-  '• Add a provider key (Google, Anthropic, OpenAI…) in the Crux desktop or web app\n' +
-  '• Then send /provider here to pick it\n' +
+  '• Add a provider key (Google, Anthropic, OpenAI…) in Crux → Settings → Keys, then send /provider here to pick it\n' +
+  '• Or send /provider and pick opencode to use a free model\n' +
   '• /help — list all commands';
