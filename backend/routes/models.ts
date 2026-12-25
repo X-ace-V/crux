@@ -12,6 +12,7 @@ import {
 import { listCatalogProviders, getCatalogProvider, getCatalogChatModels } from '../services/providers/opencodeCatalog.js';
 import { providerLogoUrl } from '../services/providers/providerLogos.js';
 import { authenticate } from '../services/session/opencode.js';
+import { TOOL_KEY_IDS, BACKEND_ONLY_KEY_IDS } from '../config/modelConfig.js';
 import { removeProviderFromAuthJson } from '../services/session/subscriptionAuth.js';
 import { claimBootSession, stopSession, getAnySessionWithClient } from '../services/session/sessionManager.js';
 import { performStart } from './sessions/startSession.js';
@@ -543,7 +544,7 @@ export const saveProviderKeyRoute = async (
   saveProviderKey(id, apiKey.trim(), username);
 
   for (const [, sessionState] of globalState.sessions) {
-    if (sessionState.client) {
+    if (sessionState.client && !TOOL_KEY_IDS.has(id)) {
       try {
         await authenticate(sessionState, id, apiKey.trim());
         log.info(`Authenticated ${id} on session ${sessionState.sessionId}`);
@@ -561,7 +562,7 @@ export const saveProviderKeyRoute = async (
   // the new key. claimBootSession atomically removes it from the adoptable pool
   // (returns nothing once a chat has adopted it), so active sessions are never
   // touched and keep their data; they already got the best-effort auth.set above.
-  const bootSession = claimBootSession();
+  const bootSession = BACKEND_ONLY_KEY_IDS.has(id) ? undefined : claimBootSession();
   if (bootSession) {
     try {
       await stopSession(bootSession.sessionId);
@@ -623,7 +624,7 @@ export const deleteProviderKeyRoute = async (
   // env at spawn, so it'd keep using the deleted key until it respawns. Tear down
   // the UNADOPTED boot only — active chats keep their env — so the next spawn runs
   // key-free. (Mirrors saveProviderKeyRoute's invalidation.)
-  const bootSession = claimBootSession();
+  const bootSession = BACKEND_ONLY_KEY_IDS.has(id) ? undefined : claimBootSession();
   if (bootSession) {
     try {
       await stopSession(bootSession.sessionId);

@@ -23,6 +23,7 @@ import {
   killSessionServer,
 } from './opencode.js';
 import { getAllProviderKeys, KEYLESS_PROVIDERS } from '../storage/apiKeys.js';
+import { TOOL_KEY_IDS } from '../../config/modelConfig.js';
 import { getAllSubscriptionTokens } from '../storage/subscriptions.js';
 import { injectSubscriptionToken } from './subscriptionAuth.js';
 import { isLocalProvider } from '../storage/localEndpoints.js';
@@ -143,7 +144,7 @@ const authenticateSessionProviders = async (
   }
 
   const authenticationResults = await Promise.allSettled(
-    providerKeys.map(async ({ id, apiKey }) => {
+    providerKeys.filter(({ id }) => !TOOL_KEY_IDS.has(id)).map(async ({ id, apiKey }) => {
       await retryWithBackoff(async () => {
         await authenticate(sessionState, id, apiKey);
       }, DEFAULT_RETRY_ATTEMPTS, DEFAULT_RETRY_DELAY_MS);

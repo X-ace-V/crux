@@ -67,6 +67,37 @@ const main = async () => {
     check(`live assist ${provider} ids all in the chat map${unknown.length ? ` (not: ${unknown.join()})` : ''}`, unknown.length === 0);
   }
 
+  // Tool keys (Deepgram STT, Tavily) are not opencode providers: never auth.set; only Deepgram skips the boot respawn.
+  const axios = (await import('axios')).default;
+  axios.defaults.adapter = async (config) => ({ status: 200, statusText: 'OK', data: {}, headers: {}, config }); // no real key probes
+  const { globalState, createSessionState } = await import('../state.js');
+  const { saveProviderKeyRoute, deleteProviderKeyRoute } = await import('../routes/models.js');
+  const authSets: string[] = [];
+  const reply = { code: () => reply, send: (b: unknown) => b } as any;
+  const keyRoute = async (route: 'save' | 'delete', id: string) => {
+    authSets.length = 0;
+    const s = createSessionState(`boot-${id}`, 47820);
+    s.client = { auth: { set: async ({ path: p }: any) => { authSets.push(p.id); } } } as any;
+    globalState.sessions.set(s.sessionId, s);
+    globalState.bootSessionId = s.sessionId;
+    const req = { params: { id }, body: { apiKey: `${id}-key` }, authUser: { slug: 'local' } } as any;
+    await (route === 'save' ? saveProviderKeyRoute(req, reply) : deleteProviderKeyRoute(req, reply));
+    const invalidated = !globalState.sessions.has(s.sessionId);
+    globalState.sessions.delete(s.sessionId);
+    globalState.bootSessionId = null;
+    return { authSet: authSets.includes(id), invalidated };
+  };
+  let r = await keyRoute('save', 'deepgram');
+  check('deepgram key save: no auth.set, boot server kept', !r.authSet && !r.invalidated);
+  r = await keyRoute('delete', 'deepgram');
+  check('deepgram key delete: boot server kept', !r.invalidated);
+  r = await keyRoute('save', 'tavily');
+  check('tavily key save: no auth.set, boot respawns for the plugin env', !r.authSet && r.invalidated);
+  r = await keyRoute('save', 'openai');
+  check('chat key save: auth.set and boot respawn', r.authSet && r.invalidated);
+  r = await keyRoute('delete', 'openai');
+  check('chat key delete: boot respawn', r.invalidated);
+
   fs.rmSync(process.env.CRUX_DATA_DIR!, { recursive: true, force: true });
   if (failed) { console.error(`${failed} api-key check(s) failed`); process.exit(1); }
   console.log('all api-key checks passed');

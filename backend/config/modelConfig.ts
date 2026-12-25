@@ -398,6 +398,13 @@ export const getDefaultModelForProvider = (providerId: string): string | null =>
   return models[0];
 };
 
+// Keys stored for tools, not chat. opencode has no such provider, so they are never
+// auth.set into it. Deepgram is read only by the backend (Live Assist STT), so saving or
+// deleting it must not respawn opencode either; Tavily reaches opencode's web-search
+// plugin through the TAVILY_API_KEY spawn env, so the boot server still respawns for it.
+export const TOOL_KEY_IDS = new Set(['deepgram', 'tavily']);
+export const BACKEND_ONLY_KEY_IDS = new Set(['deepgram']);
+
 // Is this provider usable for chat (i.e. it has models in PROVIDER_MODEL_MAP)?
 // Keys like `deepgram` (speech-to-text) are stored for transcription, not chat,
 // and must never be picked as a chat default.
