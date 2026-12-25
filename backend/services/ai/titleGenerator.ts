@@ -87,7 +87,8 @@ const TITLE_MODELS: Record<string, string> = {
   // (paid Zen models 401 with a CreditsError). Last in TITLE_PROVIDERS, so the
   // loop only reaches it when no direct API-key provider produced a title — i.e.
   // keyless chats (subscriptions / opencode). One opencode key titles them all.
-  opencode: 'deepseek-v4-flash-free',
+  // big-pickle: the long-lived Zen free model, the same one the Free auto-pick prefers (routes/models.ts orderFreeModels).
+  opencode: 'big-pickle',
 };
 
 const TITLE_PROVIDERS = Object.keys(TITLE_MODELS);

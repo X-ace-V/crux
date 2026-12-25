@@ -78,21 +78,32 @@ const VALIDATION_TIMEOUT_MS = 10_000;
 // ALWAYS appears even when no opencode session is running (the live fetch needs a
 // client — and the opencode group is the only menu group that does). opencode marks
 // genuinely-free models with a `-free` suffix, plus the unsuffixed `big-pickle`.
-// shortcut: snapshot of the live keyless list (opencode 1.19.6, 2026-12-25); it goes stale as Zen rotates free models and is only the offline/cold-start fallback, refresh it when it drifts.
+// shortcut: snapshot of the live keyless list (opencode 1.19.6 after its models.dev refresh, 2026-12-25); it goes stale as Zen rotates free models and is only the offline/cold-start fallback, refresh it when it drifts.
 const OPENCODE_FREE_FALLBACK = [
   'big-pickle',
-  'beam-free',
   'deepseek-v4.1-flash-free',
-  'flint-40b-free',
-  'glm-5.3-flash-free',
-  'hy4-flash-free',
   'iceman-free',
-  'inkling-2-small-free',
-  'longcat-2.5-free',
+  'flint-v1.1-free',
   'mimo-v2.6-flash-free',
+  'muse-ember-1.1-free',
+  'hy4-flash-free',
   'nemotron-3.5-lightning-free',
   'nemotron-3.5-super-vl-free',
 ];
+
+// The order every Free auto-pick reads (desktop preselect = freeModels[0], channels = [0]):
+// deprecated models dropped (Zen answers "Model is unavailable" for them), then big-pickle,
+// Zen's long-lived free model, first; the rest keep catalog order. big-pickle goes first
+// because a fresh install's first opencode boot serves its built-in models.dev snapshot,
+// where retired models still read "active" until the refresh lands.
+export const orderFreeModels = (free: string[], deprecated: (id: string) => boolean): string[] => {
+  const live = free.filter((id) => !deprecated(id));
+  return live.includes('big-pickle') ? ['big-pickle', ...live.filter((id) => id !== 'big-pickle')] : live;
+};
+
+// models.dev (opencode's cached models.json) is the only source that flags retired Zen models.
+const isDeprecatedOpencodeModel = (pid: string) => (id: string) => !!getCatalogProvider(pid)?.models[id]?.deprecated;
+const opencodeFreeFallback = () => orderFreeModels(OPENCODE_FREE_FALLBACK, isDeprecatedOpencodeModel('opencode'));
 
 const PROVIDER_NAMES: Record<string, string> = {
   openai: 'Open AI',
@@ -241,7 +252,7 @@ const fetchLiveModelsByProvider = async (): Promise<Record<string, string[]>> =>
 // plus the opencode-go provider. We mirror that live list and flag free models by
 // cost (input===0 && output===0) so the picker can split Free/Paid sections and
 // offer the keyless free models even with no key saved.
-const fetchOpencodeCatalog = async (username?: string): Promise<OpencodeCatalog> => {
+const readOpencodeCatalog = async (username?: string): Promise<OpencodeCatalog> => {
   const session = getAnySessionWithClient();
   // No warm session (e.g. cold start) — serve the last good catalog from cache
   // so the picker still gets the full Zen/Go instead of losing it to the race.
@@ -280,12 +291,23 @@ const fetchOpencodeCatalog = async (username?: string): Promise<OpencodeCatalog>
   }
 };
 
+// The catalog every caller sees (picker + channels): deprecated models removed, Free in auto-pick order.
+const fetchOpencodeCatalog = async (username?: string): Promise<OpencodeCatalog> => {
+  const raw = await readOpencodeCatalog(username);
+  const out: OpencodeCatalog = {};
+  for (const [pid, e] of Object.entries(raw)) {
+    const deprecated = isDeprecatedOpencodeModel(pid);
+    out[pid] = { ...e, models: e.models.filter((id) => !deprecated(id)), free: orderFreeModels(e.free, deprecated) };
+  }
+  return out;
+};
+
 // The keyless opencode Free models, same rule the picker uses: the live catalog's
 // cost-0 models, else the static fallback. Channels default to the first one when
 // no chat key is saved, exactly like the desktop's fresh-install preselect.
 export const getOpencodeFreeModels = async (username?: string | null): Promise<string[]> => {
   const free = (await fetchOpencodeCatalog(username ?? undefined)).opencode?.free;
-  return free?.length ? free : [...OPENCODE_FREE_FALLBACK];
+  return free?.length ? free : opencodeFreeFallback();
 };
 
 // Rich per-model metadata sent to the picker for the hover-card details panel.
@@ -450,8 +472,8 @@ export const getProvidersRoute = async (_req: FastifyRequest, reply: FastifyRepl
       id: 'opencode',
       name: PROVIDER_NAMES.opencode,
       hasKey: hasOpencodeKey,
-      models: [...OPENCODE_FREE_FALLBACK],
-      freeModels: [...OPENCODE_FREE_FALLBACK],
+      models: opencodeFreeFallback(),
+      freeModels: opencodeFreeFallback(),
     });
   }
 

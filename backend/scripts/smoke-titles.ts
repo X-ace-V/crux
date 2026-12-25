@@ -1,4 +1,10 @@
-// Smoke: the no-LLM fallback title keeps short first messages whole and cuts long ones at a word boundary.
+// Smoke: the no-LLM fallback title keeps short first messages whole and cuts long ones at a word boundary,
+// and the Free auto-pick (title model, desktop preselect, channels) skips deprecated models.
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+
+process.env.CRUX_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'crux-smoke-titles-'));
 let failed = 0;
 const check = (name: string, cond: boolean) => {
   console.log(`${cond ? '✓' : '✗ FAIL'} ${name}`);
@@ -16,6 +22,11 @@ const main = async () => {
   check('single huge word hard-sliced', deriveTitleFromMessage('x'.repeat(80)) === 'X' + 'x'.repeat(49));
   check('image-only placeholder → default', deriveTitleFromMessage('[Uploaded 2 images]') === 'New conversation');
   check('empty → default', deriveTitleFromMessage('') === 'New conversation');
+
+  const { orderFreeModels } = await import('../routes/models.js');
+  const dep = (id: string) => id === 'flint-40b-free';
+  check('deprecated first entry never auto-picked', orderFreeModels(['flint-40b-free', 'beam-free', 'big-pickle'], dep)[0] === 'big-pickle');
+  check('deprecated dropped, rest keep order', orderFreeModels(['flint-40b-free', 'beam-free', 'iceman-free'], dep).join() === 'beam-free,iceman-free');
 
   if (failed) { console.error(`${failed} title check(s) failed`); process.exit(1); }
   console.log('title smoke OK');
