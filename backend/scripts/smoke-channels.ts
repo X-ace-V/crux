@@ -305,6 +305,23 @@ const main = async () => {
     check('redaction catches the saved key with .+/ characters', router.redactKeys('token ya29.A0b+cDeF/gHiJkLmN.oPqR rejected', slug) === 'token [redacted] rejected');
     apiKeys.deleteProviderKey('openai', slug);
     apiKeys.deleteProviderKey('xai', slug);
+    const hex40 = '0123456789abcdef0123456789abcdef01234567';
+    check('redaction: secret-named URL params are redacted, other params and the path kept',
+      router.redactKeys(`GET https://api.deepgram.com/v1/listen?api_key=${hex40}&model=nova-3`) === 'GET https://api.deepgram.com/v1/listen?api_key=[redacted]&model=nova-3'
+      && router.redactKeys('https://a.io/cb#access_token=shortish.tok/en') === 'https://a.io/cb#access_token=[redacted]'
+      && router.redactKeys(`https://a.io/x?token=${hex40}`) === 'https://a.io/x?token=[redacted]');
+    check('redaction: a key-like value under any URL param name is redacted', router.redactKeys(`https://a.io/x?q=${hex40}&page=2`) === 'https://a.io/x?q=[redacted]&page=2');
+    check('redaction: a URL stops at , ) and quotes, so a key after it is caught',
+      router.redactKeys(`url=https://a/v1,key=${hex40}`) === 'url=https://a/v1,key=[redacted]'
+      && router.redactKeys(`"https://a/v1" ${hex40}`) === '"https://a/v1" [redacted]'
+      && keep('(billing: https://opencode.ai/workspace/wrk_01JABCDEFGHJKMNPQRSTVWXYZ12/billing)'));
+    apiKeys.saveProviderKey('openai', 'lm-studio', slug);
+    apiKeys.saveProviderKey('xai', 'my-local-endpoint', slug);
+    check('redaction: short saved placeholder keys do not blank out ordinary words', keep('Open lm-studio and my-local-endpoint, then load a model'));
+    apiKeys.saveProviderKey('openai', 'ab12cd34ef56gh78', slug);
+    check('redaction: a saved 16-char key with a digit is still redacted', router.redactKeys('bad ab12cd34ef56gh78!', slug) === 'bad [redacted]!');
+    apiKeys.deleteProviderKey('openai', slug);
+    apiKeys.deleteProviderKey('xai', slug);
     st.turnError = "The model didn't respond. Last error: Unable to connect";
     await router.onSessionIdle(st);
     check('no-progress stall reaches the chat too', replies.length === 2 && /didn't respond/.test(replies[1]));

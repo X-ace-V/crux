@@ -299,16 +299,30 @@ const onSessionIdleInner = async (
 // Known key prefixes (OpenAI/Anthropic/OpenRouter/Zen sk-, Google, xAI, Groq, Tavily, GitHub/Copilot tokens), redacted anywhere.
 const KEY_PREFIXED = /\b(?:sk-|AIza|xai-|gsk_|tvly-|gh[opsu]_)[\w-]{8,}/g;
 // Unprefixed keys (e.g. Deepgram's 40 hex): 24+ chars mixing letters and digits with a 20+ char
-// alphanumeric run, so dated ids like claude-haiku-4-5-20251001 stay. Not applied inside URLs.
+// alphanumeric run, so dated ids like claude-haiku-4-5-20251001 stay. Not applied to URL paths.
 const KEY_LIKE = /\b(?=[\w-]*\d)(?=[\w-]*[A-Za-z])(?=[\w-]*[A-Za-z0-9]{20})[\w-]{24,}/g;
+// A URL ends at whitespace or a common delimiter, so `url=https://a/v1,key=...` leaves the key outside it.
+const URL_RE = /(https?:\/\/[^\s,)"'<>]+)/;
+const SECRET_PARAM = /key|token|secret|auth|sig|pass|pwd|credential/i;
+// URL paths are kept (the Zen billing link's wrk_ id); query/fragment values are redacted when the
+// param name is secret-like or the value looks like a key.
+const redactUrl = (url: string): string => {
+  const q = url.search(/[?#]/);
+  if (q < 0) return url;
+  return url.slice(0, q) + url.slice(q).replace(/([?&#;][^=&#;]*=)([^&#;]*)/g, (_m, name: string, value: string) =>
+    name + (value && SECRET_PARAM.test(name) ? '[redacted]' : value.replace(KEY_LIKE, '[redacted]')));
+};
+// Saved values that look like secrets (16+ chars with a digit, or 24+): placeholders such as
+// `lm-studio` or `ollama` saved for local endpoints must not blank out ordinary words.
+const looksLikeSecret = (v: string): boolean => v.length >= 24 || (v.length >= 16 && /\d/.test(v));
 // The user's saved key values are redacted verbatim: catches keys with no digits or with .+/ characters.
 export const redactKeys = (text: string, username?: string | null): string => {
   for (const { apiKey } of username ? getAllProviderKeys(username) : []) {
-    if (apiKey.length >= 8) text = text.split(apiKey).join('[redacted]');
+    if (looksLikeSecret(apiKey)) text = text.split(apiKey).join('[redacted]');
   }
   return text.replace(KEY_PREFIXED, '[redacted]')
-    .split(/(https?:\/\/\S+)/)
-    .map((part, i) => (i % 2 ? part : part.replace(KEY_LIKE, '[redacted]')))
+    .split(URL_RE)
+    .map((part, i) => (i % 2 ? redactUrl(part) : part.replace(KEY_LIKE, '[redacted]')))
     .join('');
 };
 
