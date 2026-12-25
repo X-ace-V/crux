@@ -11,10 +11,9 @@ import {
   getSession as smGetSession,
   canCreateNewSession,
 } from '../services/session/sessionManager.js';
+import { applyProviderKey } from '../services/session/providerKeys.js';
 import { startEventListener } from '../listeners/index.js';
 import { armNoProgressWatchdog } from '../listeners/sessionHandlers.js';
-import { authenticate } from '../services/session/opencode.js';
-import { connectMcpIfNeeded } from '../services/mcp/sessionMcp.js';
 import {
   createSession as dbCreateSession,
   addMessages,
@@ -306,28 +305,6 @@ export const formatTurnError = (raw: string, provider: string): string => {
   const text = redactKeys(raw.split('\n')[0].trim()).slice(0, ERROR_MESSAGE_TRUNCATE_LENGTH);
   const { userMessage } = classifyPromptError(text, provider);
   return userMessage.includes(text) ? userMessage : `${userMessage}\n${text}`;
-};
-
-// opencode loads provider keys once per instance, so a key saved after the
-// server started only applies after auth.set + instance.dispose. dispose also
-// ends the event stream and drops MCPs added at runtime, so both are restored.
-export const applyProviderKey = async (s: SessionState, provider: string, apiKey: string): Promise<void> => {
-  if (s.liveKeys?.get(provider) === apiKey) return;
-  try {
-    await authenticate(s, provider, apiKey);
-    await s.client!.instance.dispose();
-    (s.liveKeys ??= new Map()).set(provider, apiKey);
-    void startEventListener(s); // the old event stream goes silent after dispose
-  } catch (err) {
-    log.error(`Applying the ${provider} key failed:`, err);
-    return;
-  }
-  const mcps = [...s.activeMcpIds];
-  s.activeMcpIds.clear();
-  s.connectedMcpIds.clear();
-  for (const id of mcps) {
-    await connectMcpIfNeeded(s, id).catch((err) => log.warn(`Reconnecting MCP ${id} after key change failed:`, err));
-  }
 };
 
 // ── Internal Pipeline ──

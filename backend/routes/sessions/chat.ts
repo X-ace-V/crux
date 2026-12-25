@@ -19,7 +19,6 @@ import { isSubscriptionConnected } from '../../services/storage/subscriptions.js
 import { isLocalProvider, getLocalEndpoint } from '../../services/storage/localEndpoints.js';
 import { hasCustomPlugins } from '../../services/plugins/customPlugins.js';
 import { isLocalEndpointReachable } from '../../services/providers/localModels.js';
-import { authenticate } from '../../services/session/opencode.js';
 import {
   getSession as smGetSession,
   claimBootSession,
@@ -27,6 +26,7 @@ import {
   createSession as smCreateSession,
   canCreateNewSession,
 } from '../../services/session/sessionManager.js';
+import { applyProviderKey } from '../../services/session/providerKeys.js';
 import { startEventListener } from '../../listeners/index.js';
 import { handleSessionIdle, armNoProgressWatchdog } from '../../listeners/sessionHandlers.js';
 import { resolveAllBashApprovals } from '../../listeners/bashApproval.js';
@@ -551,14 +551,9 @@ export const chatRoute = async (req: FastifyRequest<{ Body: ChatBody }>, reply: 
     return reply.code(503).send({ error: 'OpenCode server is starting up. Please try again in a moment.' });
   }
 
+  // A key saved after this server started needs an instance reset to load (no-op once live).
   const providerKey = getProviderKey(provider, chatSlug);
-  if (providerKey && activeState.client) {
-    try {
-      await authenticate(activeState, provider, providerKey);
-    } catch (err) {
-      log.error(`Failed to authenticate ${provider}:`, err);
-    }
-  }
+  if (providerKey) await applyProviderKey(activeState, provider, providerKey);
 
   try {
     let session = await getSession(sessionId);

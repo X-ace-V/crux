@@ -305,21 +305,35 @@ const main = async () => {
   // ── A key saved after the server started is applied by resetting the opencode instance ──
   {
     const { createSessionState } = await import('../state.js');
+    const { applyProviderKey } = await import('../services/session/providerKeys.js');
     const calls: string[] = [];
+    let busyPolls = 0;
     const ks = createSessionState('channel-smoke-key', 0);
     ks.client = {
+      session: { status: async () => { calls.push('status'); return { data: busyPolls-- > 0 ? { s: { type: 'busy' } } : {} }; } },
       auth: { set: async () => { calls.push('auth.set'); } },
       instance: { dispose: async () => { calls.push('dispose'); } },
       event: { subscribe: async () => { calls.push('subscribe'); return { stream: (async function* () {})() }; } },
+      mcp: { connect: async () => { calls.push('mcp.connect'); return { data: true }; } },
     } as any;
     ks.liveKeys = new Map([['google', 'k1']]);
-    await router.applyProviderKey(ks, 'google', 'k1');
+    await applyProviderKey(ks, 'google', 'k1');
     check('a key loaded at spawn is not re-applied', calls.length === 0);
-    await router.applyProviderKey(ks, 'google', 'k2');
+    await applyProviderKey(ks, 'google', 'k2');
     await sleep(50);
-    check('a newly saved key: auth.set, then instance reset, then events resubscribed', calls.join() === 'auth.set,dispose,subscribe');
-    await router.applyProviderKey(ks, 'google', 'k2');
-    check('the same key is applied only once', calls.length === 3);
+    check('a newly saved key: auth.set, then instance reset, then events resubscribed', calls.join() === 'status,auth.set,dispose,subscribe');
+    await applyProviderKey(ks, 'google', 'k2');
+    check('the same key is applied only once', calls.length === 4);
+    calls.length = 0;
+    busyPolls = 1;
+    await applyProviderKey(ks, 'google', 'k3');
+    await sleep(50);
+    check('a running reply is never cut off: the reset waits for the server to go idle', calls.join() === 'status,status,auth.set,dispose,subscribe');
+    calls.length = 0;
+    ks.activeMcpIds.add('smoke-mcp');
+    await applyProviderKey(ks, 'google', 'k4');
+    await sleep(50);
+    check('MCPs dropped by the reset are reconnected before events are resubscribed', calls.join() === 'status,auth.set,dispose,mcp.connect,subscribe' && ks.connectedMcpIds.has('smoke-mcp'));
   }
   router.removeAdapter(router.LOCAL_OWNER, 'discord');
 
