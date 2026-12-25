@@ -11,7 +11,7 @@ import path from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
 import { buildMCPConfig } from '../mcp/mcp.js';
 import { buildUserPluginUrls } from '../plugins/customPlugins.js';
-import { buildProviderModelConfig } from '../../config/modelConfig.js';
+import { buildProviderModelConfig, getOpencodeDefaultModel } from '../../config/modelConfig.js';
 import { getAllProviderKeys } from '../storage/apiKeys.js';
 import { catalogEnvVar } from '../providers/opencodeCatalog.js';
 import { getConnectedSubscriptionIds } from '../storage/subscriptions.js';
@@ -145,6 +145,7 @@ const buildFullModeConfig = async (cwd: string, username?: string | null, gateBa
   },
   plugin: [CUSTOM_PLUGIN_URL, ...buildUserPluginUrls(username)],
   mcp: await buildMCPConfig(),
+  model: getOpencodeDefaultModel(getAllProviderKeys(username || undefined)),
   provider: buildProviderModelConfig(username || undefined),
   agent: buildAgentConfig(cwd),
   experimental: { mcp_timeout: OPENCODE_EXPERIMENTAL_MCP_TIMEOUT_MS },
@@ -176,6 +177,7 @@ const buildSandboxModeConfig = async (cwd: string, username?: string | null, gat
   },
   plugin: [CUSTOM_PLUGIN_URL, ...buildUserPluginUrls(username)],
   mcp: await buildMCPConfig(),
+  model: getOpencodeDefaultModel(getAllProviderKeys(username || undefined)),
   provider: buildProviderModelConfig(username || undefined),
   agent: buildAgentConfig(cwd),
   experimental: { mcp_timeout: OPENCODE_EXPERIMENTAL_MCP_TIMEOUT_MS },

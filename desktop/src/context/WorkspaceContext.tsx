@@ -488,13 +488,13 @@ export const WorkspaceProvider = ({ children }: WorkspaceProviderProps) => {
           const MODEL_NAME_MIGRATIONS: Record<string, string> = {
             'claude-sonnet-4':                'claude-sonnet-4-6',
             'claude-opus-4':                  'claude-opus-4-8',
-            'claude-opus-4.5':                'claude-opus-4-5',
+            'claude-opus-4.5':                'claude-opus-4-6',
             // Grok models retired May 15, 2026 → their official redirect targets.
             'grok-4-fast':                    'grok-4.3',
             'grok-4.1-fast':                  'grok-4.3',
             'grok-4-fast-reasoning':          'grok-4.3',
             'grok-4-fast-non-reasoning':      'grok-4.3',
-            'grok-code-fast-1':               'grok-build-0.1',
+            'grok-code-fast-1':               'grok-4.3',
             // Gemini previews retired Mar/May 2026 → current stable lines.
             'gemini-3-pro-preview':           'gemini-3.1-pro-preview',
             'gemini-3.1-flash-lite-preview':  'gemini-3.1-flash-lite',

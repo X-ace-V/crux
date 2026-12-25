@@ -82,35 +82,8 @@ const MODEL_CONFIGS: Record<string, ModelConfig> = {
     options: {}, tool_call: true, reasoning: true, attachment: true, temperature: true,
     limit: { context: 500000, output: 65536 },
   },
-  // xAI Grok Build 0.1 — agentic coding model (May 2026), not yet in the SDK's
-  // built-in list. 256K context, accepts text + image input. Listed for both the
-  // native xAI provider and the OpenRouter passthrough.
-  'grok-build-0.1': {
-    options: {},
-    tool_call: true,
-    reasoning: true,
-    attachment: true,
-    temperature: true,
-    limit: { context: 262144, output: 131072 },
-  },
-  'x-ai/grok-build-0.1': {
-    options: {},
-    tool_call: true,
-    reasoning: true,
-    attachment: true,
-    temperature: true,
-    limit: { context: 262144, output: 131072 },
-  },
   // xAI Grok 4.20 multi-agent — parallel-agent variant (2M context). Effort maps to
-  // agent count (low/med = 4, high/xhigh = 16). Listed native + OpenRouter.
-  'grok-4.20-multi-agent': {
-    options: {},
-    tool_call: true,
-    reasoning: true,
-    attachment: true,
-    temperature: true,
-    limit: { context: 2097152, output: 65536 },
-  },
+  // agent count (low/med = 4, high/xhigh = 16). OpenRouter only (xAI's native id is now dated).
   'x-ai/grok-4.20-multi-agent': {
     options: {},
     tool_call: true,
@@ -118,14 +91,6 @@ const MODEL_CONFIGS: Record<string, ModelConfig> = {
     attachment: true,
     temperature: true,
     limit: { context: 2097152, output: 65536 },
-  },
-  // Moonshot Kimi K2 Thinking — dedicated reasoning model (256K context).
-  'moonshotai/kimi-k2-thinking': {
-    options: {},
-    tool_call: true,
-    reasoning: true,
-    temperature: true,
-    limit: { context: 262144, output: 32768 },
   },
   // Moonshot Kimi K2.7 Code — coding-focused (256K context). Per the OpenRouter
   // model card: text+image input, tool calling + reasoning, temperature.
@@ -147,19 +112,6 @@ const MODEL_CONFIGS: Record<string, ModelConfig> = {
     attachment: false,
     temperature: false,
     limit: { context: 1000000, output: 32768 },
-  },
-  // entry. Adaptive-thinking only and rejects sampling params, so temperature
-  // is disabled (same request surface as Opus 4.7/4.8).
-  // Anthropic Opus -fast — OpenRouter priority/throughput routing variants of the
-  // base Opus models (same 1M-context capabilities), not in the SDK's built-in list.
-  // Opus 4.7+ rejects non-default temperature, so temperature is disabled.
-  'anthropic/claude-opus-4.8-fast': {
-    options: {},
-    tool_call: true,
-    reasoning: true,
-    attachment: true,
-    temperature: false,
-    limit: { context: 1048576, output: 65536 },
   },
   // Claude Fable 5 — Anthropic's newest flagship (Mythos-class, a tier above Opus).
   // Brand new, so not in the bundled opencode's built-in catalog; declare it
@@ -203,14 +155,6 @@ const MODEL_CONFIGS: Record<string, ModelConfig> = {
     temperature: false,
     limit: { context: 1048576, output: 131072 },
   },
-  'anthropic/claude-opus-4.7-fast': {
-    options: {},
-    tool_call: true,
-    reasoning: true,
-    attachment: true,
-    temperature: false,
-    limit: { context: 1048576, output: 65536 },
-  },
   // Qwen 3.7 / 3.6 family (Apr–May 2026). Mirrors the qwen3.5 entries below;
   // max tiers are 1M / text-focused, dense + flash/plus tiers are multimodal.
   'qwen/qwen3.7-max': {
@@ -219,13 +163,6 @@ const MODEL_CONFIGS: Record<string, ModelConfig> = {
     reasoning: true,
     temperature: true,
     limit: { context: 1048576, output: 32768 },
-  },
-  'qwen/qwen3.6-max-preview': {
-    options: {},
-    tool_call: true,
-    reasoning: true,
-    temperature: true,
-    limit: { context: 262144, output: 32768 },
   },
   'qwen/qwen3.6-plus': {
     options: {},
@@ -301,9 +238,12 @@ const MODEL_CONFIGS: Record<string, ModelConfig> = {
   },
 };
 
+// Every id must resolve in the bundled opencode after its models.dev refresh (`opencode models <provider>`):
+// opencode drops deprecated ids and an id unknown upstream fails at the API, even when declared in MODEL_CONFIGS.
+// The first id is the default when a key is added, so it must also be in opencode's built-in snapshot.
 export const PROVIDER_MODEL_MAP: Record<string, string[]> = {
   google: [
-    'gemini-3.5-flash',
+    'gemini-3.8-flash',
     'gemini-3.1-pro-preview', 'gemini-3-flash-preview', 'gemini-3.1-flash-lite',
   ],
   anthropic: [
@@ -312,21 +252,15 @@ export const PROVIDER_MODEL_MAP: Record<string, string[]> = {
     'claude-sonnet-5',
     'claude-opus-4-7',
     'claude-opus-4-6', 'claude-sonnet-4-6',
-    'claude-opus-4-5', 'claude-sonnet-4-5', 'claude-haiku-4-5',
-    'claude-opus-4-1',
-    'claude-sonnet-4-0', 'claude-opus-4-0',
+    'claude-haiku-4-5',
   ],
   openai: [
     'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna',
     'gpt-5.5', 'gpt-5.5-pro',
-    'gpt-5.4', 'gpt-5.4-pro', 'gpt-5.4-mini', 'gpt-5.4-nano',
-    'gpt-5.3-codex',
-    'gpt-5', 'gpt-5-mini', 'gpt-5-nano',
+    'gpt-5.4', 'gpt-5.4-pro', 'gpt-5.4-mini',
   ],
   xai: [
-    'grok-4.5', 'grok-4.3', 'grok-build-0.1',
-    'grok-4.20', 'grok-4.20-multi-agent',
-    'grok-4', 'grok-3-mini',
+    'grok-4.5', 'grok-4.3',
   ],
   // GitHub Copilot subscription (OAuth). opencode's Copilot catalog is DYNAMIC
   // (fetched from the Copilot API post-auth): the models appear in /config/providers
@@ -350,22 +284,21 @@ export const PROVIDER_MODEL_MAP: Record<string, string[]> = {
     'openai/gpt-5.6-luna', 'openai/gpt-5.6-luna-pro',
     'openai/gpt-5.5-pro', 'openai/gpt-5.5',
     'openai/gpt-5.4-pro', 'openai/gpt-5.4', 'openai/gpt-5.4-mini', 'openai/gpt-5.4-nano',
-    'openai/gpt-5.3-codex', 'openai/gpt-5.3-chat',
-    'openai/gpt-5.2-chat',
-    'openai/gpt-5', 'openai/gpt-5-mini', 'openai/gpt-5-nano',
+    'openai/gpt-5.3-codex',
+    'openai/gpt-5-mini',
     'google/gemini-3.5-flash',
     'google/gemini-3.1-flash-lite', 'google/gemini-3.1-pro-preview', 'google/gemini-3-flash-preview',
     'anthropic/claude-fable-5',
-    'anthropic/claude-opus-4.8', 'anthropic/claude-opus-4.8-fast',
+    'anthropic/claude-opus-4.8',
     'anthropic/claude-sonnet-5',
-    'anthropic/claude-opus-4.7', 'anthropic/claude-opus-4.7-fast',
+    'anthropic/claude-opus-4.7',
     'anthropic/claude-sonnet-4.6', 'anthropic/claude-opus-4.6', 'anthropic/claude-opus-4.5',
     'anthropic/claude-haiku-4.5', 'anthropic/claude-sonnet-4.5',
-    'x-ai/grok-4.5', 'x-ai/grok-4.3', 'x-ai/grok-build-0.1', 'x-ai/grok-4.20', 'x-ai/grok-4.20-multi-agent', 'x-ai/grok-4',
+    'x-ai/grok-4.5', 'x-ai/grok-4.3', 'x-ai/grok-4.20', 'x-ai/grok-4.20-multi-agent',
     'deepseek/deepseek-v4-pro', 'deepseek/deepseek-v4-flash', 'deepseek/deepseek-v3.2',
-    'z-ai/glm-5.2', 'z-ai/glm-5.1', 'z-ai/glm-5v-turbo', 'z-ai/glm-5-turbo', 'z-ai/glm-5', 'z-ai/glm-4.7',
-    'moonshotai/kimi-k2.7-code', 'moonshotai/kimi-k2.6', 'moonshotai/kimi-k2.5', 'moonshotai/kimi-k2-thinking',
-    'qwen/qwen3.7-max', 'qwen/qwen3.6-max-preview', 'qwen/qwen3.6-plus', 'qwen/qwen3.6-flash',
+    'z-ai/glm-5.2', 'z-ai/glm-5.1', 'z-ai/glm-5v-turbo', 'z-ai/glm-5', 'z-ai/glm-4.7',
+    'moonshotai/kimi-k2.7-code', 'moonshotai/kimi-k2.6',
+    'qwen/qwen3.7-max', 'qwen/qwen3.6-plus', 'qwen/qwen3.6-flash',
     'qwen/qwen3.6-27b', 'qwen/qwen3.6-35b-a3b',
     'qwen/qwen3.5-9b', 'qwen/qwen3.5-35b-a3b', 'qwen/qwen3.5-27b',
     'qwen/qwen3.5-122b-a10b', 'qwen/qwen3.5-plus-02-15', 'qwen/qwen3.5-397b-a17b',
@@ -495,6 +428,15 @@ export const getDynamicDefaults = (
   const provider = chatKey.id;
   const model = getDefaultModelForProvider(provider) ?? undefined;
   return { provider, model };
+};
+
+// opencode's top-level `model`: what it uses for any prompt sent without one (our noReply
+// context injections, which a running turn can pick up and answer). Unset, opencode falls
+// back to the first provider in our config, e.g. google with no Google key ("API key is missing").
+// big-pickle: Zen's long-lived keyless model, the same one the Free auto-pick prefers.
+export const getOpencodeDefaultModel = (keys: { id: string }[]): string => {
+  const { provider, model } = getDynamicDefaults(() => keys, ['big-pickle']);
+  return `${provider}/${model}`;
 };
 
 // Shown only when no saved chat key AND no opencode Free model could be resolved.

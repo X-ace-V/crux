@@ -38,6 +38,21 @@ const main = async () => {
   check('new key readable', keys.getProviderKey('anthropic', 'local') === 'sk-ant-new');
   check('all keys listed', keys.getAllProviderKeys('local').map((k) => k.id).sort().join() === 'anthropic,openai,xai');
 
+  // Model-less opencode prompts must never land on a provider without a key (Google "API key is missing").
+  const { getOpencodeDefaultModel, PROVIDER_MODEL_MAP } = await import('../config/modelConfig.js');
+  check('no keys: opencode default model is the keyless Free model', getOpencodeDefaultModel([]) === 'opencode/big-pickle');
+  check('non-chat key only: opencode default model stays Free', getOpencodeDefaultModel([{ id: 'deepgram' }]) === 'opencode/big-pickle');
+  check('google key: opencode default model is the google default', getOpencodeDefaultModel([{ id: 'google' }]) === `google/${PROVIDER_MODEL_MAP.google[0]}`);
+  // Defaults verified to resolve in bundled opencode 1.19.6, built-in snapshot AND after the models.dev refresh
+  // (`opencode models <provider>`, scratch HOME). Changing a default means re-verifying it and updating this list.
+  const VERIFIED_DEFAULTS: Record<string, string> = {
+    google: 'gemini-3.8-flash', anthropic: 'claude-fable-5', openai: 'gpt-5.6-sol', xai: 'grok-4.5',
+    'github-copilot': 'claude-sonnet-4.6', openrouter: 'openrouter/fusion',
+  };
+  for (const [provider, models] of Object.entries(PROVIDER_MODEL_MAP)) {
+    check(`${provider} default ${models[0]} is a verified model`, VERIFIED_DEFAULTS[provider] === models[0]);
+  }
+
   fs.rmSync(process.env.CRUX_DATA_DIR!, { recursive: true, force: true });
   if (failed) { console.error(`${failed} api-key check(s) failed`); process.exit(1); }
   console.log('all api-key checks passed');
