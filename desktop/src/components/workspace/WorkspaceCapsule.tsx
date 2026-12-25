@@ -25,7 +25,6 @@ import FramerDarkIcon from '../../assets/framer-dark.svg';
 import RemotionIcon from '../../assets/remotion.png';
 import BuildIcon from '../../assets/build.svg';
 import PlanIcon from '../../assets/plan.svg';
-import ChromeIcon from '../../assets/chrome.svg';
 import ComputerUseIcon from '../../assets/computer-use.svg';
 import PlaywrightIcon from '../../assets/playwright.svg';
 
@@ -52,7 +51,6 @@ export const MCP_ICONS: Record<string, { light: string; dark: string; bg?: strin
   excalidraw: { light: ExcalidrawIcon, dark: ExcalidrawIcon },
   framer: { light: FramerDarkIcon, dark: FramerIcon },
   remotion: { light: RemotionIcon, dark: RemotionIcon },
-  'chrome-browser': { light: ChromeIcon, dark: ChromeIcon },
   'computer-use': { light: ComputerUseIcon, dark: ComputerUseIcon },
   playwright: { light: PlaywrightIcon, dark: PlaywrightIcon },
 };

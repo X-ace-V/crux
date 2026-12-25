@@ -201,29 +201,9 @@ const overlayContentProtection = process.env.CRUX_SHOW_OVERLAY !== '1';
 let backendPort = null;
 let backendStartError = null;
 
-// ── Deep link (crux://) ──
-// The browser extension opens `crux://open` when the user clicks "Open Crux"
-// in its companion banner. The OS routes it here — our job is to bring the
-// main window to the front. If the app isn't running, OS launches us with
-// the URL as argv[1] (Windows/Linux) or via `open-url` (macOS) after whenReady.
-const CRUX_PROTOCOL = 'crux';
-
-// Windows/Linux dev: Electron needs execPath + the script path so reopening
-// via the OS finds our app instead of failing. Packaged builds just register
-// the app itself.
-if (process.defaultApp) {
-  if (process.argv.length >= 2) {
-    app.setAsDefaultProtocolClient(CRUX_PROTOCOL, process.execPath, [path.resolve(process.argv[1])]);
-  }
-} else {
-  app.setAsDefaultProtocolClient(CRUX_PROTOCOL);
-}
-
-// Single-instance lock — without this, launching the app a second time
-// (which is what the OS does when it hits a crux:// URL) would spawn a new
-// process competing for the backend port. The lock makes the second process
-// exit immediately and forwards its argv to the running instance via the
-// `second-instance` event.
+// Single-instance lock — without this, launching the app a second time would
+// spawn a new process competing for the backend port. The lock makes the second
+// process exit immediately and fires `second-instance` in the running one.
 const gotSingleInstanceLock = app.requestSingleInstanceLock();
 if (!gotSingleInstanceLock) {
   app.quit();
@@ -395,95 +375,7 @@ const showOverlayFromBackground = async () => {
 // session the user was on in the overlay instead of a blank new chat.
 let pendingMainSessionRoute = null;
 
-const handleDeepLink = (url) => {
-  // For crux://open the action is just "foreground the app". crux://pair?id=…
-  // forwards the extension's pairing request into the consent + approve flow.
-  if (!url || !url.startsWith(`${CRUX_PROTOCOL}://`)) return;
-  focusMainWindow();
-
-  let parsed;
-  try {
-    parsed = new URL(url);
-  } catch {
-    return;
-  }
-
-  // Electron's URL parser puts `pair` / `open` in hostname for crux://pair
-  // and in pathname for crux:///pair depending on the format. Accept both.
-  const action = parsed.hostname || parsed.pathname.replace(/^\/+/, '');
-  if (action === 'pair') {
-    const pairingId = parsed.searchParams.get('id');
-    if (pairingId) {
-      // Fire-and-forget — the handler owns all its UX (dialogs, fetch, result
-      // messaging). We don't want to block the event loop.
-      handleExtensionPairRequest(pairingId).catch((err) => {
-        console.warn('[pair] unhandled pairing error:', err?.message || err);
-      });
-    }
-    return;
-  }
-};
-
-// Same shape the backend accepts (backend/auth/extensionToken.ts PAIR_ID_RE).
-const PAIR_ID_RE = /^[A-Za-z0-9_-]{32,128}$/;
-
-// One pairing prompt at a time: any page can fire crux://pair, so repeats while
-// a prompt (or its approve request) is open are dropped instead of stacking dialogs.
-let pairPromptOpen = false;
-
-async function handleExtensionPairRequest(pairingId) {
-  if (!PAIR_ID_RE.test(pairingId) || pairPromptOpen) return;
-  pairPromptOpen = true;
-  try {
-    await promptAndApprovePairing(pairingId);
-  } finally {
-    pairPromptOpen = false;
-  }
-}
-
-async function promptAndApprovePairing(pairingId) {
-  // Any website can fire crux://pair, so the user must explicitly approve every
-  // time. The backend only hands the token to our pinned extension origin.
-  const consent = await dialog.showMessageBox(mainWindow || undefined, {
-    type: 'question',
-    title: 'Connect Crux Chrome extension?',
-    message: 'Allow the Crux Chrome extension to use this app',
-    detail: 'Only click Connect if you just clicked Connect in the extension. Cancel if you did not expect this prompt.',
-    buttons: ['Connect', 'Cancel'],
-    defaultId: 0,
-    cancelId: 1,
-  });
-  if (consent.response !== 0) return;
-
-  try {
-    const res = await fetch(`http://127.0.0.1:${getBackendPort()}/api/extension/pair/approve`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${getLocalToken()}`,
-      },
-      body: JSON.stringify({ id: pairingId }),
-    });
-    if (!res.ok) {
-      const body = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
-      throw new Error(body?.error || `HTTP ${res.status}`);
-    }
-  } catch (err) {
-    dialog.showErrorBox('Pairing failed', err?.message || String(err));
-  }
-}
-
-app.on('second-instance', (_event, commandLine) => {
-  const url = commandLine.find((arg) => typeof arg === 'string' && arg.startsWith(`${CRUX_PROTOCOL}://`));
-  if (url) handleDeepLink(url);
-  else focusMainWindow();
-});
-
-// macOS delivers custom-protocol launches through open-url instead of argv.
-app.on('open-url', (event, url) => {
-  event.preventDefault();
-  handleDeepLink(url);
-});
+app.on('second-instance', () => focusMainWindow());
 
 function setupApplicationMenu() {
   if (isMac) {

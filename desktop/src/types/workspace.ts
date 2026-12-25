@@ -407,7 +407,6 @@ export interface MCPInfo {
   id: string;
   name: string;
   connected: boolean;
-  requiresExtension?: boolean;
   setupInstructions?: string;
   isCustom?: boolean;
   available?: boolean;
@@ -430,7 +429,6 @@ export interface MCPFullInfo {
   connected: boolean;
   authType: MCPAuthType;
   enabled: boolean;
-  requiresExtension?: boolean;
   setupInstructions?: string;
   isCustom?: boolean;
   // Custom MCP whose saved headers/env can't be decrypted (ENCRYPTION_KEY changed).

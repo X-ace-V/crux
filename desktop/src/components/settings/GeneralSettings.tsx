@@ -3,7 +3,6 @@
 import { useState, useRef, useEffect, memo, useCallback } from "react";
 import { createPortal } from "react-dom";
 import { getSettingsProfile, saveSettingsProfile } from "../../api/settingsProfileApi";
-import api from "../../api/axiosClient";
 import { useSettingsResource, mutateResource } from "../../lib/settingsCache";
 import useIsMobile from "../../hooks/useIsMobile";
 import { AVATAR_OPTIONS, getAvatarGif, getStoredAvatar, setStoredAvatar } from "../../utils/avatarRegistry";
@@ -172,20 +171,6 @@ const GeneralSettings = () => {
   >("idle");
   const [updateCheckError, setUpdateCheckError] = useState("");
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  // null until the backend answers; the section only shows while an extension is paired.
-  const [extensionPaired, setExtensionPaired] = useState<boolean | null>(null);
-
-  useEffect(() => {
-    api.get<{ paired: boolean }>("/extension/pair").then(({ data }) => setExtensionPaired(data.paired)).catch(() => {});
-  }, []);
-
-  const handleDisconnectExtension = useCallback(async () => {
-    try {
-      const { data } = await api.delete<{ paired: boolean }>("/extension/pair");
-      setExtensionPaired(data.paired);
-    } catch { /* keep showing the button so the user can retry */ }
-  }, []);
-
   // Seed the editable fields from the cached profile when it arrives. Seed only
   // once per mount so a background revalidate can't overwrite in-progress edits.
   useEffect(() => {
@@ -482,27 +467,6 @@ const GeneralSettings = () => {
                   backgroundMode ? 'translate-x-4' : 'translate-x-0'
                 }`}
               />
-            </button>
-          </div>
-        </div>
-      )}
-
-      {extensionPaired && (
-        <div className="mt-8 pt-6 border-t border-[#e0e0e0] dark:border-dark-sidebar-stroke">
-          <div className="flex items-center justify-between">
-            <div className="pr-4">
-              <h3 className="text-sm font-medium text-light-text-primary dark:text-white font-family-satoshi">
-                Browser extension
-              </h3>
-              <p className="text-xs text-light-text-secondary dark:text-dark-text-secondary font-family-satoshi mt-0.5">
-                The Crux Chrome extension is connected to this app.
-              </p>
-            </div>
-            <button
-              onClick={handleDisconnectExtension}
-              className="px-5 py-1.5 rounded-lg text-xs font-medium font-family-satoshi cursor-pointer transition-colors shrink-0 border border-light-sidebar-stroke dark:border-dark-sidebar-stroke text-light-text-primary dark:text-white hover:bg-[#e0e0e0] dark:hover:bg-[#2a2a2a]"
-            >
-              Disconnect browser extension
             </button>
           </div>
         </div>

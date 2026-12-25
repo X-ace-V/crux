@@ -343,32 +343,6 @@ export const recheckGoogleCapabilities = async (): Promise<{ capabilities: Recor
   return data;
 };
 
-/**
- * Treats any bridge error as "disconnected" so polling code can stay
- * optimistic and recover automatically when the bridge comes back.
- */
-export interface ChromeBrowserLock {
-  owner: 'desktop' | 'extension';
-  sessionId: string;
-  label: string;
-}
-
-export interface ChromeBridgeHealth {
-  bridgeRunning?: boolean;
-  extensionConnected: boolean;
-  /** Current browser-control lock holder, or null when the browser is free. */
-  lock?: ChromeBrowserLock | null;
-}
-
-export const checkChromeBridgeHealth = async (): Promise<ChromeBridgeHealth> => {
-  try {
-    const { data } = await api.get('/mcp/chrome-browser/health');
-    return data;
-  } catch {
-    return { extensionConnected: false, lock: null };
-  }
-};
-
 // Custom MCPs
 
 export const addCustomMCPApi = async (data: AddCustomMCPRequest): Promise<CustomMCPSaveResult> => {

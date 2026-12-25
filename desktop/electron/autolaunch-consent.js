@@ -54,7 +54,7 @@ export const maybePromptAutoLaunch = async ({ parentWindow } = {}) => {
     type: 'question',
     title: 'Launch Crux at startup?',
     message: 'Start Crux automatically when you log in',
-    detail: 'Crux works best when its local backend is running in the background. That way the browser extension and channel bots respond instantly.\n\nYou can change this later from the app menu.',
+    detail: 'Crux works best when its local backend is running in the background. That way channel bots respond instantly.\n\nYou can change this later from the app menu.',
     buttons: ['Yes, launch at startup', 'No thanks'],
     defaultId: 0,
     cancelId: 1,

@@ -6,8 +6,6 @@ import MarkdownRenderer from './MarkdownRenderer';
 import McpAppCard from './McpAppCard';
 import CruxLogoLoader from './CruxLogoLoader';
 import { getToolDisplayLabel } from '../workspace/tools/getToolDisplayLabel';
-import ImageLightbox from '../uploads/ImageLightbox';
-import { getUploadedImageUrl } from '../../api/workspaceApi';
 import ChevronDown from '../../assets/chevron-down.svg';
 import ChevronDownWhite from '../../assets/chevron-down-white.svg';
 
@@ -128,11 +126,10 @@ const ToolItemRow = ({
   item,
   isActivelyStreaming,
 }: {
-  item: { name: string; status: string; id: string; detail?: string; input?: Record<string, any>; screenshotImageId?: string };
+  item: { name: string; status: string; id: string; detail?: string; input?: Record<string, any> };
   isActivelyStreaming: boolean;
 }) => {
   const [isExpanded, setIsExpanded] = useState(false);
-  const [showLightbox, setShowLightbox] = useState(false);
   const { theme } = useTheme();
   const chevronIcon = (theme === 'dark' || isOverlayDoc()) ? ChevronDownWhite : ChevronDown;
 
@@ -143,7 +140,6 @@ const ToolItemRow = ({
   const isBash = (item.name || '').toLowerCase() === 'bash';
   const extraFields = item.input ? getExtraFields(item.input, detailText) : [];
   const needsExpand = extraFields.length > 0;
-  const screenshotUrl = item.screenshotImageId ? getUploadedImageUrl(item.screenshotImageId) : '';
 
   return (
     <div>
@@ -189,25 +185,6 @@ const ToolItemRow = ({
         </div>
       )}
 
-      {/* Browser-automation screenshot — thumbnail opens the full-screen lightbox. */}
-      {screenshotUrl && item.status === 'completed' && (
-        <div
-          className="mt-2 ml-4 cursor-pointer group overflow-hidden rounded-lg"
-          style={{ maxWidth: '320px' }}
-          onClick={() => setShowLightbox(true)}
-        >
-          <img
-            src={screenshotUrl}
-            alt="Screenshot"
-            decoding="async"
-            className="w-full max-h-40 object-cover object-top rounded-lg border border-light-stroke dark:border-dark-stroke transition-transform duration-200 group-hover:scale-[1.02]"
-          />
-        </div>
-      )}
-
-      {showLightbox && screenshotUrl && (
-        <ImageLightbox src={screenshotUrl} onClose={() => setShowLightbox(false)} />
-      )}
     </div>
   );
 };
@@ -217,7 +194,7 @@ const ToolsSection = ({
   isStreaming,
   isLastBlock,
 }: {
-  items: { name: string; status: string; id: string; detail?: string; input?: Record<string, any>; screenshotImageId?: string }[];
+  items: { name: string; status: string; id: string; detail?: string; input?: Record<string, any> }[];
   isStreaming: boolean;
   isLastBlock: boolean;
 }) => {

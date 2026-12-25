@@ -10,7 +10,6 @@ import ExcalidrawIcon from '../../assets/Excalidraw.svg';
 import FramerIcon from '../../assets/framer.svg';
 import RemotionIcon from '../../assets/remotion.png';
 import McpIdenticon from '../common/McpIdenticon';
-import ChromeIcon from '../../assets/chrome.svg';
 import ComputerUseIcon from '../../assets/computer-use.svg';
 import PlaywrightIcon from '../../assets/playwright.svg';
 import type { MCPInfo } from '../../types/workspace';
@@ -25,7 +24,6 @@ const MCP_ICONS: Record<string, { icon: string; bg?: string }> = {
   excalidraw: { icon: ExcalidrawIcon },
   framer: { icon: FramerIcon },
   remotion: { icon: RemotionIcon },
-  'chrome-browser': { icon: ChromeIcon },
   'computer-use': { icon: ComputerUseIcon },
   playwright: { icon: PlaywrightIcon },
 };

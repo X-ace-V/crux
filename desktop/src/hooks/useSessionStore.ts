@@ -1226,7 +1226,7 @@ export const useSessionStore = () => {
     {
       const toolDetail = extractToolDetail(data);
       const toolInput = extractToolInput(data);
-      const toolItem = { name: data.tool, status: data.status, id: data.id, detail: toolDetail, input: toolInput, screenshotImageId: data.data?.screenshotImageId };
+      const toolItem = { name: data.tool, status: data.status, id: data.id, detail: toolDetail, input: toolInput };
 
       // First: scan ALL existing tools blocks for a matching ID (status update for same call)
       let updatedExisting = false;
