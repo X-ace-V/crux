@@ -19,7 +19,7 @@ coordinated there before anything is published.
 ## Scope
 
 In scope: other websites or origins reaching the local backend, generated or
-remote content gaining app privileges, channel or extension pairing bypasses,
+remote content gaining app privileges, channel pairing bypasses,
 and secrets leaking off the machine or into logs and child processes.
 
 Out of scope: things the agent can do because you asked it to. Crux runs

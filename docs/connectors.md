@@ -14,7 +14,6 @@ to a callback on `127.0.0.1`, never to a Crux server.
 | Context7, Excalidraw, Remotion Video | Nothing, just enable |
 | Playwright | Node.js/npm; downloads `@playwright/mcp` on first use |
 | Computer Use | macOS: grant Accessibility and Screen Recording when asked |
-| Chrome | The Crux browser extension, paired (see the [README](../README.md#browser-extension)) |
 
 ## Google Workspace
 

@@ -6,8 +6,4 @@
 # when the work is scheduled.
 SECURITY_HARDENING.md
 
-# Extension build artifacts — regenerated from source, never committed.
-# (crux-extension-v1.0.5.zip predates this rule and stays tracked.)
-crux-extension-*.zip
-
 .DS_Store

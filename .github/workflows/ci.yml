@@ -50,30 +50,6 @@ jobs:
       - run: npm run lint
       - run: npm run build
 
-  extension:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: Crux-Browser-Extension-UI/package-lock.json
-      - name: Build
-        working-directory: Crux-Browser-Extension-UI
-        run: |
-          npm ci
-          npm run build
-      # Crux-Browser-MCP/ holds the committed build output; it must match the source.
-      - name: Committed bundle matches source
-        run: |
-          git diff --exit-code -- Crux-Browser-MCP
-          if [ -n "$(git status --porcelain -- Crux-Browser-MCP)" ]; then
-            git status --porcelain -- Crux-Browser-MCP
-            echo "::error::Crux-Browser-MCP/ is stale: rebuild Crux-Browser-Extension-UI and commit the output"
-            exit 1
-          fi
-
   offline:
     name: no-phone-home + offline boot
     runs-on: ubuntu-latest
@@ -98,8 +74,7 @@ jobs:
           npm run build
 
       # Hosts and SDK fingerprints of the old hosted stack / telemetry. None of
-      # them may appear in anything that ships. The extension manifest is
-      # scanned without its base64 `key` field, which can contain any letters.
+      # them may appear in anything that ships.
       # grep: 0 = hits (fail), 1 = clean, anything else = error (fail).
       - name: Built outputs contain no hosted or telemetry endpoints
         run: |
@@ -113,11 +88,9 @@ jobs:
               *) echo "::error::grep failed (exit $rc)"; exit 1 ;;
             esac
           }
-          check grep -rEnoI --exclude=manifest.json "$PATTERN" \
+          check grep -rEnoI "$PATTERN" \
             backend/dist-local backend/custom-plugin/custom-tools.bundle.mjs backend/google-workspace/dist \
-            desktop/dist desktop/electron Crux-Browser-MCP
-          jq 'del(.key)' Crux-Browser-MCP/manifest.json > "$RUNNER_TEMP/manifest.json"
-          check grep -EnoI "$PATTERN" "$RUNNER_TEMP/manifest.json"
+            desktop/dist desktop/electron
 
       # Boot the shipped bundle in its own network namespace with only loopback
       # up, so any outbound connection fails. Fails on a failed lookup/connect

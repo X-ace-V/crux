@@ -225,40 +225,10 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  extension:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          ref: ${{ env.TAG }}
-          persist-credentials: false
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: Crux-Browser-Extension-UI/package-lock.json
-      - name: Build
-        working-directory: Crux-Browser-Extension-UI
-        run: |
-          npm ci
-          npm run build
-      - name: Committed bundle matches source
-        run: |
-          git diff --exit-code -- Crux-Browser-MCP
-          test -z "$(git status --porcelain -- Crux-Browser-MCP)"
-      - name: Zip
-        run: zip -qr "crux-browser-extension-$TAG.zip" Crux-Browser-MCP -x '*.DS_Store'
-      - uses: actions/upload-artifact@v4
-        with:
-          name: extension
-          path: crux-browser-extension-${{ env.TAG }}.zip
-          if-no-files-found: error
-          retention-days: 7
-
   # Uploads everything to a draft, then publishes it, so a release only goes
   # live (and reaches the auto-updater) once every file is there.
   publish:
-    needs: [build, extension]
+    needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: write

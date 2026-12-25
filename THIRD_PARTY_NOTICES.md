@@ -3,24 +3,13 @@
 Crux is MIT licensed (see [LICENSE](LICENSE)). It includes or ships the
 third-party components below. Their licenses still apply to those parts.
 
-The npm dependencies of `backend/`, `desktop/` and `Crux-Browser-Extension-UI/`
-are not listed one by one. They are pinned in each package's `package-lock.json`,
-and each package's license is in its folder under `node_modules/`. The backend
+The npm dependencies of `backend/` and `desktop/` are not listed one by one.
+They are pinned in each package's `package-lock.json`, and each package's
+license is in its folder under `node_modules/`. The backend
 and renderer bundles (`backend/dist-local/server.cjs`, the opencode plugin
 bundle, `desktop/dist`) contain code from those packages. The packaged app also
 contains Electron and Chromium, whose license files come with the Electron
 runtime inside the app.
-
-## Chrome extension: mcp-chrome
-
-`Crux-Browser-MCP/` (background script, content and inject scripts, manifest)
-is a rebranded build of [mcp-chrome](https://github.com/hangwin/mcp-chrome).
-The sidepanel in it is built from `Crux-Browser-Extension-UI/`. The native
-messaging host the extension talks to is the npm package `mcp-chrome-bridge`
-from the same project (a backend dependency). The manifest `key` is upstream's
-public key, kept so the extension ID matches the one `mcp-chrome-bridge` allows.
-
-Copyright (c) 2024 hangye. MIT License (full text below).
 
 ## Bundled programs and native modules
 
@@ -41,11 +30,11 @@ Copyright (c) 2024 hangye. MIT License (full text below).
 | Asset | Where | License |
 |---|---|---|
 | File and folder icons from [Material Icon Theme](https://github.com/material-extensions/vscode-material-icon-theme) | `desktop/src/assets/file-icons/` | MIT, Copyright (c) 2025 Material Extensions |
-| Geist Mono, Geist Pixel ([Vercel](https://github.com/vercel/geist-font)) | `desktop/src/assets/fonts/`, `Crux-Browser-MCP/assets/fonts/` | SIL Open Font License 1.1 |
+| Geist Mono, Geist Pixel ([Vercel](https://github.com/vercel/geist-font)) | `desktop/src/assets/fonts/` | SIL Open Font License 1.1 |
 | Montserrat ([source](https://github.com/JulietaUla/Montserrat)) | `desktop/src/assets/fonts/` | SIL Open Font License 1.1 |
 | Excalifont ([Excalidraw](https://github.com/excalidraw/excalidraw)) | `desktop/src/assets/Excalifont-Regular.woff2` | SIL Open Font License 1.1 |
 | Excalidraw drawing fonts, copied from `@excalidraw/excalidraw` 0.18.1 (`dist/prod/fonts`) | app renderer `excalidraw-assets/fonts/` | Excalifont, Virgil, Xiaolai SC (LXGW), Nunito, Lilita One, Assistant, Cascadia Code (Microsoft): SIL Open Font License 1.1. Comic Shanns: MIT, Copyright (c) 2018 Shannon Miwa, (c) 2023 Jesus Gonzalez, (c) 2023 Rodrigo Batista de Moraes, (c) 2024 Fini Jastrow, (c) 2024 Kyle Beechly. Liberation Sans 1.05 (Red Hat / Ascender): GPL-2.0 with the Liberation font exception |
-| Satoshi ([Fontshare](https://www.fontshare.com/fonts/satoshi), Indian Type Foundry) | `desktop/src/assets/fonts/`, `Crux-Browser-MCP/assets/fonts/` | ITF Free Font License |
+| Satoshi ([Fontshare](https://www.fontshare.com/fonts/satoshi), Indian Type Foundry) | `desktop/src/assets/fonts/` | ITF Free Font License |
 
 ## MIT License text
 
