@@ -1227,8 +1227,11 @@ const OverlayInputBox = ({ showResponseBox, onToggleResponseBox, onSwitchToDeskt
               const selectedProvider = selectedModel
                 ? [...localProviders, ...MODEL_PROVIDERS].find(p => p.id === selectedModel.providerId)
                 : undefined;
-              const iconSrc = liveActive && effectiveProviderData
-                ? effectiveProviderData.darkIcon
+              // opencode isn't in the static MODEL_PROVIDERS; its icon lives on the live menu groups.
+              const liveIconData = effectiveProviderData
+                ?? liveCustomProviders?.find(p => p.id === liveSelectedModel?.providerId);
+              const iconSrc = liveActive
+                ? (liveIconData?.darkIcon ?? ModelWhite)
                 : (selectedProvider?.darkIcon ?? ModelWhite);
               // opencode's glyph has no internal padding, so it reads larger than
               // the other provider icons at the same box — nudge it down a touch.
