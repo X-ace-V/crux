@@ -23,6 +23,7 @@ export type LiveAssistErrorCode =
   | 'MIC_DENIED'
   | 'LOOPBACK_UNAVAILABLE'
   | 'BACKEND_UNREACHABLE'
+  | 'BAD_REQUEST'
   | 'INTERNAL';
 
 export interface UiErrorAction {
@@ -52,6 +53,8 @@ const providerLabel = (providerId?: string): string => {
     anthropic: 'Anthropic',
     xai: 'xAI',
     openrouter: 'OpenRouter',
+    opencode: 'opencode',
+    deepgram: 'Deepgram',
   };
   return names[providerId] || providerId;
 };
@@ -103,7 +106,8 @@ export const toUiError = (
       };
     case 'NETWORK':
     case 'BACKEND_UNREACHABLE':
-      // With a providerId it's the LLM provider failing (5xx, overloaded), not our connection: show its text.
+      // With a providerId it's the provider failing (5xx, overloaded): show its text. The backend leaves
+      // providerId off when the user's own connection failed (ENOTFOUND, ECONNREFUSED, ...): "Connection lost".
       return {
         title: providerId ? `${providerLabel(providerId)} unavailable` : 'Connection lost',
         body: (providerId && backendMessage) || 'Live Assist paused. Will reconnect when the network is back.',

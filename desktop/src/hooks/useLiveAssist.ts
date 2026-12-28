@@ -480,6 +480,8 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
       case 'state':
         setState(ev.state);
         if (ev.state === 'listening' && !turnErrorRef.current) setError(null);
+        // The turn is over (answered, suppressed, empty or cut during the wait): no retry is pending.
+        if (ev.state === 'listening') setRetryStatus(null);
         lastStateRef.current = ev.state;
         break;
       case 'transcript': {
