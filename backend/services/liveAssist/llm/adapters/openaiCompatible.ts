@@ -168,6 +168,7 @@ export class OpenAICompatibleAdapter implements LLMClient {
         throw mapProviderError(this.providerId, new Error(`HTTP ${res.status}`), res.status, parsed);
       }
     }
+    yield { type: 'alive' };
 
     let inputTokens = 0;
     let outputTokens = 0;

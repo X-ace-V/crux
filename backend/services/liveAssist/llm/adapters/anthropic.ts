@@ -64,7 +64,7 @@ export class AnthropicAdapter implements LLMClient {
       max_tokens: req.maxOutputTokens,
       system: req.systemPromptOverride ?? buildSystemPrompt(req.customPersona, req.userAbout, { providerId: this.providerId, modelId: req.modelId }),
       stream: true,
-      temperature: 0.7,
+      // No temperature: Opus 4.7+, Sonnet 5 and Fable 5 reject sampling params with a 400.
       messages: [
         { role: 'user', content: userContent },
       ],
@@ -93,6 +93,7 @@ export class AnthropicAdapter implements LLMClient {
       try { parsed = JSON.parse(bodyText); } catch { /* keep raw */ }
       throw mapProviderError('anthropic', new Error(`HTTP ${res.status}`), res.status, parsed);
     }
+    yield { type: 'alive' };
 
     let inputTokens = 0;
     let outputTokens = 0;
@@ -104,6 +105,10 @@ export class AnthropicAdapter implements LLMClient {
         if (ev.type === 'message_start') {
           inputTokens = ev.data?.message?.usage?.input_tokens ?? 0;
           outputTokens = ev.data?.message?.usage?.output_tokens ?? 0;
+        } else if (ev.type === 'content_block_start') {
+          // With display omitted a thinking block streams only a signature_delta: its start is the reasoning signal.
+          const t = ev.data?.content_block?.type;
+          if (t === 'thinking' || t === 'redacted_thinking') yield { type: 'reasoning' };
         } else if (ev.type === 'content_block_delta') {
           const text = ev.data?.delta?.text;
           if (typeof text === 'string' && text.length > 0) {

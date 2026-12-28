@@ -88,7 +88,7 @@ export type LiveAssistOutbound =
   | { type: 'transcript-interim'; stream: 'mic' | 'sys'; text: string }
   | { type: 'control-run'; turnId: string; ok: boolean; summary: string }
   | { type: 'status'; state: 'listening' | 'thinking' | 'idle' }
-  | { type: 'error'; code: string; message: string; terminal: boolean; providerId?: string; retryAfterMs?: number }
+  | { type: 'error'; code: string; message: string; terminal: boolean; providerId?: string; retryAfterMs?: number; turn?: true }
   | { type: 'provider-resolved'; providerId: string; modelId: string; source: string }
   | { type: 'frame-ack'; hash: string; ageMs: number }
   | { type: 'hint-start'; providerId: string; modelId: string; source: string; triggerReason: TriggerReason; usedFrame: boolean; turnId: string }
@@ -152,10 +152,12 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 const isFreeTurn = (r: ResolvedProvider): boolean => (r.providerId === 'opencode' && !r.apiKey) || isFreeModel(r.modelId);
 const costUsd = (r: ResolvedProvider, inputTokens: number, outputTokens: number): number =>
   isFreeTurn(r) ? 0 : estimateHintCostUsd(r.modelId, inputTokens, outputTokens);
-// No model data (a content or reasoning delta; headers and SSE keepalives don't count) within this
-// long of sending the request → abort and end the turn. Free routers often hang for 10-45s when
-// overloaded; healthy ones send data in ~2s. Mutable so the smoke test can shorten it.
-export const FIRST_DATA_CUTOFF_MS = { free: 5_000, paid: 10_000 };
+// No sign of life within this long of sending the request → abort and end the turn. Free: the first
+// content or reasoning delta (free routers often send headers at ~10s and then fail; healthy ones send
+// data in ≤2.3s). Paid: 2xx headers, since some reason silently before their first text (Grok-4,
+// Gemini Pro, Anthropic with thinking omitted). After the first delta, `stall` is the longest gap
+// allowed between deltas. SSE keepalives never count. Mutable so the smoke test can shorten them.
+export const FIRST_DATA_CUTOFF_MS = { free: 5_000, paid: 10_000, stall: 20_000 };
 const EMPTY_REPLY_MESSAGE = 'The model sent an empty reply. Try again or pick another model.';
 
 // Turn transcript lines with [USER]/[OTHER] labels — the shape both the Tier 2
@@ -738,6 +740,8 @@ export class LiveAssistSession {
     this.frameStore.clear();
     this.activeTts?.cancel();
     this.activeTts = null;
+    // Cut the in-flight turn: its cutoff timers stand down on the abort and nothing is reported after close.
+    this.abortActiveTurn('session closed');
     // Unblock any in-flight frame waiter so its pipeline exits.
     for (const waiter of this.frameWaiters.values()) waiter(null);
     this.frameWaiters.clear();
@@ -1162,8 +1166,37 @@ export class LiveAssistSession {
       }
     }
 
+    let lastUsage: { inputTokens: number; outputTokens: number } | null = null;
+    const freeTurn = isFreeTurn(resolved);
+    const cutoffMs = freeTurn ? FIRST_DATA_CUTOFF_MS.free : FIRST_DATA_CUTOFF_MS.paid;
+    let timedOut: 'first' | 'stall' | null = null;
+    // Prompt (+ frame) at ~4 chars/token, for a turn cut before the provider's usage arrived.
+    const estimateInputTokens = () => Math.ceil((buildSystemPrompt(this.currentPersona ?? undefined, this.userAbout ?? undefined).length
+      + transcriptsForLLM.reduce((n, l) => n + l.text.length + 10, 0)) / 4) + (frameJpegBase64 ? FRAME_TOKENS_ESTIMATE : 0);
+    const recordUsage = (usage: { inputTokens: number; outputTokens: number } | null): number => {
+      const usd = usage ? costUsd(resolved, usage.inputTokens, usage.outputTokens) : 0;
+      this.usdSession += usd;
+      this.deps.send({ type: 'cost', usdSession: this.usdSession });
+      // Lifetime totals for the Live Assist Usage tab. Best-effort — a write
+      // failure here must not break the user-visible hint flow.
+      try {
+        recordLiveAssistHint(
+          {
+            modelId: resolved.modelId,
+            providerId: resolved.providerId,
+            costUsd: usd,
+            inputTokens: usage?.inputTokens ?? 0,
+            outputTokens: usage?.outputTokens ?? 0,
+          },
+          this.deps.userId,
+        );
+      } catch (recordErr) {
+        log.warn('failed to record live-assist usage', recordErr);
+      }
+      return usd;
+    };
+
     try {
-      let lastUsage: { inputTokens: number; outputTokens: number } | null = null;
       let stopReason = 'unknown';
       let attempt = 0;
       // A reply opening with [WALKTHROUGH] streams as a synced performance
@@ -1173,12 +1206,11 @@ export class LiveAssistSession {
       const WALKTHROUGH_SENTINEL = '[WALKTHROUGH]';
       let guidedMode: 'undecided' | 'live' | 'guided' = 'undecided';
       let decideBuf = '';
-      const freeTurn = isFreeTurn(resolved);
-      const cutoffMs = freeTurn ? FIRST_DATA_CUTOFF_MS.free : FIRST_DATA_CUTOFF_MS.paid;
-      let firstDataTimedOut = false;
-      const firstDataTimeout = () => makeError(
+      const timeoutError = () => makeError(
         'TIMEOUT',
-        `${resolved.modelId} didn't respond in ${cutoffMs / 1000}s${freeTurn ? ' — free models are often overloaded' : ''}. Try again or pick another model.`,
+        timedOut === 'stall'
+          ? `${resolved.modelId} stopped responding. Try again or pick another model.`
+          : `${resolved.modelId} didn't respond in ${cutoffMs / 1000}s${freeTurn ? ' — free models are often overloaded' : ''}. Try again or pick another model.`,
         { providerId: resolved.providerId },
       );
       // Retry loop wraps the whole stream call. We retry only BEFORE the first
@@ -1189,15 +1221,22 @@ export class LiveAssistSession {
       // eslint-disable-next-line no-constant-condition
       while (true) {
         let streamingStarted = false;
-        // The clock starts at request send, not at headers. Aborting the turn cuts the request for real,
+        // The clock starts at request send. Aborting the turn cuts the request for real,
         // so a late answer can never render. User speech that already aborted the turn wins.
-        let firstDataTimer: NodeJS.Timeout | null = setTimeout(() => {
-          if (turnAbort.signal.aborted) return;
-          firstDataTimedOut = true;
-          log.warn(`[dispatch] no model data from ${resolved.providerId}/${resolved.modelId} in ${cutoffMs}ms - aborting`);
-          turnAbort.abort();
-        }, cutoffMs);
-        const gotFirstData = () => { if (firstDataTimer) { clearTimeout(firstDataTimer); firstDataTimer = null; } };
+        let dataTimer: NodeJS.Timeout | null = null;
+        const disarm = () => { if (dataTimer) { clearTimeout(dataTimer); dataTimer = null; } };
+        const arm = (kind: 'first' | 'stall', ms: number) => {
+          disarm();
+          dataTimer = setTimeout(() => {
+            if (turnAbort.signal.aborted) return;
+            timedOut = kind;
+            log.warn(`[dispatch] ${kind === 'first' ? 'no model data' : 'model stalled'} from ${resolved.providerId}/${resolved.modelId} for ${ms}ms - aborting`);
+            turnAbort.abort();
+          }, ms);
+        };
+        arm('first', cutoffMs);
+        // Every content/reasoning delta resets the inactivity window.
+        const gotData = () => arm('stall', FIRST_DATA_CUTOFF_MS.stall);
         try {
           for await (const chunk of streamHint(
             {
@@ -1220,14 +1259,17 @@ export class LiveAssistSession {
             },
             turnAbort.signal,
           )) {
-            if (firstDataTimedOut) break;
-            if (chunk.type === 'reasoning') {
-              gotFirstData();
+            if (timedOut) break;
+            if (chunk.type === 'alive') {
+              // Paid: a real response is the sign of life (the stall guard starts at the first delta). Free: wait for data.
+              if (!freeTurn) disarm();
+            } else if (chunk.type === 'reasoning') {
+              gotData();
               // Alive but still thinking: open the bubble so it reads "Thinking…", not stuck.
               sendHintStartOnce(false);
             } else if (chunk.type === 'token') {
               if (chunk.text.length === 0) continue;
-              gotFirstData();
+              gotData();
               // Any token (even one swallowed by the fence filter) means the
               // stream committed — retrying now would duplicate output.
               streamingStarted = true;
@@ -1275,16 +1317,16 @@ export class LiveAssistSession {
               stopReason = chunk.stopReason;
             }
           }
-          if (firstDataTimedOut) throw firstDataTimeout();
+          if (timedOut) throw timeoutError();
           // Successful completion — break out of the retry loop.
           break;
         } catch (innerErr) {
-          gotFirstData(); // disarm before the retry wait, or it could fire mid-wait
+          disarm(); // before the retry wait, or it could fire mid-wait
           // A user-initiated abort must never enter the retry loop — the user
           // moved on; surface to the outer catch which handles it quietly.
           if (this.turnAbortedByUser) throw innerErr;
-          // The first-data cutoff ends the turn; its own message replaces whatever the abort raised.
-          if (firstDataTimedOut) throw firstDataTimeout();
+          // A cutoff ends the turn; its own message replaces whatever the abort raised.
+          if (timedOut) throw timeoutError();
           // Free models fail fast: never retried, whatever the error.
           if (freeTurn) throw innerErr;
           // If the response had already started streaming, we can't safely
@@ -1320,7 +1362,7 @@ export class LiveAssistSession {
           // switched provider) while we were waiting.
           this.publishResolved();
         } finally {
-          gotFirstData();
+          disarm();
         }
       }
 
@@ -1412,9 +1454,10 @@ export class LiveAssistSession {
         // — persist the note so the drawing survives in conversation memory.
         if (drawingNote) {
           await this.persistTurnAndMaybeTitle(userText, `[drew on screen: ${drawingNote}]`);
-        } else if (!sentinel && !sawBlock && !this.turnAbortedByUser) {
+        } else if (!sentinel && !sawBlock && !this.turnAbortedByUser && drawnBlocks !== null && !runner.hasWork()) {
+          // (drawnBlocks null = the planner is still running: its marks may yet be the reply.)
           // Nothing at all came back (e.g. a reasoning model spent its budget thinking): say so in the bubble.
-          this.sendError(makeError('EMPTY_RESPONSE', EMPTY_REPLY_MESSAGE, { providerId: resolved.providerId }));
+          this.sendError(makeError('EMPTY_RESPONSE', EMPTY_REPLY_MESSAGE, { providerId: resolved.providerId }), true);
         }
       } else {
         // Speech mid-answer cuts the stream before its final usage chunk (OpenAI-compat and Gemini send
@@ -1425,16 +1468,11 @@ export class LiveAssistSession {
         const estimated = this.turnAbortedByUser && !lastUsage?.inputTokens;
         const outputEstimate = Math.ceil(textAccum.length / 4);
         const usage = estimated
-          ? {
-              inputTokens: Math.ceil((buildSystemPrompt(this.currentPersona ?? undefined, this.userAbout ?? undefined).length
-                + transcriptsForLLM.reduce((n, l) => n + l.text.length + 10, 0)) / 4) + (frameJpegBase64 ? FRAME_TOKENS_ESTIMATE : 0),
-              outputTokens: outputEstimate,
-            }
+          ? { inputTokens: estimateInputTokens(), outputTokens: outputEstimate }
           : lastUsage && this.turnAbortedByUser
             ? { inputTokens: lastUsage.inputTokens, outputTokens: Math.max(lastUsage.outputTokens, outputEstimate) }
             : lastUsage;
-        const usd = usage ? costUsd(resolved, usage.inputTokens, usage.outputTokens) : 0;
-        this.usdSession += usd;
+        const usd = recordUsage(usage);
         log.info(`[dispatch] done${this.turnAbortedByUser ? ' (interrupted)' : ''} - ${textAccum.length} chars, ${usage?.inputTokens ?? 0}+${usage?.outputTokens ?? 0} tokens${estimated ? ' (estimated)' : ''}, $${usd.toFixed(5)}`);
         this.deps.send({
           type: 'hint-end',
@@ -1443,23 +1481,6 @@ export class LiveAssistSession {
           outputTokens: usage?.outputTokens ?? 0,
           stopReason,
         });
-        this.deps.send({ type: 'cost', usdSession: this.usdSession });
-        // Lifetime totals for the Live Assist Usage tab. Best-effort — a write
-        // failure here must not break the user-visible hint flow.
-        try {
-          recordLiveAssistHint(
-            {
-              modelId: resolved.modelId,
-              providerId: resolved.providerId,
-              costUsd: usd,
-              inputTokens: usage?.inputTokens ?? 0,
-              outputTokens: usage?.outputTokens ?? 0,
-            },
-            this.deps.userId,
-          );
-        } catch (recordErr) {
-          log.warn('failed to record live-assist usage', recordErr);
-        }
         // Persist the turn (lazy-creates session row on first call) and feed
         // it back into in-memory history for future context builds. An aborted
         // turn keeps its partial answer, marked so history reads honestly.
@@ -1488,9 +1509,16 @@ export class LiveAssistSession {
           }
         }
       } else if (err instanceof LiveAssistError) {
+        // A paid request cut by a cutoff was still billed for its prompt (and frame): estimate it like an interruption.
+        const usd = timedOut && !freeTurn
+          ? recordUsage({
+              inputTokens: lastUsage?.inputTokens || estimateInputTokens(),
+              outputTokens: Math.max(lastUsage?.outputTokens ?? 0, Math.ceil(textAccum.length / 4)),
+            })
+          : 0;
         // A mid-stream failure must close the open bubble, or it streams forever.
         if (hintStartSent) {
-          this.deps.send({ type: 'hint-end', usd: 0, inputTokens: 0, outputTokens: 0, stopReason: 'error' });
+          this.deps.send({ type: 'hint-end', usd, inputTokens: 0, outputTokens: 0, stopReason: 'error' });
         }
         // Surface the provider-side failure in logs so e.g. a 400/404 from
         // OpenAI shows up instead of silently being sent to the UI where
@@ -1500,13 +1528,13 @@ export class LiveAssistSession {
           : (() => { try { return JSON.stringify(err.cause); } catch { return String(err.cause); } })();
         const causeSnippet = redactKeys(String(causeRaw), this.deps.userId).slice(0, 500);
         log.warn(`hint dispatch ${resolved.providerId}/${resolved.modelId} → ${err.code}: ${redactKeys(err.message, this.deps.userId)} | cause=${causeSnippet}`);
-        this.sendError(err);
+        this.sendError(err, true);
       } else {
         if (hintStartSent) {
           this.deps.send({ type: 'hint-end', usd: 0, inputTokens: 0, outputTokens: 0, stopReason: 'error' });
         }
         log.warn('hint stream errored', err);
-        this.sendError(makeError('INTERNAL', 'Hint failed to generate.', { cause: err }));
+        this.sendError(makeError('INTERNAL', 'Hint failed to generate.', { cause: err }), true);
       }
     } finally {
       if (this.turnAbort === turnAbort) this.turnAbort = null;
@@ -1620,9 +1648,11 @@ export class LiveAssistSession {
     }
   }
 
-  private sendError(err: LiveAssistError): void {
+  /** `turn`: this turn failed, so the overlay shows it in the answer bubble; session errors stay in the banner. */
+  private sendError(err: LiveAssistError, turn = false): void {
     this.deps.send({
       type: 'error',
+      ...(turn ? { turn: true } : {}),
       code: err.code,
       // The overlay is often on a shared screen and provider text can echo the request (Gemini's ?key=).
       message: redactKeys(err.message, this.deps.userId).slice(0, ERROR_DETAIL_MAX_CHARS),

@@ -62,7 +62,8 @@ const main = async () => {
   // When set, the next stream replies come from here (one per request) instead of `fail`.
   const replies: Array<'overloaded' | '503raw' | 'ok-usage' | 'slow' | '400' | 'anthropic-slow'> = [];
   // Scripted streams (checked first): each is [delayMs, raw SSE text] steps; the request's signal is recorded.
-  const streams: Array<{ steps: Array<[number, string]>; destroyOnAbort?: boolean }> = [];
+  // headersMs: the response (headers) only arrives after this long; an abort meanwhile rejects like axios.
+  const streams: Array<{ steps: Array<[number, string]>; destroyOnAbort?: boolean; headersMs?: number }> = [];
   const signals: AbortSignal[] = [];
   const sse = (...evs: unknown[]) => evs.map((e) => `data: ${JSON.stringify(e)}\n\n`).join('') + 'data: [DONE]\n\n';
   const USAGE = { prompt_tokens: 3561, completion_tokens: 186 };
@@ -74,6 +75,12 @@ const main = async () => {
     const scripted = streams.shift();
     if (scripted) {
       signals.push(config.signal);
+      if (scripted.headersMs) {
+        await new Promise<void>((resolve, reject) => {
+          const t = setTimeout(resolve, scripted.headersMs);
+          config.signal?.addEventListener('abort', () => { clearTimeout(t); reject(Object.assign(new Error('canceled'), { code: 'ERR_CANCELED' })); });
+        });
+      }
       const r = Readable.from((async function* () { for (const [ms, text] of scripted.steps) { await sleep(ms); yield Buffer.from(text); } })());
       if (scripted.destroyOnAbort) config.signal?.addEventListener('abort', () => r.destroy(new Error('canceled')));
       return ok(r);
@@ -259,12 +266,13 @@ const main = async () => {
   check('free-tier 429 → OpenRouter text at once, no retry wait', freeErr?.code === 'RATE_LIMIT' && freeErr?.message === OPENROUTER_FREE_429 && !freeSent.some((m) => m.type === 'retrying') && hintRequests.length === 1);
   free.close();
 
-  // ── First-data cutoff, thinking, empty replies (cutoffs shortened: free 0.3s, paid 0.6s) ──
+  // ── First-data cutoff, stall guard, thinking, empty replies (shortened: free 0.3s, paid 0.6s, stall 1s) ──
   const indexMod = await import('../services/liveAssist/index.js');
   const CUT = indexMod.FIRST_DATA_CUTOFF_MS;
-  check('first-data cutoff defaults: free 5s, paid 10s', CUT.free === 5_000 && CUT.paid === 10_000);
+  check('cutoff defaults: free 5s, paid 10s, stall 20s', CUT.free === 5_000 && CUT.paid === 10_000 && CUT.stall === 20_000);
   CUT.free = 300;
   CUT.paid = 600;
+  CUT.stall = 1_000;
   fail = 0;
   const KEEPALIVE = ': OPENROUTER PROCESSING\n\n';
   const keepalives = (n: number): Array<[number, string]> => Array.from({ length: n }, () => [50, KEEPALIVE] as [number, string]);
@@ -293,6 +301,7 @@ const main = async () => {
   const ftErr = ftAll.find((m) => m.type === 'error');
   check('free: only keepalives → aborted at the cutoff with the timeout message', ftErr?.code === 'TIMEOUT' && signals[0]?.aborted === true
     && ftErr?.message === "openrouter/free didn't respond in 0.3s — free models are often overloaded. Try again or pick another model.");
+  check('free: headers + keepalives are no sign of life', ftErr?.turn === true);
   check('free timeout → no retry, fails fast, listening after', hintRequests.length === 1 && !ftAll.some((m) => m.type === 'retrying') && ft.ms < 1500 && listeningAfter(ftAll, ftErr));
   check('late answer after the cutoff never renders, turn costs $0', !ftAll.some((m) => ['hint-start', 'hint-token', 'hint-end', 'cost'].includes(m.type)));
 
@@ -310,13 +319,54 @@ const main = async () => {
     && rt.msgs.find((m) => m.type === 'hint-end')?.stopReason !== 'error');
   check('first reasoning delta opens the bubble (Thinking…) before the text', !!rtStart && !!rtTok && rtTok.t - rtStart.t >= 400);
 
+  // One reasoning delta, then only keepalives: the stall guard ends the turn.
+  hintRequests.length = 0;
+  streams.push({ steps: [[50, ev1({ choices: [{ delta: { reasoning: 'Hmm' } }] })], ...keepalives(50)], destroyOnAbort: true });
+  const st = await cutTurn('Think and stall?', (m) => m.type === 'error');
+  const stErr = st.msgs.find((m) => m.type === 'error');
+  check('stall after a reasoning delta → stopped-responding message, bubble closed, no retry', stErr?.code === 'TIMEOUT' && stErr?.turn === true
+    && stErr?.message === 'openrouter/free stopped responding. Try again or pick another model.' && st.ms >= 1_000 && st.ms < 2_000
+    && st.msgs.find((m) => m.type === 'hint-end')?.stopReason === 'error' && hintRequests.length === 1);
+
+  // A list answer opens with "-": only the bare "-" sentinel is held back.
+  streams.push({ steps: [[0, content('-')], [50, content(' item one\n')], [50, content('- item two') + DONE]] });
+  const li = await cutTurn('List them?', (m) => m.type === 'hint-end');
+  check('an answer starting "- item" streams fully', li.msgs.filter((m) => m.type === 'hint-token').map((m) => m.text).join('') === '- item one\n- item two');
+
   writeUserLiveAssistPrefs('local', { explicitProvider: 'openrouter', explicitModel: 'google/gemini-3.1-flash-lite' });
   hintRequests.length = 0;
-  streams.push({ steps: keepalives(30), destroyOnAbort: true });
+  streams.push({ steps: keepalives(30), destroyOnAbort: true, headersMs: 3_000 });
   const pt = await cutTurn('Paid and slow?', (m) => m.type === 'error');
   const ptErr = pt.msgs.find((m) => m.type === 'error');
-  check('paid: cut at its own cutoff, no free clause, not retried', ptErr?.code === 'TIMEOUT' && pt.ms >= 600 && hintRequests.length === 1
+  check('paid: no headers → cut at its own cutoff, no free clause, not retried', ptErr?.code === 'TIMEOUT' && pt.ms >= 600 && pt.ms < 1500 && hintRequests.length === 1
     && ptErr?.message === "google/gemini-3.1-flash-lite didn't respond in 0.6s. Try again or pick another model.");
+  check('paid timeout records the estimated prompt + frame cost, not $0', pt.msgs.some((m) => m.type === 'cost' && m.usdSession > 0));
+
+  // Silent reasoner (Grok-4, Gemini Pro, Anthropic thinking omitted): headers at once, first text at 1.5× the cutoff.
+  streams.push({ steps: [...keepalives(18), [0, content('Done thinking.') + ev1({ choices: [], usage: USAGE }) + DONE]], destroyOnAbort: true });
+  const sr = await cutTurn('Paid and pondering?', (m) => m.type === 'hint-end');
+  check('paid: headers then silent thinking past the cutoff → not cut, answer streams', !sr.msgs.some((m) => m.type === 'error')
+    && sr.msgs.find((m) => m.type === 'hint-token')?.text === 'Done thinking.' && sr.ms >= 900);
+
+  // A retryable 5xx whose ~1s retry wait outlasts the 0.6s cutoff: the timer must not fire during the wait.
+  hintRequests.length = 0;
+  replies.length = 0; // the free 5xx turn above left its unused 'ok-usage'
+  replies.push('503raw', 'ok-usage');
+  const pw = await cutTurn('Paid and flaky?', (m) => m.type === 'hint-end');
+  check('paid: cutoff does not fire during the retry wait', hintRequests.length === 2 && pw.msgs.some((m) => m.type === 'retrying')
+    && !pw.msgs.some((m) => m.type === 'error') && pw.msgs.some((m) => m.type === 'hint-token'));
+
+  // A session error (e.g. Deepgram dropping) while the turn is thinking stays out of the answer bubble.
+  const { makeError } = await import('../services/liveAssist/errors.js');
+  streams.push({ steps: keepalives(30), destroyOnAbort: true, headersMs: 3_000 });
+  const se = cutSent.length;
+  cs.submitTextInput('Paid and slow again?');
+  await sleep(100);
+  (cs as any).sendError(makeError('NETWORK', 'Speech-to-text connection lost.'));
+  await waitFor(() => cutSent.slice(se).some((m) => m.type === 'error' && m.code === 'TIMEOUT'));
+  const seErrs = cutSent.slice(se).filter((m) => m.type === 'error');
+  check('session error during thinking is not tagged as the turn\'s failure; the turn\'s own is', seErrs.length === 2
+    && seErrs[0].code === 'NETWORK' && !('turn' in seErrs[0]) && seErrs[1].turn === true);
 
   streams.push({ steps: [[0, ev1({ choices: [], usage: USAGE }) + DONE]] });
   const em = await cutTurn('Anything?', (m) => m.type === 'error');
@@ -340,6 +390,16 @@ const main = async () => {
   check('speech during the wait → no timeout message, follow-up answers', !cutSent.slice(us).some((m) => m.type === 'error') && cutSent.slice(us).some((m) => m.type === 'hint-token' && m.text === 'Sure.'));
   cs.close();
 
+  // close() mid-turn: the cutoff never fires afterwards.
+  const closedSent: any[] = [];
+  const cl = new LiveAssistSession({ userId: 'local', send: (m) => closedSent.push(JSON.parse(JSON.stringify(m))) });
+  streams.push({ steps: keepalives(20), destroyOnAbort: true });
+  cl.submitTextInput('Free and slow, then closed?');
+  await sleep(100);
+  cl.close();
+  await sleep(CUT.free + 300);
+  check('close() mid-turn → no timeout sent', !closedSent.some((m) => m.type === 'error'));
+
   // First-data signal per adapter: reasoning deltas surface as 'reasoning' chunks, never as answer text.
   const { streamHint } = await import('../services/liveAssist/llm/index.js');
   const kinds = async (providerId: string, body: string) => {
@@ -355,6 +415,9 @@ const main = async () => {
     + ev1({ choices: [{ delta: { reasoning_details: [{ type: 'reasoning.text', text: 'y' }] } }] }) + content('Hi') + DONE) === 'reasoning,reasoning,token:Hi');
   check('gemini: thought part → reasoning, not answer text', await kinds('google', ev1({ candidates: [{ content: { parts: [{ text: 'pondering', thought: true }] } }] })
     + ev1({ candidates: [{ content: { parts: [{ text: 'Hi' }] }, finishReason: 'STOP' }] })) === 'reasoning,token:Hi');
+  check('anthropic: thinking block start with only a signature_delta → reasoning', await kinds('anthropic', aev('content_block_start', { content_block: { type: 'thinking', thinking: '' } })
+    + aev('content_block_delta', { delta: { type: 'signature_delta', signature: 'sig' } }) + aev('content_block_delta', { delta: { type: 'text_delta', text: 'Hi' } }) + aev('message_stop', {})) === 'reasoning,token:Hi');
+  check('anthropic: no temperature in the request', !('temperature' in (hintRequests.at(-1)?.body ?? { temperature: 1 })));
   check('anthropic: thinking_delta → reasoning', await kinds('anthropic', aev('content_block_delta', { delta: { type: 'thinking_delta', thinking: 'hmm' } })
     + aev('content_block_delta', { delta: { type: 'text_delta', text: 'Hi' } }) + aev('message_stop', {})) === 'reasoning,token:Hi');
 

@@ -134,6 +134,7 @@ export class GoogleAdapter implements LLMClient {
       try { parsed = JSON.parse(bodyText); } catch { /* keep raw */ }
       throw mapProviderError('google', new Error(`HTTP ${res.status}`), res.status, parsed);
     }
+    yield { type: 'alive' };
 
     let usage: { inputTokens: number; outputTokens: number } | null = null;
     let stopReason = 'STOP';

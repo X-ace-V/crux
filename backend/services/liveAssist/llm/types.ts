@@ -106,6 +106,8 @@ export type HintChunk =
   | { type: 'token'; text: string }
   // A reasoning/thinking delta (never shown): proof the model is alive before its first visible token.
   | { type: 'reasoning' }
+  // The provider accepted the request (2xx headers in): a paid model is working on it, even if it thinks silently.
+  | { type: 'alive' }
   | { type: 'usage'; inputTokens: number; outputTokens: number }
   | { type: 'done'; stopReason: string };
 

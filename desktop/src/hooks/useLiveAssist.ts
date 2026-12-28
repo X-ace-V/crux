@@ -804,22 +804,24 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
         const ui = toUiError(ev.code as LiveAssistErrorCode, ev.message, ev.providerId);
         // Error while thinking = this turn failed. Flush its words into the
         // thread now, or they'd merge into the next turn's bubble.
-        turnErrorRef.current = lastStateRef.current === 'thinking';
-        if (turnErrorRef.current) {
-          const pending = pendingTranscriptsRef.current;
+        turnErrorRef.current = ev.turn === true || lastStateRef.current === 'thinking';
+        const pending = pendingTranscriptsRef.current;
+        const additions: Message[] = [];
+        if (turnErrorRef.current && pending.length > 0) {
           pendingTranscriptsRef.current = [];
-          const additions: Message[] = pending.length > 0
-            ? [{ role: 'user', content: pending.map((t) => t.text).join('\n'), messageId: nextMessageId() }]
-            : [];
-          // The failure goes where the answer would have been. Timeout/empty texts are already full sentences.
+          additions.push({ role: 'user', content: pending.map((t) => t.text).join('\n'), messageId: nextMessageId() });
+        }
+        // Only this turn's own failure goes where the answer would have been; session errors
+        // (Deepgram, provider re-resolve) stay in the banner. Timeout/empty texts are already full sentences.
+        if (ev.turn) {
           const full = ev.code === 'TIMEOUT' || ev.code === 'EMPTY_RESPONSE';
           additions.push({ role: 'agent', content: full ? ui.body : `${ui.title}: ${ui.body}`, messageId: nextMessageId() });
-          setLiveMessages((prev) => [...prev, ...additions].slice(-MAX_LIVE_MESSAGES));
           // The banner stays only to carry an action button (e.g. Open Settings), without repeating the text.
           setError(ui.action ? { ...ui, body: '' } : null);
         } else {
           setError(ui);
         }
+        if (additions.length > 0) setLiveMessages((prev) => [...prev, ...additions].slice(-MAX_LIVE_MESSAGES));
         // Clear the retry banner — either retries exhausted (this error IS
         // the result) or this is an unrelated error and we don't want a
         // stale "Reconnecting…" banner sticking around.

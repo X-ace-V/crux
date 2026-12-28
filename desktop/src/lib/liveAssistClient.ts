@@ -34,7 +34,7 @@ export type LiveAssistEvent =
   | { type: 'transcript'; stream: 'mic' | 'sys'; text: string; durationMs: number; endedAt: number }
   | { type: 'transcript-interim'; stream: 'mic' | 'sys'; text: string }
   | { type: 'control-run'; ok: boolean; summary: string }
-  | { type: 'error'; code: LiveAssistErrorCode | string; message: string; terminal: boolean; providerId?: string }
+  | { type: 'error'; code: LiveAssistErrorCode | string; message: string; terminal: boolean; providerId?: string; turn?: boolean }
   | { type: 'provider-resolved'; providerId: string; modelId: string; source: string }
   | { type: 'frame-ack'; hash: string; ageMs: number }
   | { type: 'hint-start'; providerId: string; modelId: string; source: string; triggerReason: string; usedFrame: boolean; turnId: string }
@@ -549,6 +549,8 @@ export class LiveAssistClient {
           message: typeof msg.message === 'string' ? msg.message : '',
           terminal: Boolean(msg.terminal),
           providerId: msg.providerId,
+          // This turn failed (vs a session error such as Deepgram dropping mid-turn).
+          turn: msg.turn === true,
         });
         break;
     }
