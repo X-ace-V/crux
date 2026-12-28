@@ -107,7 +107,7 @@ export class OpenAICompatibleAdapter implements LLMClient {
       stream: true,
       stream_options: { include_usage: true },
       messages: [
-        { role: 'system', content: req.systemPromptOverride ?? buildSystemPrompt(req.customPersona, req.userAbout) },
+        { role: 'system', content: req.systemPromptOverride ?? buildSystemPrompt(req.customPersona, req.userAbout, { providerId: this.providerId, modelId: req.modelId }) },
         { role: 'user', content: userContent },
       ],
     };

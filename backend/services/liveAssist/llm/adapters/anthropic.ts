@@ -62,7 +62,7 @@ export class AnthropicAdapter implements LLMClient {
     const body = {
       model: req.modelId,
       max_tokens: req.maxOutputTokens,
-      system: req.systemPromptOverride ?? buildSystemPrompt(req.customPersona, req.userAbout),
+      system: req.systemPromptOverride ?? buildSystemPrompt(req.customPersona, req.userAbout, { providerId: this.providerId, modelId: req.modelId }),
       stream: true,
       temperature: 0.7,
       messages: [

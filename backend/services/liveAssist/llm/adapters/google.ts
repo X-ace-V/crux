@@ -86,7 +86,7 @@ export class GoogleAdapter implements LLMClient {
     // config shape varies across Gemini generations, so candidates are probed
     // in order (see thinkingConfigCandidates) and the winner is cached.
     const makeBody = (thinkingConfig: Record<string, unknown> | null) => ({
-      systemInstruction: { parts: [{ text: req.systemPromptOverride ?? buildSystemPrompt(req.customPersona, req.userAbout) }] },
+      systemInstruction: { parts: [{ text: req.systemPromptOverride ?? buildSystemPrompt(req.customPersona, req.userAbout, { providerId: this.providerId, modelId: req.modelId }) }] },
       contents: [{ role: 'user', parts: userParts }],
       generationConfig: {
         maxOutputTokens: req.maxOutputTokens,
