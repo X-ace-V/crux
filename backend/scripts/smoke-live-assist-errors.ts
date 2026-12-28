@@ -26,6 +26,7 @@ const check = (name: string, cond: boolean) => {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 const OPENROUTER_402 = "This request's maximum cost exceeds your available credits. Add credits, or lower max_tokens or prompt size.";
+const FRAME_TOKENS = 1_500; // FRAME_TOKENS_ESTIMATE in services/liveAssist/index.ts
 const OPENROUTER_FREE_429 = 'Rate limit exceeded: free-models-per-day. Add 10 credits to unlock 1000 free model requests per day';
 
 const main = async () => {
@@ -56,10 +57,26 @@ const main = async () => {
   const axios = (await import('axios')).default;
   let fail: 'echo' | 402 | 429 | 0 = 'echo';
   const hintRequests: any[] = [];
+  // When set, the next stream replies come from here (one per request) instead of `fail`.
+  const replies: Array<'overloaded' | '503raw' | 'ok-usage' | 'slow'> = [];
+  const sse = (...evs: unknown[]) => evs.map((e) => `data: ${JSON.stringify(e)}\n\n`).join('') + 'data: [DONE]\n\n';
+  const USAGE = { prompt_tokens: 3561, completion_tokens: 186 };
   axios.defaults.adapter = async (config: any) => {
     // Non-hint side calls (profile extraction) get an empty non-stream reply.
     if (config.responseType !== 'stream') return { data: { choices: [{ message: { content: '' } }] }, status: 200, statusText: '', headers: {}, config };
     hintRequests.push({ url: config.url, body: typeof config.data === 'string' ? JSON.parse(config.data) : config.data });
+    const reply = replies.shift();
+    const ok = (data: Readable, status = 200) => ({ data, status, statusText: '', headers: {}, config });
+    // OpenRouter's overloaded upstream: HTTP 200, no choices, the real error inside (seen live).
+    if (reply === 'overloaded') return ok(Readable.from([Buffer.from(sse({ provider: 'Nvidia', choices: [], error: { code: 503, message: 'content safety screening is temporarily unavailable', metadata: { error_type: 'provider_overloaded' } } }))]));
+    if (reply === '503raw') return ok(Readable.from([Buffer.from(JSON.stringify({ error: { message: 'Provider returned error', code: 503, metadata: { provider_name: 'Nvidia', raw: JSON.stringify({ error: { message: 'Model is overloaded, retry later' } }) } } }))]), 503);
+    if (reply === 'ok-usage') return ok(Readable.from([Buffer.from(sse({ choices: [{ delta: { content: 'A chart.' } }] }, { choices: [], usage: USAGE }))]));
+    if (reply === 'slow') {
+      // A token, then a pause in which the user speaks; usage would only come at the end. Real axios destroys the stream on abort.
+      const r = Readable.from((async function* () { yield Buffer.from(sse({ choices: [{ delta: { content: 'It shows a long chart. ' } }] }).replace('data: [DONE]\n\n', '')); await sleep(1000); yield Buffer.from(sse({ choices: [], usage: USAGE })); })());
+      config.signal?.addEventListener('abort', () => r.destroy(new Error('canceled')));
+      return ok(r);
+    }
     const body = fail === 'echo' ? JSON.stringify({ error: { message: ECHO_402, code: 402 } })
       : fail === 402 ? JSON.stringify({ error: { message: OPENROUTER_402, code: 402 } })
       : fail === 429 ? JSON.stringify({ error: { message: OPENROUTER_FREE_429, code: 429, metadata: { headers: { 'X-RateLimit-Limit': '50', 'X-RateLimit-Remaining': '0' } } } })
@@ -100,6 +117,49 @@ const main = async () => {
   await waitFor(() => sent.slice(before).some((m) => m.type === 'hint-end'));
   const next = sent.slice(before);
   check('next utterance answers', next.some((m) => m.type === 'hint-token' || m.type === 'hint-start') && next.some((m) => m.type === 'hint-end' && m.stopReason !== 'error'));
+
+  // Overloaded upstream: one ~1s retry, then the inner provider text, the turn ends, no open bubble.
+  const turn = async (text: string, done: (m: any) => boolean) => {
+    const from = sent.length;
+    const t0 = Date.now();
+    session.submitTextInput(text);
+    await waitFor(() => sent.slice(from).some(done) && sent.slice(from).some((m) => m.type === 'status' && m.state === 'listening'));
+    return { msgs: sent.slice(from), ms: Date.now() - t0 };
+  };
+  hintRequests.length = 0;
+  replies.push('overloaded', 'overloaded');
+  const over = await turn('Is it up?', (m) => m.type === 'error');
+  const overErr = over.msgs.find((m) => m.type === 'error');
+  check('200-with-error body → one retry only', hintRequests.length === 2 && over.msgs.filter((m) => m.type === 'retrying').length === 1 && over.msgs.find((m) => m.type === 'retrying')?.maxAttempts === 1);
+  check('200-with-error body → inner provider text shown', overErr?.code === 'NETWORK' && overErr?.message === 'content safety screening is temporarily unavailable' && overErr?.providerId === 'openrouter');
+  check('gives up within a few seconds, thinking ends', over.ms < 4000 && over.msgs.findIndex((m) => m.type === 'status' && m.state === 'listening') > over.msgs.indexOf(overErr));
+  check('no bubble left open', !over.msgs.some((m) => m.type === 'hint-start'));
+  const desktopNet = (await import(desktopErrorsPath)).toUiError('NETWORK', overErr?.message, 'openrouter');
+  check('desktop shows the provider text for a provider NETWORK error', desktopNet.body === overErr?.message);
+
+  hintRequests.length = 0;
+  replies.push('503raw', 'ok-usage');
+  const recovered = await turn('Again?', (m) => m.type === 'hint-end');
+  check('503 then OK → quick retry answers', hintRequests.length === 2 && !recovered.msgs.some((m) => m.type === 'error') && recovered.msgs.some((m) => m.type === 'hint-token'));
+  replies.push('503raw', '503raw');
+  const raw = await turn('Once more?', (m) => m.type === 'error');
+  check("OpenRouter 'Provider returned error' shows the upstream text", raw.msgs.find((m) => m.type === 'error')?.message === 'Provider returned error (Nvidia): Model is overloaded, retry later');
+  const { mapProviderError } = await import('../services/liveAssist/llm/errorMapper.js');
+  check('200-body 429 → RATE_LIMIT (not retried)', mapProviderError('openrouter', new Error('x'), 200, { error: { code: 429, message: OPENROUTER_FREE_429 } }).code === 'RATE_LIMIT');
+
+  // Visual turns record usage: a full stream with a frame, and one the user talks over (usage never arrives).
+  session.ingestFrame({ jpegBase64: 'A'.repeat(200), hash: 'fedcba9876543210', width: 10, height: 10, capturedAt: Date.now() });
+  replies.push('ok-usage');
+  const vis = (await turn('What is on this screen?', (m) => m.type === 'hint-end')).msgs.find((m) => m.type === 'hint-end');
+  check('visual turn records provider usage and cost', vis?.inputTokens === 3561 && vis?.outputTokens === 186 && vis?.usd > 0);
+  replies.push('slow', 'ok-usage');
+  const from = sent.length;
+  session.submitTextInput('Explain this chart.');
+  await waitFor(() => sent.slice(from).some((m) => m.type === 'hint-token'));
+  session.submitTextInput('wait, and that one?');
+  await waitFor(() => sent.slice(from).filter((m) => m.type === 'hint-end').length >= 2);
+  const cut = sent.slice(from).find((m) => m.type === 'hint-end');
+  check('interrupted visual turn records an estimated cost, not $0', cut?.inputTokens > FRAME_TOKENS && cut?.outputTokens > 0 && cut?.usd > 0);
 
   session.close();
 

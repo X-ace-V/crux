@@ -86,7 +86,14 @@ export const makeError = (
 export const providerErrorMessage = (body: unknown): string | undefined => {
   const b: any = Array.isArray(body) ? body[0] : body;
   const m = b?.error?.message;
-  return typeof m === 'string' && m.trim() ? m.trim() : undefined;
+  if (typeof m !== 'string' || !m.trim()) return undefined;
+  // OpenRouter's "Provider returned error" hides the upstream's text in metadata.raw (often itself JSON).
+  const meta = b.error.metadata;
+  const raw = typeof meta?.raw === 'string' ? meta.raw.trim() : '';
+  if (!raw) return m.trim();
+  let inner: string | undefined;
+  try { inner = providerErrorMessage(JSON.parse(raw)); } catch { /* plain text */ }
+  return `${m.trim()}${typeof meta.provider_name === 'string' ? ` (${meta.provider_name})` : ''}: ${inner ?? raw}`;
 };
 
 // The overlay shows at most this much provider text (after redaction).

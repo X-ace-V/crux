@@ -103,16 +103,17 @@ export const toUiError = (
       };
     case 'NETWORK':
     case 'BACKEND_UNREACHABLE':
+      // With a providerId it's the LLM provider failing (5xx, overloaded), not our connection: show its text.
       return {
-        title: 'Connection lost',
-        body: 'Live Assist paused. Will reconnect when the network is back.',
+        title: providerId ? `${providerLabel(providerId)} unavailable` : 'Connection lost',
+        body: (providerId && backendMessage) || 'Live Assist paused. Will reconnect when the network is back.',
         terminal: false,
         severity: 'warning',
       };
     case 'TIMEOUT':
       return {
         title: 'Slow response',
-        body: 'Provider took too long. Skipped this hint.',
+        body: backendMessage || 'Provider took too long. Skipped this hint.',
         terminal: false,
         severity: 'info',
       };

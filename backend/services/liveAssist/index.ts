@@ -33,7 +33,7 @@ import {
   estimateHintCostUsd,
   type ResolvedProvider,
 } from './llm/index.js';
-import { isLiveAssistProvider, buildAnnotationPrompt } from './llm/types.js';
+import { isLiveAssistProvider, buildAnnotationPrompt, buildSystemPrompt } from './llm/types.js';
 import type { TriggerReason, TranscriptLine } from './llm/types.js';
 import { runWithUserDb } from '../storage/database.js';
 import { generateTitle } from '../ai/titleGenerator.js';
@@ -136,14 +136,16 @@ export type LiveAssistOutbound =
   | { type: 'tts-chunk'; turnId: string; seq: number; audioBase64: string; mime: string }
   | { type: 'tts-end'; turnId: string };
 
-// Retryable error codes — transient stuff that's likely to clear up if we wait.
-// 4xx (auth / model-not-found / quota) are NOT retried because retrying won't
-// fix a wrong key or a deprecated model. RATE_LIMIT isn't either: a daily cap (OpenRouter
-// free: 50/day) never clears in the 10x15s window, and exhaustion would replace the
-// provider's text with "Connection timed out". Show it now; the next utterance retries.
+// Retryable error codes — a blip (5xx, overloaded upstream, timeout) gets ONE quick retry, then the
+// provider's own text is shown and the turn ends; the next utterance tries again. A long silent retry
+// budget (was 10x15s) left the overlay on "thinking" for minutes. 4xx (auth / model-not-found / quota)
+// and RATE_LIMIT are never retried: a wrong key or a daily cap (OpenRouter free: 50/day) won't clear.
 const RETRYABLE_CODES = new Set(['NETWORK', 'TIMEOUT', 'INTERNAL']);
-const MAX_RETRY_ATTEMPTS = 10;
-const RETRY_WAIT_MS = 15_000;
+const MAX_RETRY_ATTEMPTS = 1;
+const RETRY_WAIT_MS = 1_000;
+// shortcut: flat token guess for an attached frame (providers bill 250-1600), used only to cost a
+// turn cut before the provider sent usage; upgrade to per-provider image math if the meter must be exact.
+const FRAME_TOKENS_ESTIMATE = 1_500;
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 // Turn transcript lines with [USER]/[OTHER] labels — the shape both the Tier 2
@@ -1250,16 +1252,13 @@ export class LiveAssistSession {
           if (!RETRYABLE_CODES.has(code)) throw innerErr;
 
           attempt++;
-          if (attempt >= MAX_RETRY_ATTEMPTS) {
-            log.warn(`[dispatch] retry budget exhausted after ${MAX_RETRY_ATTEMPTS} attempts`);
-            // Final terminal failure — drop any queued speech (option A:
-            // user's choice) so they don't pile up turns the LLM can't answer.
+          if (attempt > MAX_RETRY_ATTEMPTS) {
+            log.warn(`[dispatch] giving up after ${MAX_RETRY_ATTEMPTS} retry (last code=${code})`);
+            // Final failure — drop any queued speech (option A: user's
+            // choice) so they don't pile up turns the LLM can't answer.
             this.nextTurnQueue = [];
-            throw makeError(
-              'NETWORK',
-              'Connection timed out - please connect to the internet.',
-              { cause: innerErr },
-            );
+            // The provider's own error (redacted + capped by sendError) says why, not a generic text.
+            throw innerErr;
           }
 
           log.info(`[dispatch] retrying ${attempt}/${MAX_RETRY_ATTEMPTS} after ${RETRY_WAIT_MS}ms (last code=${code})`);
@@ -1366,16 +1365,27 @@ export class LiveAssistSession {
           await this.persistTurnAndMaybeTitle(userText, `[drew on screen: ${drawingNote}]`);
         }
       } else {
-        const usd = lastUsage
-          ? estimateHintCostUsd(resolved.modelId, lastUsage.inputTokens, lastUsage.outputTokens)
+        // Speech mid-answer cuts the stream before its final usage chunk (OpenAI-compat and Gemini send
+        // usage last) and the adapter returns quietly, so the turn read "0+0 tokens, $0" though the
+        // prompt (and frame) was billed. Estimate it at ~4 chars/token instead.
+        const estimated = this.turnAbortedByUser && !lastUsage?.inputTokens;
+        const usage = estimated
+          ? {
+              inputTokens: Math.ceil((buildSystemPrompt(this.currentPersona ?? undefined, this.userAbout ?? undefined).length
+                + transcriptsForLLM.reduce((n, l) => n + l.text.length + 10, 0)) / 4) + (frameJpegBase64 ? FRAME_TOKENS_ESTIMATE : 0),
+              outputTokens: Math.ceil(textAccum.length / 4),
+            }
+          : lastUsage;
+        const usd = usage
+          ? estimateHintCostUsd(resolved.modelId, usage.inputTokens, usage.outputTokens)
           : 0;
         this.usdSession += usd;
-        log.info(`[dispatch] done - ${textAccum.length} chars, ${lastUsage?.inputTokens ?? 0}+${lastUsage?.outputTokens ?? 0} tokens, $${usd.toFixed(5)}`);
+        log.info(`[dispatch] done${this.turnAbortedByUser ? ' (interrupted)' : ''} - ${textAccum.length} chars, ${usage?.inputTokens ?? 0}+${usage?.outputTokens ?? 0} tokens${estimated ? ' (estimated)' : ''}, $${usd.toFixed(5)}`);
         this.deps.send({
           type: 'hint-end',
           usd,
-          inputTokens: lastUsage?.inputTokens ?? 0,
-          outputTokens: lastUsage?.outputTokens ?? 0,
+          inputTokens: usage?.inputTokens ?? 0,
+          outputTokens: usage?.outputTokens ?? 0,
           stopReason,
         });
         this.deps.send({ type: 'cost', usdSession: this.usdSession });
@@ -1387,8 +1397,8 @@ export class LiveAssistSession {
               modelId: resolved.modelId,
               providerId: resolved.providerId,
               costUsd: usd,
-              inputTokens: lastUsage?.inputTokens ?? 0,
-              outputTokens: lastUsage?.outputTokens ?? 0,
+              inputTokens: usage?.inputTokens ?? 0,
+              outputTokens: usage?.outputTokens ?? 0,
             },
             this.deps.userId,
           );

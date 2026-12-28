@@ -12,6 +12,7 @@ import {
 } from '../errors.js';
 import type { LiveAssistProviderId } from './types.js';
 import { createLogger } from '../../../utils/logger.js';
+import { redactKeys } from '../../../lib/redact.js';
 
 const log = createLogger('LLM-ERR');
 
@@ -39,7 +40,7 @@ export const mapProviderError = (
     const detail = typeof httpStatus === 'number'
       ? `HTTP ${httpStatus} ${bodyStr.slice(0, 500)}`
       : `network: ${(err as any)?.code || ''} ${(err as any)?.message || String(err)}`;
-    log.warn(`[${providerId}] ${detail}`);
+    log.warn(redactKeys(`[${providerId}] ${detail}`));
   } catch { /* logging must never break error handling */ }
 
   if (typeof httpStatus === 'number' && httpStatus >= 400) {
@@ -51,6 +52,9 @@ export const mapProviderError = (
     const body = responseBody as Record<string, any>;
     if (body.error) {
       const code = body.error.code || body.error.type;
+      // OpenRouter passes the upstream's HTTP status as error.code (503 overloaded, 504 timeout, 429…):
+      // classify it like the real status so 429 isn't retried and the inner message is shown.
+      if (typeof code === 'number' && code >= 400) return classifyProviderHttpError(providerId, code, body);
       const msg = body.error.message || 'Provider returned an error.';
       if (code === 'insufficient_quota' || /quota|credit|balance/i.test(String(msg))) {
         return makeError('QUOTA_EXCEEDED', msg, { providerId, cause: body });
