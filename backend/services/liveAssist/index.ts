@@ -1261,8 +1261,8 @@ export class LiveAssistSession {
           )) {
             if (timedOut) break;
             if (chunk.type === 'alive') {
-              // Paid: a real response is the sign of life (the stall guard starts at the first delta). Free: wait for data.
-              if (!freeTurn) disarm();
+              // Paid: a real response is the sign of life; the stall window then caps silent thinking. Free: wait for data.
+              if (!freeTurn) gotData();
             } else if (chunk.type === 'reasoning') {
               gotData();
               // Alive but still thinking: open the bubble so it reads "Thinking…", not stuck.

@@ -348,6 +348,12 @@ const main = async () => {
   check('paid: headers then silent thinking past the cutoff → not cut, answer streams', !sr.msgs.some((m) => m.type === 'error')
     && sr.msgs.find((m) => m.type === 'hint-token')?.text === 'Done thinking.' && sr.ms >= 900);
 
+  // Silent thinking past the stall window after headers is capped, not endless.
+  streams.push({ steps: keepalives(60), destroyOnAbort: true });
+  const sl = await cutTurn('Paid and silent forever?', (m) => m.type === 'error');
+  check('paid: headers then silence past the stall window → stopped-responding', sl.msgs.find((m) => m.type === 'error')?.message
+    === 'google/gemini-3.1-flash-lite stopped responding. Try again or pick another model.' && sl.ms >= 1_000 && sl.ms < 2_000);
+
   // A retryable 5xx whose ~1s retry wait outlasts the 0.6s cutoff: the timer must not fire during the wait.
   hintRequests.length = 0;
   replies.length = 0; // the free 5xx turn above left its unused 'ok-usage'
