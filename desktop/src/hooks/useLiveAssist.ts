@@ -25,6 +25,7 @@ import { getLocalToken } from '../api/axiosClient';
 import { extractErrorMessage } from '../utils/errors';
 import {
   saveLiveAssistPrefs,
+  clearLiveAssistPrefs,
   listLiveAssistSessions,
   deleteLiveAssistSession,
   saveLiveAssistSessionPersona,
@@ -928,7 +929,7 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
   ): Promise<void> => {
     try {
       if (!providerId) {
-        await saveLiveAssistPrefs({ explicitProvider: undefined, explicitModel: undefined });
+        await clearLiveAssistPrefs();
       } else {
         await saveLiveAssistPrefs({ explicitProvider: providerId, explicitModel: modelId });
       }
