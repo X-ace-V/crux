@@ -104,6 +104,8 @@ export interface HintRequest {
 
 export type HintChunk =
   | { type: 'token'; text: string }
+  // A reasoning/thinking delta (never shown): proof the model is alive before its first visible token.
+  | { type: 'reasoning' }
   | { type: 'usage'; inputTokens: number; outputTokens: number }
   | { type: 'done'; stopReason: string };
 

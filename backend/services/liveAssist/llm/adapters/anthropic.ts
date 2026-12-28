@@ -109,6 +109,7 @@ export class AnthropicAdapter implements LLMClient {
           if (typeof text === 'string' && text.length > 0) {
             yield { type: 'token', text };
           }
+          if (ev.data?.delta?.type === 'thinking_delta') yield { type: 'reasoning' };
         } else if (ev.type === 'message_delta') {
           if (ev.data?.delta?.stop_reason) stopReason = ev.data.delta.stop_reason;
           if (ev.data?.usage?.output_tokens) outputTokens = ev.data.usage.output_tokens;

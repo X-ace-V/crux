@@ -190,6 +190,10 @@ export class OpenAICompatibleAdapter implements LLMClient {
         if (delta?.content && typeof delta.content === 'string' && delta.content.length > 0) {
           yield { type: 'token', text: delta.content };
         }
+        // Reasoning models (openrouter/free routes to them) think for seconds before any content.
+        if (delta?.reasoning || delta?.reasoning_content || delta?.reasoning_details?.length) {
+          yield { type: 'reasoning' };
+        }
         if (choice?.finish_reason) stopReason = choice.finish_reason;
         if (parsed?.usage) {
           inputTokens = parsed.usage.prompt_tokens ?? inputTokens;

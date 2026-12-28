@@ -125,7 +125,7 @@ export const toUiError = (
     case 'EMPTY_RESPONSE':
       return {
         title: 'No hint',
-        body: 'Nothing useful to add here.',
+        body: backendMessage || 'Nothing useful to add here.',
         terminal: false,
         severity: 'info',
       };

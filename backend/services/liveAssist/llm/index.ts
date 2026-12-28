@@ -30,4 +30,4 @@ export async function* streamHint(
 export type { HintChunk, HintRequest, LLMClient, LiveAssistProviderId, ResolvedProvider } from './types.js';
 export { resolveProvider } from './providerResolver.js';
 export { LIVE_ASSIST_DEFAULT_MODEL, LIVE_ASSIST_AVAILABLE_MODELS } from './modelMap.js';
-export { estimateHintCostUsd } from './pricing.js';
+export { estimateHintCostUsd, isFreeModel } from './pricing.js';

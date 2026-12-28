@@ -53,7 +53,7 @@ const thinkingConfigCandidates = (modelId: string): (Record<string, unknown> | n
 };
 
 interface GeminiCandidate {
-  content?: { parts?: { text?: string }[] };
+  content?: { parts?: { text?: string; thought?: boolean }[] };
   finishReason?: string;
 }
 interface GeminiSseEvent {
@@ -160,7 +160,10 @@ export class GoogleAdapter implements LLMClient {
             log.warn(`Gemini finishReason=${cand.finishReason} (likely blocked)`);
           }
           for (const part of cand.content?.parts ?? []) {
-            if (typeof part.text === 'string' && part.text.length > 0) {
+            // Thought-summary parts are reasoning, never answer text.
+            if (part.thought) {
+              yield { type: 'reasoning' };
+            } else if (typeof part.text === 'string' && part.text.length > 0) {
               textCount++;
               yield { type: 'token', text: part.text };
             }

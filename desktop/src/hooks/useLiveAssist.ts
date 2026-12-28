@@ -802,15 +802,23 @@ export const useLiveAssist = (): UseLiveAssistReturn => {
         break;
       case 'error': {
         const ui = toUiError(ev.code as LiveAssistErrorCode, ev.message, ev.providerId);
-        setError(ui);
         // Error while thinking = this turn failed. Flush its words into the
         // thread now, or they'd merge into the next turn's bubble.
         turnErrorRef.current = lastStateRef.current === 'thinking';
-        const pending = pendingTranscriptsRef.current;
-        if (turnErrorRef.current && pending.length > 0) {
+        if (turnErrorRef.current) {
+          const pending = pendingTranscriptsRef.current;
           pendingTranscriptsRef.current = [];
-          const userMsg: Message = { role: 'user', content: pending.map((t) => t.text).join('\n'), messageId: nextMessageId() };
-          setLiveMessages((prev) => [...prev, userMsg].slice(-MAX_LIVE_MESSAGES));
+          const additions: Message[] = pending.length > 0
+            ? [{ role: 'user', content: pending.map((t) => t.text).join('\n'), messageId: nextMessageId() }]
+            : [];
+          // The failure goes where the answer would have been. Timeout/empty texts are already full sentences.
+          const full = ev.code === 'TIMEOUT' || ev.code === 'EMPTY_RESPONSE';
+          additions.push({ role: 'agent', content: full ? ui.body : `${ui.title}: ${ui.body}`, messageId: nextMessageId() });
+          setLiveMessages((prev) => [...prev, ...additions].slice(-MAX_LIVE_MESSAGES));
+          // The banner stays only to carry an action button (e.g. Open Settings), without repeating the text.
+          setError(ui.action ? { ...ui, body: '' } : null);
+        } else {
+          setError(ui);
         }
         // Clear the retry banner — either retries exhausted (this error IS
         // the result) or this is an unrelated error and we don't want a

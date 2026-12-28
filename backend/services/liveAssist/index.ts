@@ -31,6 +31,7 @@ import {
   resolveProvider,
   streamHint,
   estimateHintCostUsd,
+  isFreeModel,
   type ResolvedProvider,
 } from './llm/index.js';
 import { isLiveAssistProvider, buildAnnotationPrompt, buildSystemPrompt } from './llm/types.js';
@@ -148,8 +149,14 @@ const RETRY_WAIT_MS = 1_000;
 const FRAME_TOKENS_ESTIMATE = 1_500;
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 // Keyless opencode can only run free models, whatever their id looks like.
+const isFreeTurn = (r: ResolvedProvider): boolean => (r.providerId === 'opencode' && !r.apiKey) || isFreeModel(r.modelId);
 const costUsd = (r: ResolvedProvider, inputTokens: number, outputTokens: number): number =>
-  r.providerId === 'opencode' && !r.apiKey ? 0 : estimateHintCostUsd(r.modelId, inputTokens, outputTokens);
+  isFreeTurn(r) ? 0 : estimateHintCostUsd(r.modelId, inputTokens, outputTokens);
+// No model data (a content or reasoning delta; headers and SSE keepalives don't count) within this
+// long of sending the request → abort and end the turn. Free routers often hang for 10-45s when
+// overloaded; healthy ones send data in ~2s. Mutable so the smoke test can shorten it.
+export const FIRST_DATA_CUTOFF_MS = { free: 5_000, paid: 10_000 };
+const EMPTY_REPLY_MESSAGE = 'The model sent an empty reply. Try again or pick another model.';
 
 // Turn transcript lines with [USER]/[OTHER] labels — the shape both the Tier 2
 // planner request and the persisted user message use.
@@ -1071,10 +1078,11 @@ export class LiveAssistSession {
     // then we're committed.
     this.deps.send({ type: 'status', state: 'thinking' });
     let hintStartSent = false;
-    const sendHintStartOnce = () => {
+    // Also called on the first reasoning delta (visible=false): the bubble opens showing "Thinking…".
+    const sendHintStartOnce = (visible = true) => {
+      if (visible && firstVisibleAt === 0) firstVisibleAt = Date.now();
       if (hintStartSent) return;
       hintStartSent = true;
-      if (firstVisibleAt === 0) firstVisibleAt = Date.now();
       this.deps.send({
         type: 'hint-start',
         providerId: resolved.providerId,
@@ -1121,9 +1129,11 @@ export class LiveAssistSession {
     // Tier 1's fence strips our block types out of the visible/spoken text.
     // ```control blocks execute here (Mac control is a Tier 1 responsibility);
     // stray ```annotate/```draw are swallowed — the runner is fed by Tier 2.
+    let sawBlock = false; // a fenced block (e.g. ```control) is a deliberate reply with no visible text
     const fence = new StreamFenceFilter({
       onBlockStart: () => {},
       onBlock: (block) => {
+        sawBlock = true;
         if (block.tag === 'control') void this.runControlBlock(turnId, block.content);
       },
     });
@@ -1163,6 +1173,14 @@ export class LiveAssistSession {
       const WALKTHROUGH_SENTINEL = '[WALKTHROUGH]';
       let guidedMode: 'undecided' | 'live' | 'guided' = 'undecided';
       let decideBuf = '';
+      const freeTurn = isFreeTurn(resolved);
+      const cutoffMs = freeTurn ? FIRST_DATA_CUTOFF_MS.free : FIRST_DATA_CUTOFF_MS.paid;
+      let firstDataTimedOut = false;
+      const firstDataTimeout = () => makeError(
+        'TIMEOUT',
+        `${resolved.modelId} didn't respond in ${cutoffMs / 1000}s${freeTurn ? ' — free models are often overloaded' : ''}. Try again or pick another model.`,
+        { providerId: resolved.providerId },
+      );
       // Retry loop wraps the whole stream call. We retry only BEFORE the first
       // chunk has been delivered — once tokens start streaming the user has
       // committed visual state to the UI and "retry" would mean duplicating
@@ -1171,6 +1189,15 @@ export class LiveAssistSession {
       // eslint-disable-next-line no-constant-condition
       while (true) {
         let streamingStarted = false;
+        // The clock starts at request send, not at headers. Aborting the turn cuts the request for real,
+        // so a late answer can never render. User speech that already aborted the turn wins.
+        let firstDataTimer: NodeJS.Timeout | null = setTimeout(() => {
+          if (turnAbort.signal.aborted) return;
+          firstDataTimedOut = true;
+          log.warn(`[dispatch] no model data from ${resolved.providerId}/${resolved.modelId} in ${cutoffMs}ms - aborting`);
+          turnAbort.abort();
+        }, cutoffMs);
+        const gotFirstData = () => { if (firstDataTimer) { clearTimeout(firstDataTimer); firstDataTimer = null; } };
         try {
           for await (const chunk of streamHint(
             {
@@ -1193,8 +1220,14 @@ export class LiveAssistSession {
             },
             turnAbort.signal,
           )) {
-            if (chunk.type === 'token') {
+            if (firstDataTimedOut) break;
+            if (chunk.type === 'reasoning') {
+              gotFirstData();
+              // Alive but still thinking: open the bubble so it reads "Thinking…", not stuck.
+              sendHintStartOnce(false);
+            } else if (chunk.type === 'token') {
               if (chunk.text.length === 0) continue;
+              gotFirstData();
               // Any token (even one swallowed by the fence filter) means the
               // stream committed — retrying now would duplicate output.
               streamingStarted = true;
@@ -1206,6 +1239,8 @@ export class LiveAssistSession {
                 const lead = decideBuf.replace(/^\s+/, '');
                 // Still possibly the sentinel (a few chars) → keep buffering.
                 if (lead.length < WALKTHROUGH_SENTINEL.length && WALKTHROUGH_SENTINEL.startsWith(lead)) continue;
+                // Maybe the deliberate no-reply "-": hold it so it never flashes in the bubble.
+                if (lead.trimEnd() === '-') continue;
                 if (lead.startsWith(WALKTHROUGH_SENTINEL)) {
                   guidedMode = 'guided';
                   textAccum += markParser.feed(lead.slice(WALKTHROUGH_SENTINEL.length));
@@ -1240,12 +1275,18 @@ export class LiveAssistSession {
               stopReason = chunk.stopReason;
             }
           }
+          if (firstDataTimedOut) throw firstDataTimeout();
           // Successful completion — break out of the retry loop.
           break;
         } catch (innerErr) {
+          gotFirstData(); // disarm before the retry wait, or it could fire mid-wait
           // A user-initiated abort must never enter the retry loop — the user
           // moved on; surface to the outer catch which handles it quietly.
           if (this.turnAbortedByUser) throw innerErr;
+          // The first-data cutoff ends the turn; its own message replaces whatever the abort raised.
+          if (firstDataTimedOut) throw firstDataTimeout();
+          // Free models fail fast: never retried, whatever the error.
+          if (freeTurn) throw innerErr;
           // If the response had already started streaming, we can't safely
           // retry without duplicating output. Re-throw so the outer catch
           // surfaces a regular error to the user.
@@ -1278,6 +1319,8 @@ export class LiveAssistSession {
           // Re-resolve in case the user fixed something (added a key,
           // switched provider) while we were waiting.
           this.publishResolved();
+        } finally {
+          gotFirstData();
         }
       }
 
@@ -1351,7 +1394,8 @@ export class LiveAssistSession {
         : '';
       const userText = formatTurnLines(turn);
       if (trimmed.length === 0 || trimmed === '-') {
-        log.info(`[dispatch] empty/sentinel response - suppressed`);
+        const sentinel = trimmed === '-' || (guidedMode === 'undecided' && decideBuf.trim() === '-');
+        log.info(`[dispatch] empty/sentinel response - suppressed${sentinel ? ' (sentinel)' : ''}`);
         // Only emit hint-end if we actually opened a hint (avoids creating
         // a phantom empty bubble when the model returned nothing without
         // having streamed anything).
@@ -1368,6 +1412,9 @@ export class LiveAssistSession {
         // — persist the note so the drawing survives in conversation memory.
         if (drawingNote) {
           await this.persistTurnAndMaybeTitle(userText, `[drew on screen: ${drawingNote}]`);
+        } else if (!sentinel && !sawBlock && !this.turnAbortedByUser) {
+          // Nothing at all came back (e.g. a reasoning model spent its budget thinking): say so in the bubble.
+          this.sendError(makeError('EMPTY_RESPONSE', EMPTY_REPLY_MESSAGE, { providerId: resolved.providerId }));
         }
       } else {
         // Speech mid-answer cuts the stream before its final usage chunk (OpenAI-compat and Gemini send

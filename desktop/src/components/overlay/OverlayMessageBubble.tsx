@@ -21,7 +21,8 @@ interface OverlayMessageBubbleProps {
 
 const OverlayMessageBubble = ({ message, compact = true }: OverlayMessageBubbleProps) => {
   const isUser = message.role === 'user';
-  const content = message.content || (message.isStreaming ? '...' : '');
+  // An open bubble with no text yet: the model is alive but still reasoning.
+  const content = message.content || (message.isStreaming ? 'Thinking…' : '');
   const attachmentCount = message.attachments?.length || 0;
   const { sessionId } = useWorkspace();
 
