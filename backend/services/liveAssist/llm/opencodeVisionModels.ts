@@ -16,7 +16,7 @@ type Catalog = Record<string, { models: string[]; free: string[]; caps?: Record<
 // Known free + vision opencode model — the floor used when the catalog cache is
 // cold (no warm fetch yet). Verified keyless + vision against the live Zen
 // catalog. Keeps free Live Assist working with zero setup before the cache fills.
-export const OPENCODE_FREE_VISION_DEFAULT = 'mimo-v2.5-free';
+export const OPENCODE_FREE_VISION_DEFAULT = 'mimo-v2.6-flash-free';
 
 export interface OpencodeVisionModels {
   /** All vision-capable opencode model ids (free + Zen + Go). */

@@ -21,7 +21,7 @@
 // the existing storage layer's 10s in-memory cache, so we can safely call
 // resolveProvider() on every trigger fire without I/O cost.
 
-import { getProviderKey, hasProviderKey } from '../../storage/apiKeys.js';
+import { getProviderKey, getStoredProviders, hasProviderKey } from '../../storage/apiKeys.js';
 import { readUserLiveAssistPrefs } from '../userPrefs.js';
 import {
   LIVE_ASSIST_PROVIDER_PRIORITY,
@@ -76,12 +76,15 @@ export const resolveProvider = (
     // opencode is ALWAYS usable: free models keyless, paid Zen/Go with the key.
     if (id === 'opencode') {
       const opencodeKey = keyFor('opencode', userId);
-      // A keyless free opencode pin must NOT trap the user on the slow free model
-      // once they have a real provider key. Honor the pin only when it carries an
-      // account key (paid Zen/Go) or there is no keyed provider to fall through
-      // to. Otherwise drop through to the keyed auto-pick so a saved API key wins.
-      if (opencodeKey || supportedProvidersWithKeys(userId).length === 0) {
-        const explicitModel = !!(prefs.explicitModel && isModelSupportedForProvider('opencode', prefs.explicitModel, userId));
+      const keyed = supportedProvidersWithKeys(userId);
+      const explicitModel = !!(prefs.explicitModel && isModelSupportedForProvider('opencode', prefs.explicitModel, userId));
+      // A keyless free pin saved before the user's keys (e.g. picked when free was all
+      // they had) must not trap them on the free model once a real key exists, so a
+      // saved key wins over it. A model picked from the menu after the keys were saved
+      // is a deliberate choice and wins over the keys.
+      const savedAt = (pid: string) => getStoredProviders(userId).find((p) => p.id === pid)?.savedAt ?? '';
+      const pickedAfterKeys = explicitModel && keyed.every((pid) => savedAt(pid) < (prefs.savedAt ?? ''));
+      if (opencodeKey || keyed.length === 0 || pickedAfterKeys) {
         const model = explicitModel ? prefs.explicitModel! : defaultOpencodeFreeVisionModel(userId);
         return { providerId: 'opencode', modelId: model, apiKey: opencodeKey, source: 'user-pref', modelExplicit: explicitModel };
       }

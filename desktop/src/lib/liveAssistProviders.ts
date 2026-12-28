@@ -46,7 +46,7 @@ export const LIVE_ASSIST_DEFAULT_MODEL: Record<LiveAssistProviderId, string> = {
   xai:        'grok-4.3',
   anthropic:  'claude-haiku-4-5',
   // Keyless free + vision default (paid Zen/Go need the account key).
-  opencode:   'mimo-v2.5-free',
+  opencode:   'mimo-v2.6-flash-free',
 };
 
 /** Full model list shown in the live-assist menu. Each provider's DEFAULT
@@ -112,7 +112,7 @@ export const LIVE_ASSIST_AVAILABLE_MODELS: Record<LiveAssistProviderId, readonly
   // opencode's list is DYNAMIC — the picker builds Free/Zen/Go groups from the
   // live catalog's vision-capable models (see OverlayInputBox). This is just the
   // keyless free floor so the type is satisfied.
-  opencode: ['mimo-v2.5-free'],
+  opencode: ['mimo-v2.6-flash-free'],
 };
 
 export const PROVIDER_NAMES: Record<LiveAssistProviderId, string> = {
