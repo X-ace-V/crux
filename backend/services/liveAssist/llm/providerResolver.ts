@@ -30,7 +30,7 @@ import {
   type ResolvedProvider,
 } from './types.js';
 import { LIVE_ASSIST_DEFAULT_MODEL, isModelSupportedForProvider } from './modelMap.js';
-import { defaultOpencodeFreeVisionModel } from './opencodeVisionModels.js';
+import { defaultOpencodeFreeVisionModel, getOpencodeVisionModels } from './opencodeVisionModels.js';
 import { LiveAssistError } from '../errors.js';
 
 /**
@@ -77,7 +77,9 @@ export const resolveProvider = (
     if (id === 'opencode') {
       const opencodeKey = keyFor('opencode', userId);
       const keyed = supportedProvidersWithKeys(userId);
-      const explicitModel = !!(prefs.explicitModel && isModelSupportedForProvider('opencode', prefs.explicitModel, userId));
+      // Keyless, only a free pin counts: a paid Zen/Go pin left after the key was deleted would go out with no key.
+      const explicitModel = !!(prefs.explicitModel && isModelSupportedForProvider('opencode', prefs.explicitModel, userId)
+        && (opencodeKey || getOpencodeVisionModels(userId).free.includes(prefs.explicitModel)));
       // A keyless free pin saved before the user's keys (e.g. picked when free was all
       // they had) must not trap them on the free model once a real key exists, so a
       // saved key wins over it. A model picked from the menu after the keys were saved

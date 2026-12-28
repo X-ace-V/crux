@@ -18,6 +18,7 @@ export type LiveAssistErrorCode =
   | 'SCREEN_PERM_REVOKED' // macOS Screen Recording perm gone
   | 'VAD_LOAD_FAILED'     // Silero VAD model failed to load
   | 'WS_CLOSED'           // client socket closed unexpectedly
+  | 'BAD_REQUEST'         // other 4xx (400/413/422): the request itself is wrong, retrying won't help
   | 'INTERNAL';           // unexpected - full stack goes to the log
 
 export interface LiveAssistErrorShape {
@@ -132,6 +133,9 @@ export const classifyProviderHttpError = (
   if (status >= 500) {
     return makeError('NETWORK', detail ?? `${providerId} is temporarily unavailable.`, { providerId, retryAfterMs: 5_000, cause: body });
   }
+  if (status >= 400 && status < 500) {
+    return makeError('BAD_REQUEST', detail ?? `${providerId} rejected the request (${status}).`, { providerId, cause: body });
+  }
   return makeError('INTERNAL', detail ?? `Unexpected ${status} from ${providerId}.`, { providerId, cause: body });
 };
 
@@ -140,8 +144,9 @@ export const classifyNetworkError = (providerId: string, err: unknown): LiveAssi
   if (/timeout|ETIMEDOUT|ESOCKETTIMEDOUT/i.test(msg)) {
     return makeError('TIMEOUT', `${providerId} took too long to respond.`, { providerId, cause: err });
   }
-  if (/ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ENETUNREACH|network/i.test(msg)) {
-    return makeError('NETWORK', `Could not reach ${providerId}. Check your connection.`, { providerId, cause: err });
+  if (/ECONNREFUSED|ECONNRESET|ENOTFOUND|EAI_AGAIN|ENETUNREACH|network/i.test(msg)) {
+    // No providerId: the user's own connection failed, not the provider, so the UI says "Connection lost".
+    return makeError('NETWORK', `Could not reach ${providerId}. Check your connection.`, { cause: err });
   }
   if (/abort|cancel/i.test(msg)) {
     return makeError('CANCELLED', 'Hint cancelled.', { providerId, cause: err });

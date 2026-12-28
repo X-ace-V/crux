@@ -27,6 +27,7 @@ const tick = () => new Promise((r) => setTimeout(r, 5)); // distinct savedAt tim
 
 const USER = 'local';
 const FREE = 'mimo-v2.6-flash-free';
+const PAID = 'zen-paid-vision';
 
 const main = async () => {
   const { getUserPaths } = await import('../config.js');
@@ -34,7 +35,7 @@ const main = async () => {
   fs.mkdirSync(userDir, { recursive: true });
   // Warm catalog cache: one free vision model, one free non-vision model.
   fs.writeFileSync(path.join(userDir, 'opencode-catalog.json'), JSON.stringify({
-    opencode: { models: [FREE, 'text-only-free'], free: [FREE, 'text-only-free'], caps: { [FREE]: { vision: true } } },
+    opencode: { models: [FREE, 'text-only-free', PAID], free: [FREE, 'text-only-free'], caps: { [FREE]: { vision: true }, [PAID]: { vision: true } } },
   }));
 
   const keys = await import('../services/storage/apiKeys.js');
@@ -65,6 +66,18 @@ const main = async () => {
   // Provider-only pin (no model) after keys → key wins.
   writeUserLiveAssistPrefs(USER, { explicitProvider: 'opencode', explicitModel: undefined });
   check('provider-only pin after keys: key wins', resolve().providerId === 'openrouter');
+
+  // Paid Zen pin, then the opencode key is deleted → never sent keyless.
+  keys.deleteProviderKey('openrouter', USER);
+  keys.saveProviderKey('opencode', 'fake-opencode', USER);
+  await tick();
+  writeUserLiveAssistPrefs(USER, { explicitProvider: 'opencode', explicitModel: PAID });
+  check('paid pin with opencode key: honored', resolve().modelId === PAID && resolve().apiKey === 'fake-opencode');
+  keys.deleteProviderKey('opencode', USER);
+  const noKey = resolve();
+  check('paid pin, opencode key deleted: free default, not the paid model', noKey.providerId === 'opencode' && noKey.modelId === FREE && noKey.apiKey === '' && !noKey.modelExplicit);
+  keys.saveProviderKey('openrouter', 'fake-openrouter', USER);
+  check('paid pin, opencode key deleted, other key saved: other key wins', resolve().providerId === 'openrouter');
 
   const { buildSystemPrompt } = await import('../services/liveAssist/llm/types.js');
   const prompt = buildSystemPrompt(undefined, undefined, { providerId: 'opencode', modelId: FREE });

@@ -54,6 +54,8 @@ const PRICES_PER_M_TOKENS: Record<string, { input: number; output: number }> = {
   'google/gemini-3.5-flash':         { input: 1.59, output: 9.54 },
   'google/gemini-3.1-flash-lite':    { input: 0.11, output: 0.42 },
   'openrouter/free':                 { input: 0, output: 0 },
+  // opencode's free stealth model (its other free ids end in -free, matched below).
+  'big-pickle':                      { input: 0, output: 0 },
   'google/gemini-3-flash-preview':   { input: 0.53, output: 3.18 },
   'anthropic/claude-haiku-4.5':      { input: 1.06, output: 5.30 },
   'anthropic/claude-fable-5':        { input: 26.50, output: 132.50 },
@@ -80,6 +82,8 @@ export const estimateHintCostUsd = (
   inputTokens: number,
   outputTokens: number,
 ): number => {
+  // opencode free ids end in -free, OpenRouter free variants in :free.
+  if (/[-:]free$/.test(modelId)) return 0;
   const rates = PRICES_PER_M_TOKENS[modelId] ?? FALLBACK_PRICE;
   const inUsd = (inputTokens / 1_000_000) * rates.input;
   const outUsd = (outputTokens / 1_000_000) * rates.output;

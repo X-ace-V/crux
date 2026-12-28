@@ -147,6 +147,9 @@ const RETRY_WAIT_MS = 1_000;
 // turn cut before the provider sent usage; upgrade to per-provider image math if the meter must be exact.
 const FRAME_TOKENS_ESTIMATE = 1_500;
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+// Keyless opencode can only run free models, whatever their id looks like.
+const costUsd = (r: ResolvedProvider, inputTokens: number, outputTokens: number): number =>
+  r.providerId === 'opencode' && !r.apiKey ? 0 : estimateHintCostUsd(r.modelId, inputTokens, outputTokens);
 
 // Turn transcript lines with [USER]/[OTHER] labels — the shape both the Tier 2
 // planner request and the persisted user message use.
@@ -903,7 +906,7 @@ export class LiveAssistSession {
   /** Meter a grounding/verification call into the session + lifetime totals. */
   private addAnnotationCost(resolved: ResolvedProvider, usage: LlmUsage | null): void {
     if (!usage) return;
-    const usd = estimateHintCostUsd(resolved.modelId, usage.inputTokens, usage.outputTokens);
+    const usd = costUsd(resolved, usage.inputTokens, usage.outputTokens);
     this.usdSession += usd;
     this.deps.send({ type: 'cost', usdSession: this.usdSession });
     try {
@@ -1270,6 +1273,8 @@ export class LiveAssistSession {
           });
           await sleep(RETRY_WAIT_MS);
           if (this.closed) throw makeError('CANCELLED', 'Session closed during retry.');
+          // The user spoke during the wait: end the turn like any interruption, don't send the retry.
+          if (turnAbort.signal.aborted) throw makeError('CANCELLED', 'Turn interrupted during retry.');
           // Re-resolve in case the user fixed something (added a key,
           // switched provider) while we were waiting.
           this.publishResolved();
@@ -1368,17 +1373,20 @@ export class LiveAssistSession {
         // Speech mid-answer cuts the stream before its final usage chunk (OpenAI-compat and Gemini send
         // usage last) and the adapter returns quietly, so the turn read "0+0 tokens, $0" though the
         // prompt (and frame) was billed. Estimate it at ~4 chars/token instead.
+        // Anthropic sends input usage up front (message_start) with output ~1, so a cut turn keeps the
+        // real input but its output is estimated from the text that streamed.
         const estimated = this.turnAbortedByUser && !lastUsage?.inputTokens;
+        const outputEstimate = Math.ceil(textAccum.length / 4);
         const usage = estimated
           ? {
               inputTokens: Math.ceil((buildSystemPrompt(this.currentPersona ?? undefined, this.userAbout ?? undefined).length
                 + transcriptsForLLM.reduce((n, l) => n + l.text.length + 10, 0)) / 4) + (frameJpegBase64 ? FRAME_TOKENS_ESTIMATE : 0),
-              outputTokens: Math.ceil(textAccum.length / 4),
+              outputTokens: outputEstimate,
             }
-          : lastUsage;
-        const usd = usage
-          ? estimateHintCostUsd(resolved.modelId, usage.inputTokens, usage.outputTokens)
-          : 0;
+          : lastUsage && this.turnAbortedByUser
+            ? { inputTokens: lastUsage.inputTokens, outputTokens: Math.max(lastUsage.outputTokens, outputEstimate) }
+            : lastUsage;
+        const usd = usage ? costUsd(resolved, usage.inputTokens, usage.outputTokens) : 0;
         this.usdSession += usd;
         log.info(`[dispatch] done${this.turnAbortedByUser ? ' (interrupted)' : ''} - ${textAccum.length} chars, ${usage?.inputTokens ?? 0}+${usage?.outputTokens ?? 0} tokens${estimated ? ' (estimated)' : ''}, $${usd.toFixed(5)}`);
         this.deps.send({

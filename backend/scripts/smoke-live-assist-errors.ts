@@ -27,6 +27,8 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 const OPENROUTER_402 = "This request's maximum cost exceeds your available credits. Add credits, or lower max_tokens or prompt size.";
 const FRAME_TOKENS = 1_500; // FRAME_TOKENS_ESTIMATE in services/liveAssist/index.ts
+const BAD_400 = 'max_tokens is too large for this model';
+const ANTHROPIC_TEXT = 'It shows a long chart with many bars and labels. ';
 const OPENROUTER_FREE_429 = 'Rate limit exceeded: free-models-per-day. Add 10 credits to unlock 1000 free model requests per day';
 
 const main = async () => {
@@ -58,7 +60,7 @@ const main = async () => {
   let fail: 'echo' | 402 | 429 | 0 = 'echo';
   const hintRequests: any[] = [];
   // When set, the next stream replies come from here (one per request) instead of `fail`.
-  const replies: Array<'overloaded' | '503raw' | 'ok-usage' | 'slow'> = [];
+  const replies: Array<'overloaded' | '503raw' | 'ok-usage' | 'slow' | '400' | 'anthropic-slow'> = [];
   const sse = (...evs: unknown[]) => evs.map((e) => `data: ${JSON.stringify(e)}\n\n`).join('') + 'data: [DONE]\n\n';
   const USAGE = { prompt_tokens: 3561, completion_tokens: 186 };
   axios.defaults.adapter = async (config: any) => {
@@ -70,6 +72,17 @@ const main = async () => {
     // OpenRouter's overloaded upstream: HTTP 200, no choices, the real error inside (seen live).
     if (reply === 'overloaded') return ok(Readable.from([Buffer.from(sse({ provider: 'Nvidia', choices: [], error: { code: 503, message: 'content safety screening is temporarily unavailable', metadata: { error_type: 'provider_overloaded' } } }))]));
     if (reply === '503raw') return ok(Readable.from([Buffer.from(JSON.stringify({ error: { message: 'Provider returned error', code: 503, metadata: { provider_name: 'Nvidia', raw: JSON.stringify({ error: { message: 'Model is overloaded, retry later' } }) } } }))]), 503);
+    if (reply === '400') return ok(Readable.from([Buffer.from(JSON.stringify({ error: { message: BAD_400, code: 400 } }))]), 400);
+    if (reply === 'anthropic-slow') {
+      // Anthropic: input usage in message_start (output 1), final output only in message_delta. No destroy on
+      // abort, so the adapter sees the next event after the cut and stops quietly with message_start's usage.
+      const ev = (type: string, data: object) => `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`;
+      return ok(Readable.from((async function* () {
+        yield Buffer.from(ev('message_start', { message: { usage: { input_tokens: 3000, output_tokens: 1 } } }) + ev('content_block_delta', { delta: { type: 'text_delta', text: ANTHROPIC_TEXT } }));
+        await sleep(300);
+        yield Buffer.from(ev('message_delta', { delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 186 } }) + ev('message_stop', {}));
+      })()));
+    }
     if (reply === 'ok-usage') return ok(Readable.from([Buffer.from(sse({ choices: [{ delta: { content: 'A chart.' } }] }, { choices: [], usage: USAGE }))]));
     if (reply === 'slow') {
       // A token, then a pause in which the user speaks; usage would only come at the end. Real axios destroys the stream on abort.
@@ -146,6 +159,36 @@ const main = async () => {
   check("OpenRouter 'Provider returned error' shows the upstream text", raw.msgs.find((m) => m.type === 'error')?.message === 'Provider returned error (Nvidia): Model is overloaded, retry later');
   const { mapProviderError } = await import('../services/liveAssist/llm/errorMapper.js');
   check('200-body 429 → RATE_LIMIT (not retried)', mapProviderError('openrouter', new Error('x'), 200, { error: { code: 429, message: OPENROUTER_FREE_429 } }).code === 'RATE_LIMIT');
+  check('200-body 400 and 413/422 → BAD_REQUEST (not retried)', mapProviderError('openrouter', new Error('x'), 200, { error: { code: 400, message: 'bad' } }).code === 'BAD_REQUEST'
+    && [413, 422].every((st) => classifyProviderHttpError('openai', st, {}).code === 'BAD_REQUEST'));
+  hintRequests.length = 0;
+  replies.push('400');
+  const bad = await turn('Too big?', (m) => m.type === 'error');
+  const badErr = bad.msgs.find((m) => m.type === 'error');
+  check('HTTP 400 → provider text at once, never retried', badErr?.code === 'BAD_REQUEST' && badErr?.message === BAD_400 && hintRequests.length === 1 && !bad.msgs.some((m) => m.type === 'retrying'));
+  const { classifyNetworkError } = await import('../services/liveAssist/errors.js');
+  const desktopErrors = await import(desktopErrorsPath);
+  const offline = classifyNetworkError('openrouter', new Error('getaddrinfo ENOTFOUND openrouter.ai'));
+  const reset = classifyNetworkError('openrouter', new Error('read ECONNRESET'));
+  check('own connection failure → "Connection lost", provider 5xx → "<Provider> unavailable"',
+    [offline, reset].every((e) => e.code === 'NETWORK' && desktopErrors.toUiError(e.code, e.message, e.providerId).title === 'Connection lost')
+    && desktopErrors.toUiError('NETWORK', overErr?.message, overErr?.providerId).title === 'OpenRouter unavailable'
+    && desktopErrors.toUiError('NETWORK', 'x', 'opencode').title === 'opencode unavailable');
+
+  // The user speaks during the retry wait: the turn ends quietly and the retry is never sent.
+  hintRequests.length = 0;
+  replies.push('503raw', 'ok-usage');
+  const fromWait = sent.length;
+  session.submitTextInput('Is it back?');
+  await waitFor(() => sent.slice(fromWait).some((m) => m.type === 'retrying'));
+  session.submitTextInput('never mind, and this?');
+  await waitFor(() => sent.slice(fromWait).some((m) => m.type === 'hint-end'));
+  await waitFor(() => sent.slice(fromWait).some((m, i, a) => m.type === 'status' && m.state === 'listening' && i > a.findIndex((x) => x.type === 'hint-end')));
+  // axios itself refuses an aborted signal, so hintRequests can't see the retry; the retry path re-resolves
+  // the provider first, so only the follow-up's own dispatch may publish one after 'retrying'.
+  const afterRetry = sent.slice(fromWait).slice(sent.slice(fromWait).findIndex((m) => m.type === 'retrying'));
+  check('speech during the retry wait → retry not sent, no error, follow-up answers', hintRequests.length === 2 && !afterRetry.some((m) => m.type === 'error')
+    && afterRetry.filter((m) => m.type === 'provider-resolved').length === 1);
 
   // Visual turns record usage: a full stream with a frame, and one the user talks over (usage never arrives).
   session.ingestFrame({ jpegBase64: 'A'.repeat(200), hash: 'fedcba9876543210', width: 10, height: 10, capturedAt: Date.now() });
@@ -159,7 +202,19 @@ const main = async () => {
   session.submitTextInput('wait, and that one?');
   await waitFor(() => sent.slice(from).filter((m) => m.type === 'hint-end').length >= 2);
   const cut = sent.slice(from).find((m) => m.type === 'hint-end');
-  check('interrupted visual turn records an estimated cost, not $0', cut?.inputTokens > FRAME_TOKENS && cut?.outputTokens > 0 && cut?.usd > 0);
+  check('interrupted visual turn records an estimated cost, not $0', cut?.stopReason === 'CANCELLED' && cut?.inputTokens !== USAGE.prompt_tokens
+    && cut?.inputTokens > FRAME_TOKENS && cut?.outputTokens > 0 && cut?.usd > 0);
+
+  // Anthropic cut mid-answer: real input from message_start, output estimated from the streamed text (not 1).
+  writeUserLiveAssistPrefs('local', { explicitProvider: 'anthropic' });
+  replies.push('anthropic-slow', 'anthropic-slow');
+  const fromA = sent.length;
+  session.submitTextInput('Explain this chart.');
+  await waitFor(() => sent.slice(fromA).some((m) => m.type === 'hint-token'));
+  session.submitTextInput('wait, and that one?');
+  await waitFor(() => sent.slice(fromA).filter((m) => m.type === 'hint-end').length >= 2);
+  const cutA = sent.slice(fromA).find((m) => m.type === 'hint-end');
+  check('interrupted Anthropic turn estimates output from streamed text', cutA?.inputTokens === 3000 && cutA?.outputTokens === Math.ceil(ANTHROPIC_TEXT.length / 4));
 
   session.close();
 
@@ -170,7 +225,8 @@ const main = async () => {
   check('openrouter Live Assist list identical on backend and desktop', JSON.stringify(LIVE_ASSIST_AVAILABLE_MODELS.openrouter) === JSON.stringify(desktop.LIVE_ASSIST_AVAILABLE_MODELS.openrouter));
   check('openrouter/free is listed, default unchanged', LIVE_ASSIST_AVAILABLE_MODELS.openrouter.includes('openrouter/free') && LIVE_ASSIST_AVAILABLE_MODELS.openrouter[0] === 'google/gemini-3.1-flash-lite');
   const { estimateHintCostUsd } = await import('../services/liveAssist/llm/pricing.js');
-  check('openrouter/free costs $0', estimateHintCostUsd('openrouter/free', 1e6, 1e6) === 0);
+  check('free models cost $0, paid still billed', ['openrouter/free', 'mimo-v2.6-flash-free', 'big-pickle', 'meta-llama/llama-4-maverick:free'].every((m) => estimateHintCostUsd(m, 1e6, 1e6) === 0)
+    && estimateHintCostUsd('gpt-5.4', 1e6, 1e6) > 0 && estimateHintCostUsd('unknown-model', 1e6, 1e6) > 0);
   const { putLiveAssistPrefsRoute } = await import('../routes/liveAssistPrefs.js');
   const reply = { code: (c: number) => { reply.status = c; return reply; }, send: (b: unknown) => b, status: 200 } as any;
   await putLiveAssistPrefsRoute({ body: { explicitProvider: 'openrouter', explicitModel: 'openrouter/free' }, authUser: { slug: 'local' } } as any, reply);
