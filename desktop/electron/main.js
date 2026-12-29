@@ -104,7 +104,7 @@ import {
   teardown as teardownBackgroundMode,
   wasLaunchedHidden,
 } from './background-mode.js';
-import { getBackgroundMode, setBackgroundMode, getAutoUpdateChecks, setAutoUpdateChecks, getIntroSeen, setIntroSeen, getLastRunVersion, setLastRunVersion } from './preferences.js';
+import { getBackgroundMode, setBackgroundMode, getAutoUpdateChecks, setAutoUpdateChecks, getLastRunVersion, setLastRunVersion } from './preferences.js';
 import { appendUpdateLog } from './update-log.js';
 import { registerTerminalIpc } from './terminal-manager.js';
 
@@ -1082,19 +1082,6 @@ ipc.handle('background-mode-set', (_, enabled) => {
     return !!persisted;
   } catch (err) {
     console.warn('[main] failed to toggle background mode:', err?.message || err);
-    return false;
-  }
-});
-
-// One-time intro video. The renderer asks whether to play it on boot; after
-// the video ends or is skipped it reports back, and we persist the flag so it
-// never plays again. Persisted in userData/preferences.json.
-ipc.handle('intro-seen-get', () => getIntroSeen());
-ipc.handle('intro-seen-set', () => {
-  try {
-    return !!setIntroSeen(true);
-  } catch (err) {
-    console.warn('[main] failed to persist intro-seen:', err?.message || err);
     return false;
   }
 });

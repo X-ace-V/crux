@@ -62,17 +62,6 @@ export const setAutoUpdateChecks = (enabled) => {
   return writeAll(next);
 };
 
-// One-time intro video gate. Defaults to FALSE (not seen) on a fresh install,
-// so the very first launch plays the intro. Once the renderer reports the
-// video finished (or was skipped) we persist `true` here and it never plays
-// again — surviving every cold start because it lives in preferences.json.
-export const getIntroSeen = () => !!readAll().introSeen;
-
-export const setIntroSeen = (seen) => {
-  const next = { ...readAll(), introSeen: !!seen };
-  return writeAll(next);
-};
-
 // Version stamp of the previous run, used to detect "this launch is the first
 // one after an update" (main.js compares it to app.getVersion() at boot and
 // surfaces a post-update toast + update-log entry on mismatch). Null on a

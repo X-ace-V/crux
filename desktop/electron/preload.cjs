@@ -56,11 +56,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getBackgroundMode: () => ipcRenderer.invoke('background-mode-get'),
   setBackgroundMode: (enabled) => ipcRenderer.invoke('background-mode-set', enabled),
 
-  // One-time intro video gate — plays once on the first-ever launch, then
-  // markIntroSeen() persists the flag so it never shows again.
-  getIntroSeen: () => ipcRenderer.invoke('intro-seen-get'),
-  markIntroSeen: () => ipcRenderer.invoke('intro-seen-set'),
-
   // Window controls
   minimizeWindow: () => ipcRenderer.send('window-minimize'),
   maximizeWindow: () => ipcRenderer.send('window-maximize'),

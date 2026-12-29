@@ -68,10 +68,6 @@ interface ElectronAPI {
   setLoginItemEnabled?: (enabled: boolean) => Promise<boolean>;
   getBackgroundMode?: () => Promise<boolean>;
   setBackgroundMode?: (enabled: boolean) => Promise<boolean>;
-  /** One-time intro video: true once the first-launch video has been seen. */
-  getIntroSeen?: () => Promise<boolean>;
-  /** Persist that the intro video has been seen; never plays again after. */
-  markIntroSeen?: () => Promise<boolean>;
   /** Per-install token the local backend requires on every request. */
   getLocalToken?: () => Promise<string | null>;
   getBackendPort?: () => Promise<number | null>;
