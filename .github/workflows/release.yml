@@ -68,7 +68,7 @@ jobs:
               desktop/release/*-arm64-mac.zip.blockmap
               desktop/release/latest-mac.yml
           - name: win-x64
-            os: windows-latest
+            os: windows-2022  # node-gyp 11 (npm-bundled) cannot detect VS 2026 on windows-latest
             builder_args: --win --x64
             files: |
               desktop/release/Crux-Setup.exe
