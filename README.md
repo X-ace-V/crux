@@ -338,9 +338,7 @@ Found a vulnerability? See [SECURITY.md](SECURITY.md).
    without them builds are unsigned:
    `MAC_CSC_LINK` (base64 Developer ID Application .p12), `MAC_CSC_KEY_PASSWORD`,
    `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID` (macOS signing +
-   notarization), `WIN_CSC_LINK`, `WIN_CSC_KEY_PASSWORD` (Windows signing),
-   `CRUX_RELEASES_TOKEN` (only for the one-off bridge to the old
-   [crux-releases](https://github.com/X-ace-V/crux-releases) update feed).
+   notarization), `WIN_CSC_LINK`, `WIN_CSC_KEY_PASSWORD` (Windows signing).
 2. From a clean tree: `node scripts/release.mjs <patch|minor|major|X.Y.Z>`
    (or `npm run release:patch` in `desktop/`). It bumps `desktop/package.json`,
    commits `chore(release): vX.Y.Z` and creates the tag.
