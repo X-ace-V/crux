@@ -1,17 +1,45 @@
-# Crux
+<div align="center">
 
-A desktop AI agent that runs entirely on your computer. Crux puts a chat,
-terminal and file workspace on top of the [opencode](https://github.com/anomalyco/opencode)
-agent, adds an on-screen assistant (Live Assist) and connectors to your tools,
-and lets you drive it from Telegram, Discord or WhatsApp.
+<img src="docs/brand/banner-dark.svg" alt="Crux" width="620">
 
-No account, no telemetry, no Crux servers. You bring your own model keys, or
-start with opencode's free models.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/brand/tagline-dark.svg">
+  <img src="docs/brand/tagline-light.svg" alt="Making AI Personal" width="320">
+</picture>
 
-- macOS (Apple silicon) and Windows (x64)
-- Free and MIT licensed
+<p>
+  <a href="https://qunt.in"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/brand/social/website-dark.svg"><img src="docs/brand/social/website-light.svg" alt="Website" height="20"></picture></a>
+  &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
+  <a href="https://x.com/cruxai_"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/brand/social/x-dark.svg"><img src="docs/brand/social/x-light.svg" alt="X" height="20"></picture></a>
+  &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
+  <a href="https://www.linkedin.com/company/cruxai-in/"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/brand/social/linkedin-dark.svg"><img src="docs/brand/social/linkedin-light.svg" alt="LinkedIn" height="20"></picture></a>
+  &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
+  <a href="https://www.instagram.com/cruxai_/"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/brand/social/instagram-dark.svg"><img src="docs/brand/social/instagram-light.svg" alt="Instagram" height="20"></picture></a>
+</p>
+
+<br />
+
+**A desktop AI agent that runs entirely on your computer.**<br />
+No account, no telemetry, no Crux servers. Bring your own model keys, or start free.
+
+<p>
+  <a href="#download"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/brand/chips/platform-dark.svg"><img src="docs/brand/chips/platform-light.svg" alt="Windows and macOS" height="30"></picture></a>
+  &nbsp;&nbsp;
+  <a href="LICENSE"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/brand/chips/opensource-dark.svg"><img src="docs/brand/chips/opensource-light.svg" alt="Free and open source" height="30"></picture></a>
+  &nbsp;&nbsp;
+  <a href="LICENSE"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/brand/chips/license-dark.svg"><img src="docs/brand/chips/license-light.svg" alt="MIT licensed" height="30"></picture></a>
+</p>
 
 [Download](#download) · [Quick start](#quick-start) · [Build from source](#build-from-source) · [Report a bug](#found-a-bug)
+
+</div>
+
+---
+
+Crux puts a chat, terminal and file workspace on top of the
+[opencode](https://github.com/anomalyco/opencode) agent, adds an on-screen
+assistant (Live Assist) and connectors to your tools, and lets you drive it
+from Telegram, Discord or WhatsApp.
 
 > [!NOTE]
 > Crux is an early open-source release and has just been rebuilt to run fully
@@ -74,10 +102,19 @@ from anywhere, without handing their data to another service.
 
 ## Download
 
-Get the latest build from [Releases](https://github.com/X-ace-V/crux/releases/latest):
+<table>
+  <tr>
+    <td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/brand/download/apple-dark.svg"><img src="docs/brand/download/apple-light.svg" alt="macOS Apple silicon" height="24"></picture></td>
+    <td><a href="https://github.com/X-ace-V/crux/releases/latest/download/Crux-arm64.dmg"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/brand/download/btn-dark.svg"><img src="docs/brand/download/btn-light.svg" alt="Download Crux-arm64.dmg" height="34"></picture></a></td>
+  </tr>
+  <tr>
+    <td><picture><source media="(prefers-color-scheme: dark)" srcset="docs/brand/download/windows-dark.svg"><img src="docs/brand/download/windows-light.svg" alt="Windows" height="24"></picture></td>
+    <td><a href="https://github.com/X-ace-V/crux/releases/latest/download/Crux-Setup.exe"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/brand/download/btn-dark.svg"><img src="docs/brand/download/btn-light.svg" alt="Download Crux-Setup.exe" height="34"></picture></a></td>
+  </tr>
+</table>
 
-- macOS (Apple silicon): [`Crux-arm64.dmg`](https://github.com/X-ace-V/crux/releases/latest/download/Crux-arm64.dmg). Intel Macs are not supported.
-- Windows (x64): [`Crux-Setup.exe`](https://github.com/X-ace-V/crux/releases/latest/download/Crux-Setup.exe)
+macOS needs Apple silicon (Intel Macs are not supported); Windows needs x64.
+All versions: [Releases](https://github.com/X-ace-V/crux/releases).
 
 - **macOS:** open the `.dmg` and drag Crux into Applications. The app is signed
   and notarized by Apple, so it opens without a warning.
