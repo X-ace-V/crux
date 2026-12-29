@@ -79,7 +79,8 @@ interface UseWorkspaceSSEReturn {
   clearConnectorDeactivated: () => void;
   /** Bash command awaiting the user's Allow/Deny (No Access mode). Null when none. */
   bashApproval: BashApprovalPayload | null;
-  clearBashApproval: () => void;
+  /** Drop one answered approval by id; no id clears them all. */
+  clearBashApproval: (approvalId?: string) => void;
   clearChannelError: () => void;
   clearToolEvents: () => void;
   clearFileDiffs: () => void;
@@ -125,7 +126,9 @@ export const useWorkspaceSSE = (options: UseWorkspaceSSEOptions): UseWorkspaceSS
   const channelErrorTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [connectorActivated, setConnectorActivated] = useState<ConnectorActivatedPayload | null>(null);
   const [connectorDeactivated, setConnectorDeactivated] = useState<ConnectorDeactivatedPayload | null>(null);
-  const [bashApproval, setBashApproval] = useState<BashApprovalPayload | null>(null);
+  // Queue: the agent can ask for several commands at once; the prompt shows the oldest.
+  const [bashApprovals, setBashApprovals] = useState<BashApprovalPayload[]>([]);
+  const bashApproval = bashApprovals[0] ?? null;
 
   const eventSourceRef = useRef<EventSource | null>(null);
   const reconnectTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -413,14 +416,14 @@ export const useWorkspaceSSE = (options: UseWorkspaceSSEOptions): UseWorkspaceSS
     });
 
     // Bash approval gate (desktop/overlay, No Access mode): the agent wants to
-    // run a command and is paused until the user answers. Latest request wins —
-    // opencode asks one at a time, so a new one supersedes any stale prompt.
+    // run a command and is paused until the user answers. opencode can ask for
+    // several at once, so each request is queued and answered in order.
     eventSource.addEventListener('bash_approval', (e) => {
       trackSeq(e as MessageEvent);
       try {
         const data: BashApprovalPayload = JSON.parse(e.data);
         if (data && typeof data.approvalId === 'string') {
-          setBashApproval(data);
+          setBashApprovals((prev) => (prev.some((a) => a.approvalId === data.approvalId) ? prev : [...prev, data]));
         }
       } catch {
         // Ignore malformed payloads.
@@ -428,12 +431,12 @@ export const useWorkspaceSSE = (options: UseWorkspaceSSEOptions): UseWorkspaceSS
     });
 
     // The pending prompt was resolved (answered here or in another window, mode
-    // switched to full_access, or timed out) — clear it if it's the one showing.
+    // switched to full_access, or timed out) — drop it from the queue.
     eventSource.addEventListener('bash_approval_resolved', (e) => {
       trackSeq(e as MessageEvent);
       try {
         const data: BashApprovalResolvedPayload = JSON.parse(e.data);
-        setBashApproval((prev) => (prev && prev.approvalId === data.approvalId ? null : prev));
+        setBashApprovals((prev) => prev.filter((a) => a.approvalId !== data.approvalId));
       } catch {
         // Ignore malformed payloads.
       }
@@ -654,8 +657,8 @@ export const useWorkspaceSSE = (options: UseWorkspaceSSEOptions): UseWorkspaceSS
     setConnectorDeactivated(null);
   }, []);
 
-  const clearBashApproval = useCallback(() => {
-    setBashApproval(null);
+  const clearBashApproval = useCallback((approvalId?: string) => {
+    setBashApprovals((prev) => (approvalId ? prev.filter((a) => a.approvalId !== approvalId) : []));
   }, []);
 
   const resetState = useCallback(() => {
@@ -675,7 +678,7 @@ export const useWorkspaceSSE = (options: UseWorkspaceSSEOptions): UseWorkspaceSS
     setChannelError(null);
     setConnectorActivated(null);
     setConnectorDeactivated(null);
-    setBashApproval(null);
+    setBashApprovals([]);
   }, []);
 
   const clearError = useCallback(() => {

@@ -443,7 +443,7 @@ export const WorkspaceProvider = ({ children }: WorkspaceProviderProps) => {
   // clears the prompt; the backend also broadcasts bash_approval_resolved.
   const respondBashApproval = useCallback((approvalId: string, decision: 'allow' | 'deny') => {
     const sid = sse.bashApproval?.sessionId || session.sessionId;
-    sse.clearBashApproval();
+    sse.clearBashApproval(approvalId);
     if (sid) respondBashApprovalApi(sid, approvalId, decision).catch(() => {});
   }, [sse, session.sessionId]);
 
