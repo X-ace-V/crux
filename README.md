@@ -9,11 +9,42 @@ No account, no telemetry, no Crux servers. You bring your own model keys, or
 start with opencode's free models.
 
 - macOS (Apple silicon) and Windows (x64)
-- MIT licensed
+- Free and MIT licensed
+
+[Download](#download) · [Quick start](#quick-start) · [Build from source](#build-from-source) · [Report a bug](#found-a-bug)
+
+> [!NOTE]
+> Crux is an early open-source release and has just been rebuilt to run fully
+> on your machine, so you will probably hit bugs and rough edges. If something breaks or behaves oddly, please
+> [open an issue](https://github.com/X-ace-V/crux/issues/new). Every report
+> helps.
 
 ## Screenshots
 
-_Coming soon._
+<p align="center">
+  <img src="docs/images/workspace.png" alt="Crux building a small Python CLI: the chat with its steps on the left, the files it wrote open in the workspace panel on the right" width="900">
+</p>
+
+| Free models out of the box | Connectors to your tools |
+|---|---|
+| <img src="docs/images/chat.png" alt="A chat answered by a free model with a comparison table" width="440"> | <img src="docs/images/connectors.png" alt="Settings, Connectors: GitHub, Notion, Context7, Canva, Excalidraw, Remotion, Framer, Google Workspace" width="440"> |
+
+<p align="center">
+  <img src="docs/images/home.png" alt="The Crux home screen on a fresh install: no account, ready to chat" width="600">
+</p>
+
+## Why Crux
+
+Most AI assistants live in a browser tab and send everything through someone
+else's server. Crux is a desktop app that keeps everything on your computer:
+your chats, files, memories and keys never pass through a Crux server, because
+there isn't one. You choose the models: free ones to start, your own API keys,
+a ChatGPT / Copilot / Grok plan you already pay for, or local models via
+Ollama or LM Studio.
+
+It is built for people who want one agent that can actually do things on their
+computer (edit files, run commands, use their tools) and that they can reach
+from anywhere, without handing their data to another service.
 
 ## Features
 
@@ -40,6 +71,41 @@ _Coming soon._
 - **Generative UI, images and video.** Inline charts and widgets rendered in a
   sandboxed frame, image generation (Gemini, OpenAI or OpenRouter key), and
   Remotion video compositions.
+
+## Download
+
+Get the latest build from [Releases](https://github.com/X-ace-V/crux/releases/latest):
+
+- macOS (Apple silicon): [`Crux-arm64.dmg`](https://github.com/X-ace-V/crux/releases/latest/download/Crux-arm64.dmg). Intel Macs are not supported.
+- Windows (x64): [`Crux-Setup.exe`](https://github.com/X-ace-V/crux/releases/latest/download/Crux-Setup.exe)
+
+- **macOS:** open the `.dmg` and drag Crux into Applications. The app is signed
+  and notarized by Apple, so it opens without a warning.
+- **Windows:** the installer is not code-signed yet, so SmartScreen says
+  "Windows protected your PC". Click **More info → Run anyway**.
+
+If you build your own unsigned Mac app, open it via **System Settings →
+Privacy & Security → Open Anyway**.
+
+## Quick start
+
+1. Install and open Crux. There is nothing to sign up for.
+2. Pick a model. The "opencode (Free)" models work out of the box with no
+   key (they run on opencode's servers). For other models, add a provider key
+   in **Settings → Keys** (OpenAI, Anthropic, Google, xAI, OpenRouter,
+   opencode Zen/Go, or any provider from **Connect a provider**). Local
+   servers (Ollama, LM Studio, llama.cpp, vLLM) on this machine are found
+   automatically. You can also link an existing ChatGPT, GitHub Copilot or
+   Grok plan in **Settings → Subscriptions**.
+3. Optional keys on the same page: Deepgram (Live Assist speech), Tavily (image
+   search).
+4. Start a chat, or pick a project folder first so the agent works there.
+5. Try Live Assist: press `Cmd+Shift+Space` (macOS) or `Ctrl+Shift+Space`
+   (Windows) and talk or type. It needs a Deepgram key for speech, and on
+   macOS it asks for Microphone, Screen Recording and Accessibility access the
+   first time.
+6. Optional: **Settings → Connectors** ([guide](docs/connectors.md)),
+   **Settings → Remote** for channels ([guide](docs/channels.md)).
 
 ## Privacy
 
@@ -87,34 +153,6 @@ downloads and session sharing.
 
 The backend listens on `127.0.0.1` only. CI boots it and fails if it opens any
 non-loopback connection while idle.
-
-## Download
-
-Get the latest build from [Releases](https://github.com/X-ace-V/crux/releases/latest):
-
-- macOS (Apple silicon): [`Crux-arm64.dmg`](https://github.com/X-ace-V/crux/releases/latest/download/Crux-arm64.dmg). Intel Macs are not supported.
-- Windows (x64): [`Crux-Setup.exe`](https://github.com/X-ace-V/crux/releases/latest/download/Crux-Setup.exe)
-
-Builds made without signing certificates are unsigned. On Windows,
-SmartScreen then says "Windows protected your PC": click **More info → Run
-anyway**. On macOS, an unsigned app opens via **System Settings → Privacy &
-Security → Open Anyway**.
-
-## Quick start
-
-1. Install and open Crux. There is nothing to sign up for.
-2. Pick a model. The "opencode (Free)" models work out of the box with no
-   key (they run on opencode's servers). For other models, add a provider key
-   in **Settings → Keys** (OpenAI, Anthropic, Google, xAI, OpenRouter,
-   opencode Zen/Go, or any provider from **Connect a provider**). Local
-   servers (Ollama, LM Studio, llama.cpp, vLLM) on this machine are found
-   automatically. You can also link an existing ChatGPT, GitHub Copilot or
-   Grok plan in **Settings → Subscriptions**.
-3. Optional keys on the same page: Deepgram (Live Assist speech), Tavily (image
-   search).
-4. Start a chat, or pick a project folder first so the agent works there.
-5. Optional: **Settings → Connectors** ([guide](docs/connectors.md)),
-   **Settings → Remote** for channels ([guide](docs/channels.md)).
 
 ## Build from source
 
@@ -273,6 +311,19 @@ Found a vulnerability? See [SECURITY.md](SECURITY.md).
    [release workflow](.github/workflows/release.yml) builds macOS arm64 and
    Windows x64, and publishes a GitHub Release with the
    files the auto-updater reads (`latest-mac.yml`, `latest.yml`).
+
+## Found a bug?
+
+Crux is young, so bugs are expected, and reports are the fastest way to fix
+them. Please [open an issue](https://github.com/X-ace-V/crux/issues/new) with:
+
+- your Crux version (**Settings → General → About**) and OS
+- what you did, what you expected, and what happened instead
+- a screenshot or the exact error text, if there is one
+- the model/provider you were using, if it's about a chat or Live Assist
+
+Never paste API keys, bot tokens or other secrets into an issue. Security
+problems go through [SECURITY.md](SECURITY.md) instead, privately.
 
 ## Contributing
 
